@@ -2,7 +2,6 @@ import {
   closeSync,
   constants,
   copyFileSync,
-  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -212,9 +211,6 @@ const decodePayload = (raw: string): PgliteLockPayload | undefined => {
 }
 
 const encodePayload = (payload: PgliteLockPayload) => Schema.encodeSync(PayloadJson)(payload)
-
-/** Internal test seam: encode a lock payload with the same schema as the runtime. */
-export const encodePgliteLockPayload = (payload: PgliteLockPayload) => encodePayload(payload)
 
 /** Internal test seam: write a synthetic lock with the runtime verification. */
 export const writePgliteLockPayload = (lockPath: string, payload: PgliteLockPayload) =>
@@ -916,4 +912,3 @@ export const forceUnlockPglite = (
   return { lockPath: resolved.lockPath, movedTo: outcome.value, holder }
 }
 
-export const lockExists = (lockPath: string) => existsSync(lockPath)
