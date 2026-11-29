@@ -118,10 +118,14 @@ export const settlePgliteClose = (close: () => Promise<void>, timeoutMs: number)
       resolve(closed)
     }
     const timer = setTimeout(() => finish(false), timeoutMs)
-    close().then(
-      () => finish(true),
-      () => finish(false)
-    )
+    try {
+      close().then(
+        () => finish(true),
+        () => finish(false)
+      )
+    } catch {
+      finish(false)
+    }
   })
 
 const closePglite = (
