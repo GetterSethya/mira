@@ -18,11 +18,27 @@ import type { TelemetryStoreError } from "./store.js"
 export interface TelemetryDatabase {
   readonly layer: Layer.Layer<SqlClient.SqlClient | Dialect, never, never>
   /**
+   * Whether the store may open a dedicated database on this preset's storage.
+   * `false` means the preset is single-writer and a second instance on the same
+   * storage is unsafe. Omitted keeps the existing permissive behavior.
+   */
+  readonly supportsDedicatedTelemetry?: boolean
+  /**
    * Whether the store should create its telemetry tables. Defaults to true.
    * A libSQL embedded-replica preset sets this to false because the tables must
    * be created on the primary and synced, not written through the replica.
    */
   readonly migrateAtStartup?: boolean
+}
+
+/** Dedicated telemetry was configured against storage that cannot support it. */
+export class TelemetryConfigError extends Error {
+  readonly _tag = "TelemetryConfigError"
+
+  constructor(message: string) {
+    super(message)
+    this.name = "TelemetryConfigError"
+  }
 }
 
 export type TelemetryStorageConfig =
@@ -59,6 +75,15 @@ export interface TelemetryLoggerConfig extends TelemetryCoreConfig {
 export function makeTelemetryLayer(
   config: TelemetryLoggerConfig
 ): Layer.Layer<TelemetryStore, never, CryptoService | DatabaseServices> {
+  if (
+    config.storage.mode === "dedicated" &&
+    config.storage.database.supportsDedicatedTelemetry === false
+  ) {
+    throw new TelemetryConfigError(
+      'Dedicated telemetry is not supported for file-backed PGlite. PGlite is single-writer, so a second instance on the same dataDir is unsafe. Use storage.mode "shared", a real PostgreSQL server, or a different telemetry store.'
+    )
+  }
+
   const core = makeTelemetryLayerForClient(config)
 
   if (config.storage.mode === "dedicated") {

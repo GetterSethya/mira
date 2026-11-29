@@ -11,7 +11,8 @@ re-exported from `@gettersethya/mira-client`.
 
 The runtime is Effect v4. The public entry point is `src/index.ts`; the implementation is
 documented per component under [`src`](./src/EGM.md). Node-specific code is confined to
-the platform implementations aggregated by `platforms/node.ts`.
+the platform implementations aggregated by `platforms/node.ts`, plus the
+Node-only `databases/pglite.ts`, `databases/pglite-lock.ts`, and `src/bin/`.
 
 ## Subdirectories & System Boundaries
 
@@ -23,8 +24,9 @@ the platform implementations aggregated by `platforms/node.ts`.
 
 ## Global Invariants
 
-- The public package surface is the single `.` export backed by `dist/index.js` /
-  `dist/index.d.ts` — `[package.json:exports]`.
+- The public package surface is the `.` export backed by `dist/index.js` /
+  `dist/index.d.ts`, the `./bun`, `./postgres`, and `./mysql` subpaths, and the
+  `mira-pglite-unlock` bin - `[package.json:exports]`, `[package.json:bin]`.
 - `@gettersethya/mira-client` is a runtime dependency and is re-exported by the server
   entry, so collection/client types share one package — `[src/index.ts:CollectionService]`,
   `[package.json:dependencies]`.
@@ -37,8 +39,9 @@ the platform implementations aggregated by `platforms/node.ts`.
   the collection service owns validation, rules, pagination, and hidden fields —
   `[src/dialect/dialect.ts:Dialect]`, `[src/repository/repository.ts:Repository]`,
   `[src/collection-service/collection-service.ts:CollectionService]`.
-- `node:*` imports are confined to `crypto/node.ts`, `http/auth-node.ts`, and
-  `http/server-factory-node.ts`, aggregated by `platforms/node.ts` —
+- `node:*` imports are confined to `crypto/node.ts`, `http/auth-node.ts`,
+  `http/server-factory-node.ts`, `databases/pglite.ts`, `databases/pglite-lock.ts`,
+  and `bin/`, aggregated by `platforms/node.ts` -
   `[src/platforms/node.ts:NodePlatformLayer]`.
 - Plugin `adminCollections` are auto-merged and grant their tokens `ctx.admin = true`,
   bypassing rules on the generic collection/file routes — `[src/app/app.ts:MiraApp]`.

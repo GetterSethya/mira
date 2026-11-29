@@ -53,6 +53,15 @@ export const applyForeignKeys = (sql: SqlClient.SqlClient, enabled: boolean) =>
 export const applyBusyTimeout = (sql: SqlClient.SqlClient, milliseconds: number) =>
   sql`PRAGMA busy_timeout = ${sql.literal(String(milliseconds))}`
 
+/**
+ * Sets the PostgreSQL session statement timeout. `SET` does not accept bound
+ * parameters, so the validated integer is spliced in with `sql.literal`.
+ * The value applies to every statement on the single PGlite session,
+ * including auto-migration statements.
+ */
+export const applyStatementTimeout = (sql: SqlClient.SqlClient, milliseconds: number) =>
+  sql`SET statement_timeout = ${sql.literal(String(milliseconds))}`
+
 export interface SqlitePragmaOptions {
   /**
    * Durability mode. Omitted leaves the driver default (`FULL`) in place.

@@ -50,12 +50,14 @@ its module graph.
 
 ### `layer.ts`
 
-- `TelemetryDatabase` - a preset layer providing both `SqlClient` and `Dialect`, plus optional `migrateAtStartup` (default true).
+- `TelemetryDatabase` - a preset layer providing both `SqlClient` and `Dialect`, plus optional `migrateAtStartup` (default true) and `supportsDedicatedTelemetry`. `false` means single-writer storage; `undefined` keeps the permissive legacy behavior.
 - `TelemetryStorageConfig` - dedicated (with a preset and optional
   `manageConnection`) or shared (with optional `migrate`, default true).
 - `TelemetryLoggerConfig` — core config plus storage.
-- `makeTelemetryLayer(config)` — composes the store and core with
-  `Layer.provideMerge`, so `TelemetryStore` stays in the output.
+- `makeTelemetryLayer(config)` - composes the store and core with
+  `Layer.provideMerge`, so `TelemetryStore` stays in the output. It throws
+  `TelemetryConfigError` synchronously when dedicated mode targets a database
+  whose `supportsDedicatedTelemetry` is `false`.
 - `logCleanupCronDef` — `CronDef<TelemetryStore | AppConfig>`.
 
 ### `collections.ts`
