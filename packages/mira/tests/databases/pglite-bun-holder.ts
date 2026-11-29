@@ -14,8 +14,8 @@ if (dataDir === undefined || readyPath === undefined) {
 
 const program = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
-  yield* sql.unsafe("CREATE TABLE IF NOT EXISTS bun_pglite (id int primary key, v text)")
-  yield* sql.unsafe("INSERT INTO bun_pglite VALUES (1, 'bun') ON CONFLICT (id) DO UPDATE SET v = 'bun'")
+  yield* sql`CREATE TABLE IF NOT EXISTS bun_pglite (id int primary key, v text)`
+  yield* sql`INSERT INTO bun_pglite VALUES (1, 'bun') ON CONFLICT (id) DO UPDATE SET v = 'bun'`
   writeFileSync(readyPath, `READY ${process.pid}`)
   yield* Effect.promise(
     () =>

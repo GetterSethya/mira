@@ -13,11 +13,11 @@ const holder = join(import.meta.dirname, "pglite-bun-holder.ts")
 
 const program = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
-  yield* sql.unsafe("CREATE TABLE IF NOT EXISTS bun_pglite (id int primary key, v text)")
-  yield* sql.unsafe("INSERT INTO bun_pglite VALUES (1, 'bun') ON CONFLICT (id) DO UPDATE SET v = 'bun'")
-  return yield* sql.unsafe<{ readonly id: number; readonly v: string }>(
-    "SELECT id, v FROM bun_pglite"
-  )
+  yield* sql`CREATE TABLE IF NOT EXISTS bun_pglite (id int primary key, v text)`
+  yield* sql`INSERT INTO bun_pglite VALUES (1, 'bun') ON CONFLICT (id) DO UPDATE SET v = 'bun'`
+  return yield* sql<{ readonly id: number; readonly v: string }>`
+    SELECT id, v FROM bun_pglite
+  `
 })
 
 const waitReady = async (child: ReturnType<typeof Bun.spawn>, path: string) => {

@@ -673,11 +673,11 @@ const takeOwnership = (
 ): PgliteLockAttempt => {
   const now = options.now ?? Date.now
   const claimStaleMs = options.claimStaleMs ?? DEFAULT_CLAIM_STALE_MS
-  const outcome = withClaim(lockPath, now, claimStaleMs, () => {
+  const outcome = withClaim<PgliteLockAttempt>(lockPath, now, claimStaleMs, () => {
     const current = readPgliteLock(lockPath)
-    if (current.status !== "holder") return { _tag: "retry", reason: "pending" } as const
+    if (current.status !== "holder") return { _tag: "retry", reason: "pending" }
     if (current.holder.token !== observedToken) {
-      return { _tag: "locked", reason: "live", holder: current.holder } as const
+      return { _tag: "locked", reason: "live", holder: current.holder }
     }
     const verdict = classify(
       current.holder,
@@ -687,29 +687,29 @@ const takeOwnership = (
       newHolder.dataDir
     )
     if (verdict !== "stale") {
-      return { _tag: "locked", reason: verdict, holder: current.holder } as const
+      return { _tag: "locked", reason: verdict, holder: current.holder }
     }
     const quarantine = quarantinePath(lockPath, current.holder.token)
     try {
       renameSync(lockPath, quarantine)
     } catch {
-      return { _tag: "retry", reason: "pending" } as const
+      return { _tag: "retry", reason: "pending" }
     }
     const moved = readQuarantine(quarantine)
     if (moved === undefined || moved.token !== current.holder.token) {
       restoreQuarantine(quarantine, lockPath)
-      return { _tag: "locked", reason: "live", holder: current.holder } as const
+      return { _tag: "locked", reason: "live", holder: current.holder }
     }
     try {
       unlinkSync(quarantine)
     } catch {
-      return { _tag: "retry", reason: "pending" } as const
+      return { _tag: "retry", reason: "pending" }
     }
     try {
       writeLock(lockPath, newHolder)
-      return { _tag: "acquired", holder: newHolder } as const
+      return { _tag: "acquired", holder: newHolder }
     } catch {
-      return { _tag: "retry", reason: "pending" } as const
+      return { _tag: "retry", reason: "pending" }
     }
   })
   if (!outcome.ok) return { _tag: "retry", reason: "claim-busy" }
@@ -788,33 +788,33 @@ export const releasePgliteLock = (
   holder: PgliteLockPayload,
   options?: { readonly claimStaleMs?: number }
 ): ReleasePgliteLockResult => {
-  const outcome = withClaim(
+  const outcome = withClaim<ReleasePgliteLockResult>(
     lockPath,
     Date.now,
     options?.claimStaleMs ?? DEFAULT_CLAIM_STALE_MS,
     () => {
       const current = readPgliteLock(lockPath)
-      if (current.status === "missing") return "missing" as const
+      if (current.status === "missing") return "missing"
       if (current.status !== "holder" || current.holder.token !== holder.token) {
-        return "mismatch" as const
+        return "mismatch"
       }
       const quarantine = quarantinePath(lockPath, holder.token)
       try {
         renameSync(lockPath, quarantine)
       } catch {
-        return "failed" as const
+        return "failed"
       }
       const moved = readQuarantine(quarantine)
       if (moved === undefined || moved.token !== holder.token) {
         restoreQuarantine(quarantine, lockPath)
-        return "mismatch" as const
+        return "mismatch"
       }
       try {
         unlinkSync(quarantine)
         fsyncParent(lockPath)
-        return "released" as const
+        return "released"
       } catch {
-        return "failed" as const
+        return "failed"
       }
     }
   )

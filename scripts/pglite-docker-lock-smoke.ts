@@ -104,12 +104,12 @@ writeFileSync(
     "COPY package.json ./package.json",
     "RUN npm install --omit=dev --no-audit --no-fund",
     "COPY dist ./dist",
-    "COPY child.mjs ./child.mjs",
-    'ENTRYPOINT ["node", "child.mjs"]'
+    "COPY child.ts ./child.ts",
+    'ENTRYPOINT ["node", "child.ts"]'
   ].join("\n")
 )
 cpSync(dist, join(context, "dist"), { recursive: true })
-writeFileSync(join(context, "child.mjs"), child)
+writeFileSync(join(context, "child.ts"), child)
 
 const docker = (args: ReadonlyArray<string>) =>
   execFileSync("docker", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })

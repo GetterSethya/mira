@@ -80,7 +80,7 @@ if (mode === "hold") {
 
 export const makePgliteChild = () => {
   const dir = mkdtempSync(join(import.meta.dirname, ".pglite-child-"))
-  const file = join(dir, "child.mjs")
+  const file = join(dir, "child.ts")
   writeFileSync(file, source)
   return { dir, file }
 }
