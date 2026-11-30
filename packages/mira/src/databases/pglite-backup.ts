@@ -247,7 +247,8 @@ const hasLiveClusterMarker = (dir: string) =>
   existsSync(join(dir, "postmaster.pid")) || existsSync(join(dir, "standby.signal"))
 
 const checkFilesystem = (dir: string, allowUnsafe: boolean | undefined): FilesystemKind | undefined => {
-  const kind = filesystemKind(dir)
+  const probe = existsSync(dir) ? dir : dirname(dir)
+  const kind = filesystemKind(probe)
   if (kind !== "local" && allowUnsafe !== true) return undefined
   return kind
 }
