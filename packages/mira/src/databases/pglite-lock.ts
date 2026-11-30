@@ -447,6 +447,36 @@ export const resolvePgliteDataDir = (input: string): ResolvedPgliteDataDir =>
 export const resolveExistingPgliteDataDir = (input: string): ResolvedPgliteDataDir =>
   resolveFileDataDir(input, false)
 
+/**
+ * Resolve a canonical data directory and its sibling lock path without creating
+ * the directory. Used by restore, which must acquire the lock before it creates
+ * a missing target.
+ */
+export const resolvePgliteLockKey = (input: string): ResolvedPgliteDataDir => {
+  const parsed = parsePgliteDataDir(input)
+  if (parsed.kind !== "file") {
+    throw new PgliteConfigError("cannot lock an in-memory PGlite data directory")
+  }
+  const candidate = trimTrailingSeparators(parsed.path)
+  if (candidate === parsePath(candidate).root) {
+    throw new PgliteConfigError(
+      `dataDir must not be a filesystem root: ${candidate}. A lock at the volume root would block unrelated work.`
+    )
+  }
+  const parent = dirname(candidate)
+  let realParent: string
+  try {
+    realParent = realpathSync.native(parent)
+  } catch (error) {
+    throw new PgliteConfigError(`cannot resolve the parent of PGlite data directory ${candidate}`, {
+      cause: error
+    })
+  }
+  const real = join(realParent, parsePath(candidate).base)
+  const lockKey = process.platform === "win32" ? real.toLowerCase() : real
+  return { operationalPath: real, lockKey, lockPath: `${lockKey}.lock` }
+}
+
 export const pgliteLockPath = (lockKey: string) => `${lockKey}.lock`
 
 const lockAge = (lockPath: string) => {

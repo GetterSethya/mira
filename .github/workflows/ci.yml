@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   libsql-e2e:
     name: libSQL sqld e2e
@@ -63,6 +67,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: mira
           POSTGRES_DB: mira_test
+          POSTGRES_INITDB_ARGS: "--locale=C.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -72,6 +77,7 @@ jobs:
           --health-retries 10
     env:
       MIRA_TEST_POSTGRES_URL: "postgres://postgres:mira@127.0.0.1:5432/mira_test"
+      MIRA_PGLITE_PARITY: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -99,10 +105,95 @@ jobs:
         run: pnpm build
 
       - name: Run PostgreSQL e2e
-        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/postgres.e2e.test.ts tests/databases/postgres-migrator.e2e.test.ts tests/databases/postgres-cursor.e2e.test.ts tests/collection-service/postgres-batch.test.ts tests/telemetry/postgres-shared.test.ts --no-file-parallelism
+        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/postgres.e2e.test.ts tests/databases/postgres-migrator.e2e.test.ts tests/databases/postgres-cursor.e2e.test.ts tests/collection-service/postgres-batch.test.ts tests/telemetry/postgres-shared.test.ts tests/databases/pglite-parity.test.ts --no-file-parallelism
 
       - name: Bun PostgreSQL smoke
         run: bun run packages/mira/tests/databases/postgres-bun.e2e.ts
+
+  postgres18-e2e:
+    name: PostgreSQL 18 parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_PASSWORD: mira
+          POSTGRES_DB: mira_test
+          POSTGRES_INITDB_ARGS: "--locale=C.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mira_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIRA_TEST_POSTGRES_URL: "postgres://postgres:mira@127.0.0.1:5432/mira_test"
+      MIRA_PGLITE_PARITY: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Run PostgreSQL 18 parity
+        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/postgres.e2e.test.ts tests/databases/pglite-parity.test.ts --no-file-parallelism
+
+  pglite-e2e:
+    name: PGlite e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MIRA_PGLITE_E2E: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Run PGlite behavior, backup, and seqid
+        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite.e2e.test.ts tests/databases/pglite-backup.e2e.test.ts tests/databases/pglite-seqid.test.ts tests/databases/pglite-version.test.ts tests/bin/pglite-backup.test.ts --no-file-parallelism --bail=1
 
   mysql-e2e:
     name: MySQL/MariaDB e2e
@@ -215,6 +306,9 @@ jobs:
 
       - name: PGlite unlock CLI help
         run: node packages/mira/dist/bin/pglite-unlock.js --help
+
+      - name: PGlite backup CLI help
+        run: node packages/mira/dist/bin/pglite-backup.js --help
 
       - name: Lint
         run: pnpm lint

@@ -174,6 +174,22 @@ When bundling with `bun build` in a project without the peers, pass `--external 
 
 Node and Bun are supported. Browser/IndexedDB support is not included.
 
+### PGlite backup and restore
+
+Backups are offline and database-only. Stop the app first; uploads and files outside the database are not included.
+
+```bash
+mira-pglite-backup backup ./data ./backup/data.gz
+mira-pglite-backup verify ./backup/data.gz
+mira-pglite-backup restore ./backup/data.gz ./restored --replace
+```
+
+`verify` loads the dump into a temporary directory and proves it starts. `restore` validates the sidecar checksum and versions, stages the load, journals a two-phase swap, and keeps the previous directory as `<target>.previous-*`. Use `restore --resume <dataDir>` after a crash and `restore --resume <dataDir> --cleanup-previous` after verifying the new data.
+
+The CLI writes a `.mira-pglite-version` marker inside the data directory and a `<dump>.mira-version.json` sidecar with the checksum and metadata table pair. A marker mismatch fails closed; `allowVersionMismatch` is only for same-major recovery. A directory created before the marker existed requires one app boot with `allowUnmarkedAdopt: true` before it can be backed up. Cross-major PostgreSQL upgrades use a logical export/import into a new database, not this CLI.
+
+Dumps contain password hashes, session material, and the JWT secret. Keep them private. Staging plus the previous directory can need up to three copies of the expanded database; snapshot the filesystem for very large databases.
+
 ## Storage
 
 ```typescript

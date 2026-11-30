@@ -17,7 +17,8 @@
     "dist"
   ],
   "bin": {
-    "mira-pglite-unlock": "./dist/bin/pglite-unlock.js"
+    "mira-pglite-unlock": "./dist/bin/pglite-unlock.js",
+    "mira-pglite-backup": "./dist/bin/pglite-backup.js"
   },
   "exports": {
     ".": {
