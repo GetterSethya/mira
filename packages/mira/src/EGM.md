@@ -4,15 +4,15 @@
 
 `src` is the implementation root of the `@gettersethya/mira` server library. The package
 entry `index.ts` re-exports the client SDK plus the server's public builder, presets,
-services, repository, hooks, and error types. The implementation is split into seventeen
+services, repository, hooks, and error types. The implementation is split into eighteen
 components: the app/layer composition (`app`), HTTP API (`http`), the collection service
 (`collection-service`), persistence and schema machinery (`repository`, `migrator`,
 `dialect`, `databases`), cross-cutting runtime services (`cache`, `config`, `cron`,
-`crypto`, `hooks`, `platforms`, `storage`, `telemetry`, `thumbnail`), and the server-side
-rule compiler/enforcer (`rule`).
+`crypto`, `hooks`, `platforms`, `storage`, `telemetry`, `thumbnail`), the command-line
+`bin` entry, and the server-side rule compiler/enforcer (`rule`).
 
 The package is Node-oriented at the platform boundary only: `node:*` imports are confined
-to `crypto/node.ts`, `http/auth-node.ts`, and `http/server-factory-node.ts`, aggregated by
+to `crypto/node.ts`, `http/auth-node.ts`, `http/server-factory-node.ts`, `databases/pglite.ts`, `databases/pglite-lock.ts`, and `bin/`, aggregated by
 `platforms/node.ts`.
 
 ## Interface
@@ -58,7 +58,8 @@ to `crypto/node.ts`, `http/auth-node.ts`, and `http/server-factory-node.ts`, agg
 - [config](./config/EGM.md) — `_config`-backed `AppConfig`, JWT secret, S3 settings.
 - [cron](./cron/EGM.md) — scheduled jobs, run-now, persisted last-run state.
 - [crypto](./crypto/EGM.md) — `CryptoService` and the Node implementation.
-- [databases](./databases/EGM.md) - `SqliteDatabase`, `LibsqlDatabase`, and `MiraDatabase` shape.
+- [databases](./databases/EGM.md) - `SqliteDatabase`, `LibsqlDatabase`, `PgliteDatabase`, and `MiraDatabase` shape.
+- [bin](./bin/EGM.md) - published `mira-pglite-unlock` recovery command.
 - [dialect](./dialect/EGM.md) — SQL dialect contract, plan translation, SQLite rebuild/DDL.
 - [hooks](./hooks/EGM.md) — plugin hook dispatch and the hook collection-service decorator.
 - [http](./http/EGM.md) — REST routes, auth/session tokens, files, schema, telemetry, CORS, port retry.
@@ -75,8 +76,9 @@ to `crypto/node.ts`, `http/auth-node.ts`, and `http/server-factory-node.ts`, agg
 - `index.ts` is the only public package surface; deep imports into component files are
   internal implementation details — `[../package.json:exports]`.
 - `node:*` imports are confined to the platform-specific implementations
-  (`crypto/node.ts`, `http/auth-node.ts`, `http/server-factory-node.ts`) and aggregated by
-  `platforms/node.ts` — `[platforms/node.ts:NodePlatformLayer]`.
+  (`crypto/node.ts`, `http/auth-node.ts`, `http/server-factory-node.ts`,
+  `databases/pglite.ts`, `databases/pglite-lock.ts`, and `bin/`) and aggregated by
+  `platforms/node.ts` - `[platforms/node.ts:NodePlatformLayer]`.
 - The app builder requires `platform`, `database`, `storage`, and `collections` before
   `build()`; `rules`, `crons`, `telemetry`, `cors`, and `migrations` are optional —
   `[app/builder.ts:MiraBuilder.build]`.

@@ -53,6 +53,25 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - libSQL remote setup is a network operation when the first migration or query runs; the preset itself does not probe the endpoint [libsql.ts:LibsqlDatabase]
 - PostgreSQL opens one pooled connection during the readiness probe when the layer is built. The probe is a `SELECT 1`; the pool otherwise connects lazily [postgres.ts:PostgresDatabase]
 - Building a PostgreSQL layer registers `postgresDialect`, so migrations, internal stores, and shared telemetry see the PostgreSQL capabilities without a second selection step [postgres.ts:PostgresDatabase]
+- `PgliteDatabase` opens the embedded PostgreSQL 18.7 engine and takes the sibling lock before the engine starts. The factory creates no directory, lock, or driver import [pglite.ts:PgliteDatabase]
+- `PgliteDatabase` creates PGlite itself and closes it with `closeTimeoutMs`, because the managed `PgliteClient.layer` uses a fixed 1 second close and cannot keep the lock when close hangs [pglite.ts:PgliteDatabase] [pglite-lock.ts:acquirePgliteLockEffect]
+- `PgliteDatabase` supports `memory://` and omitted `dataDir` for ephemeral use. A missing `dataDir` logs a warning [pglite.ts:PgliteDatabase]
+
+## PGlite operations
+
+- Lock path is `<canonicalDataDir>.lock`, a sibling. The payload is versioned and contains the holder PID, host, instance, optional Linux identity fields, token, and acquisition time [pglite-lock.ts:PgliteLockPayload].
+- One writer per canonical path. A second process or layer fails with `PgliteDataDirLockedError`. An unparseable lock is never deleted; it fails closed after `pendingGraceMs` [pglite-lock.ts:tryAcquirePgliteLock].
+- `recoverStaleLock: "same-instance"` allows reclaim only on a confirmed local filesystem and only when the recorded PID is dead. An alive recorded PID is never reclaimed [pglite-lock.ts:staleVerdict].
+- Close runs before lock release. A failed or timed-out close keeps the lock. Confirm the process is gone, then run `mira-pglite-unlock "<dataDir>" --force` [pglite.ts:closePglite].
+- Recovery: read the startup error, confirm the holder is gone, run `mira-pglite-unlock "<dataDir>" --force`, inspect the `.stale.*` artifact, then start again [pglite-unlock.ts].
+- A parent-directory backup must exclude `<dataDir>.lock`, `<dataDir>.lock.claim`, and `<dataDir>.lock.stale.*`, or remove them after restore. A restored database on a new path fails with `data-dir-mismatch`.
+- The sibling lock must be on the same filesystem as `dataDir`. Mount a volume at a parent and set `dataDir` to a subdirectory. A data path on a different filesystem from its parent is rejected.
+- One process, one host, one container per `dataDir`. Two live containers must not share an `instanceId`. A recreated container with a new hostname needs `--force`; a pinned identity still needs `--force` when the old PID is alive in the new container.
+- Network filesystems, cloud-synced folders, UNC shares, and bind-mount aliases are unsupported. An unknown filesystem requires `allowUnsafeFilesystem` for development.
+- For two processes on one host, use a SQLite preset or a PostgreSQL server. PGlite is single-process by construction.
+- `relaxedDurability: true` can lose recent transactions on power loss. The default is false.
+- `statementTimeoutMs` applies to the single PGlite session, including auto-migration statements. Leave it unset when `migrateAtStartup` is enabled unless the migration budget is understood.
+- Dedicated telemetry is rejected for file-backed PGlite. Use `storage.mode: "shared"`, a real PostgreSQL server, or a different telemetry store. The flag is advisory; the lock is the boundary [telemetry/layer.ts:makeTelemetryLayer].
 
 ## Version and packaging
 
@@ -70,4 +89,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - libSQL remote e2e: `docker run --rm -d --name mira-libsql-sqld -p 18080:8080 ghcr.io/tursodatabase/libsql-server:v0.24.33`, then `MIRA_LIBSQL_E2E=1 pnpm --filter @gettersethya/mira exec vitest run tests/databases/libsql-sqld.e2e.test.ts`
 - PostgreSQL e2e: `docker run --rm -d --name mira-pg-29 -e POSTGRES_PASSWORD=mira -e POSTGRES_DB=mira_test -p 55432:5432 postgres:17.12-alpine`, set `MIRA_TEST_POSTGRES_URL=postgres://postgres:mira@127.0.0.1:55432/mira_test`, then run the three `tests/databases/postgres*.e2e.test.ts` files plus `postgres-batch` and `postgres-shared` with `--no-file-parallelism`
 - Bun PostgreSQL smoke: `bun run packages/mira/tests/databases/postgres-bun.e2e.ts`
+- PGlite lock, path, preset, cross-process, CLI, and telemetry tests: `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite-lock.test.ts tests/databases/pglite-path.test.ts tests/databases/pglite-preset.test.ts tests/databases/pglite-lock-cross.test.ts tests/databases/pglite-missing-peer.test.ts tests/bin/pglite-unlock.test.ts tests/telemetry/pglite-telemetry-guard.test.ts --no-file-parallelism`
+- PGlite Bun smoke: `bun run packages/mira/tests/databases/pglite-bun.e2e.ts`
+- PGlite Docker smoke: `MIRA_TEST_DOCKER=1 node scripts/pglite-docker-lock-smoke.ts`
 - Typecheck: `pnpm --filter @gettersethya/mira typecheck`

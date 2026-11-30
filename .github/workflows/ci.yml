@@ -213,6 +213,9 @@ jobs:
       - name: Build packages
         run: pnpm build
 
+      - name: PGlite unlock CLI help
+        run: node packages/mira/dist/bin/pglite-unlock.js --help
+
       - name: Lint
         run: pnpm lint
 
@@ -227,6 +230,9 @@ jobs:
 
       - name: Test
         run: pnpm -r test
+
+      - name: PGlite Bun smoke
+        run: bun run packages/mira/tests/databases/pglite-bun.e2e.ts
 
       - name: Bun telemetry retention
         run: bun run packages/bun-e2e/src/retention-smoke.ts
@@ -259,3 +265,33 @@ jobs:
           done
           cat "$RUNNER_TEMP/bun-example.log"
           exit 1
+
+  pglite-lock-docker:
+    name: PGlite Docker lock smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MIRA_TEST_DOCKER: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Run PGlite Docker lock smoke
+        run: node scripts/pglite-docker-lock-smoke.ts

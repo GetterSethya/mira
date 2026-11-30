@@ -24,6 +24,9 @@ Thumbs.db
 # Security test scratch (disk-backed FileStorage fixtures)
 packages/mira/tests/security/.tmp/
 
+# PGlite cross-process fixtures are generated per run
+packages/mira/tests/databases/.pglite-child-*/
+
 # Local design/audit notes (not tracked)
 .docs/
 
