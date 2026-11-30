@@ -354,6 +354,9 @@ export const parsePgliteDataDir = (input: unknown): ParsePgliteDataDirResult => 
     if (process.platform === "win32") {
       throw new PgliteConfigError("file:// is not supported on Windows; use a bare path")
     }
+    if (/^file:\/\/localhost(?:[:/]|$)/i.test(input)) {
+      throw new PgliteConfigError("file:// URLs with a host are not supported")
+    }
     let url: URL
     try {
       url = new URL(input)
