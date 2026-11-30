@@ -38,7 +38,6 @@ export interface PgliteDatabaseConfig {
 }
 
 export interface PgliteDatabasePreset extends MiraDatabase {
-  readonly layer: Layer.Layer<DatabaseServices | PgliteClientService, never, never>
   readonly supportsDedicatedTelemetry: boolean
 }
 

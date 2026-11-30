@@ -237,9 +237,6 @@ jobs:
       - name: Bun telemetry retention
         run: bun run packages/bun-e2e/src/retention-smoke.ts
 
-      - name: Pack/install smoke
-        run: node scripts/pack-smoke.mjs
-
       - name: Bun smoke
         run: bun run packages/bun-e2e/src/smoke.ts
 
@@ -265,6 +262,45 @@ jobs:
           done
           cat "$RUNNER_TEMP/bun-example.log"
           exit 1
+
+  pglite-packaging:
+    name: PGlite packaging smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Typecheck pack-smoke script
+        run: pnpm typecheck:scripts
+
+      - name: Pack/install smoke
+        run: node scripts/pack-smoke.ts
+
+      - name: Bun PGlite preset smoke
+        run: bun run packages/bun-e2e/src/pglite-smoke.ts
 
   pglite-lock-docker:
     name: PGlite Docker lock smoke

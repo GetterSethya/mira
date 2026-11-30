@@ -161,7 +161,8 @@ export {
   SqlTelemetryStoreLive,
   TelemetryDuplicateEntryError,
   TelemetryStore,
-  TelemetryStoreError
+  TelemetryStoreError,
+  TelemetryConfigError
 } from "./telemetry/index.js"
 
 // Telemetry (console tracer/logger)

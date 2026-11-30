@@ -8,6 +8,7 @@
   "scripts": {
     "smoke": "bun run src/smoke.ts",
     "libsql:smoke": "bun run src/libsql-smoke.ts",
+    "pglite:smoke": "bun run src/pglite-smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,6 +18,8 @@
     "effect": "4.0.0"
   },
   "devDependencies": {
+    "@effect/sql-pglite": "4.0.0",
+    "@electric-sql/pglite": "0.5.17",
     "@types/bun": "^1.4.2",
     "@types/smtp-server": "^3.5.13",
     "smtp-server": "^3.21.4",
