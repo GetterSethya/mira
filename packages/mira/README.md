@@ -130,11 +130,33 @@ SqliteDatabase({ filename: ":memory:" })  // in-memory for tests
 
 ### PGlite (in-process PostgreSQL)
 
-PGlite runs PostgreSQL 18.7 inside your process. The engine is a separate install:
+PGlite runs PostgreSQL 18.7 inside your process. Install both driver packages in your app, not in Mira itself:
+
+```bash
+npm install @effect/sql-pglite @electric-sql/pglite
+# or
+pnpm add @effect/sql-pglite @electric-sql/pglite
+```
+
+You do not need a separate database server or a `DATABASE_URL`. Pass the preset to the builder's `.database()` step:
 
 ```typescript
-import { PgliteDatabase } from "@gettersethya/mira"
+import { LocalFileStorage, Mira, NodePlatform, PgliteDatabase } from "@gettersethya/mira"
+import { Posts, Users } from "../collections.js"
 
+const app = Mira.builder()
+  .platform(NodePlatform)
+  .database(PgliteDatabase({ dataDir: "./data" }))
+  .storage(LocalFileStorage({ directory: "./uploads" }))
+  .collections([Users, Posts])
+  .build()
+
+app.serve({ port: 3000 })
+```
+
+The preset accepts these options:
+
+```typescript
 const database = PgliteDatabase({
   dataDir: "./data",        // omit or use "memory://" for an ephemeral database
   relaxedDurability: false, // false is durable; true trades durability for speed
