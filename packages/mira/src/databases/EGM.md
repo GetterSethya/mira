@@ -72,6 +72,14 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - `relaxedDurability: true` can lose recent transactions on power loss. The default is false.
 - `statementTimeoutMs` applies to the single PGlite session, including auto-migration statements. Leave it unset when `migrateAtStartup` is enabled unless the migration budget is understood.
 - Dedicated telemetry is rejected for file-backed PGlite. Use `storage.mode: "shared"`, a real PostgreSQL server, or a different telemetry store. The flag is advisory; the lock is the boundary [telemetry/layer.ts:makeTelemetryLayer].
+- `.mira-pglite-version` records `v`, engine, engine version, PostgreSQL version, `PG_VERSION`, Mira version, `createdAt`, and optional `pending`/`adoptedAt`. Writes are `wx` temp, fsync, rename, size-capped, and reject symlinks [pglite-version.ts:writePgliteMarker].
+- A fresh empty directory initializes and writes the marker after boot. A #80-era markerless directory needs `allowUnmarkedAdopt: true` once. A marker without `PG_VERSION`, a pending marker, an unknown engine, a downgrade, or a different PostgreSQL major fails closed [pglite.ts:preflightMarker].
+- `@electric-sql/pglite` int8 is parsed as `bigint` (OID 20), matching `@effect/sql-pg`; `normalizesBigintSeqId` converts it to the public decimal string [pglite.ts:pgliteParsers] [decode.ts:normalizeSeqId].
+- `mira-pglite-backup` is offline and database-only. `backup` writes a temp dump and sidecar, verifies by loading the temp dump into a staging directory, then publishes. `restore` validates the sidecar checksum and versions, classifies the target, acquires the target lock, stages, journals every phase, and keeps `.previous-*` [pglite-backup.ts:backupPglite].
+- Target classification refuses `postmaster.pid`, `standby.signal`, unrelated non-empty directories, and markerless existing targets. `.mira-restore-token` proves a swapped target came from the journal [pglite-backup.ts:classifyTarget].
+- Restore journal phases are `prepared`, `staged`, `target-moved`, `swapping`, `swapped`, `verified`, `complete`, `rolling-back`, `failed`. Resume requires the canonical target lock, works without the dump or sidecar, and never deletes both target and previous [pglite-backup.ts:restorePglite].
+- `verify` performs a staging load, not only a checksum check. A dump that cannot boot is never published. `version` never creates a directory [pglite-backup.ts:verifyPgliteDump].
+- Backup dumps contain password hashes, session material, and the JWT secret. Keep them private, mode `0600`, and do not place them on shared storage. Uploads are outside the data directory and are not backed up.
 
 ## Version and packaging
 
@@ -90,6 +98,9 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - PostgreSQL e2e: `docker run --rm -d --name mira-pg-29 -e POSTGRES_PASSWORD=mira -e POSTGRES_DB=mira_test -p 55432:5432 postgres:17.12-alpine`, set `MIRA_TEST_POSTGRES_URL=postgres://postgres:mira@127.0.0.1:55432/mira_test`, then run the three `tests/databases/postgres*.e2e.test.ts` files plus `postgres-batch` and `postgres-shared` with `--no-file-parallelism`
 - Bun PostgreSQL smoke: `bun run packages/mira/tests/databases/postgres-bun.e2e.ts`
 - PGlite lock, path, preset, cross-process, CLI, and telemetry tests: `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite-lock.test.ts tests/databases/pglite-path.test.ts tests/databases/pglite-preset.test.ts tests/databases/pglite-lock-cross.test.ts tests/databases/pglite-missing-peer.test.ts tests/bin/pglite-unlock.test.ts tests/telemetry/pglite-telemetry-guard.test.ts --no-file-parallelism`
+- PGlite behavior, backup, marker, and seqid tests: `$env:MIRA_PGLITE_E2E = "1"` then `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite.e2e.test.ts tests/databases/pglite-backup.e2e.test.ts tests/databases/pglite-seqid.test.ts tests/databases/pglite-version.test.ts --no-file-parallelism`
+- PGlite parity: start PostgreSQL on 55432 and 55433, set `MIRA_TEST_POSTGRES_URL` and `MIRA_PGLITE_PARITY=1`, then run `tests/databases/pglite-parity.test.ts` against each URL with `--no-file-parallelism`
+- Packed backup CLI: `pnpm pack:smoke`
 - PGlite Bun smoke: `bun run packages/mira/tests/databases/pglite-bun.e2e.ts`
 - PGlite Docker smoke: `MIRA_TEST_DOCKER=1 node scripts/pglite-docker-lock-smoke.ts`
 - Typecheck: `pnpm --filter @gettersethya/mira typecheck`

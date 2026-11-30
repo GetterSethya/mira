@@ -105,7 +105,18 @@ Every field accepts a plain value or an Effect `Config`, resolved once at build,
 
 The `_config` table also carries `use_s3` and `s3_*` legacy keys, but the current storage layer is activated by `.storage(S3CompatibleStorage(...))`, not by those rows. Use the builder call as the source of truth. Do not assume setting `use_s3` swaps the backend. An incomplete `use_s3=true` row logs a warning and yields no S3 config instead of crashing boot.
 
-SQLite, libSQL, PostgreSQL, MySQL, and MariaDB are the database backends. `SqliteDatabase({ filename })` wires the Node SQLite client and `sqliteDialect`; `BunSqliteDatabase({ filename })` does the same on Bun. `PostgresDatabase({ url })` wires the PostgreSQL client and `postgresDialect`. `MysqlDatabase({ url })` wires `@effect/sql-mysql2` and `mysqlDialect` on Node and Bun. Use `":memory:"` in SQLite tests. SQLite and MySQL store booleans as `0`/`1`; PostgreSQL stores native `BOOLEAN` because the dialect declares it, not because the collection service hardcodes it.
+SQLite, libSQL, PostgreSQL, PGlite, MySQL, and MariaDB are the database backends. `SqliteDatabase({ filename })` wires the Node SQLite client and `sqliteDialect`; `BunSqliteDatabase({ filename })` does the same on Bun. `PostgresDatabase({ url })` wires the PostgreSQL client and `postgresDialect`. `PgliteDatabase({ dataDir })` wires the in-process PostgreSQL engine and `postgresDialect`. `MysqlDatabase({ url })` wires `@effect/sql-mysql2` and `mysqlDialect` on Node and Bun. Use `":memory:"` in SQLite tests. SQLite and MySQL store booleans as `0`/`1`; PostgreSQL and PGlite store native `BOOLEAN` because the dialect declares it, not because the collection service hardcodes it.
+
+| Backend | Runtime | Validated version | Required packages |
+|---|---|---|---|
+| SQLite | Node, Bun | 3.45.1 | built in |
+| libSQL | Node, Bun | sqld v0.24.33 | `@libsql/client` |
+| PostgreSQL | Node, Bun | 17.12, 18.7 | `@effect/sql-pg` |
+| PGlite | Node, Bun | 0.5.17 / PostgreSQL 18.7 | `@effect/sql-pglite`, `@electric-sql/pglite` |
+| MySQL | Node, Bun | 8.4.13 | `@effect/sql-mysql2` |
+| MariaDB | Node, Bun | 11.4.13 | `@effect/sql-mysql2` |
+
+This table is a compact summary; the runtime and database support matrix page is tracked by issue #33.
 
 `LibsqlDatabase` runs libSQL on Node. `TursoDatabase` is an alias:
 
@@ -185,6 +196,32 @@ await Effect.runPromise(migrate)
 `buildServiceLayer()` already includes the exported `MigratorLive`, so the job resolves only the `Migrator` tag. `app.collections` is the final served set: app, plugin, and admin collections with rules applied. The flag disables collection migrations only. The internal stores and shared telemetry still run their idempotent bootstrap DDL on every boot, and the stores serialize their own boot through the dialect's advisory lock.
 
 PostgreSQL does not scan `pg_catalog` for untracked objects. An untracked view that depends on a dropped column makes `DROP COLUMN` or `ALTER COLUMN TYPE` fail at the statement, and the transaction rolls back with the existing table and view intact. A desired view whose name already exists outside Mira fails `CREATE VIEW`, because PostgreSQL has no `CREATE VIEW IF NOT EXISTS`. Track the view in Mira, or remove or rename it before migrating. Table, column, view, and index-field names over 63 bytes fail preflight with `UnsupportedMigrationStepError`; generated index names over 63 bytes are truncated with an FNV-1a suffix.
+
+### PGlite
+
+PGlite runs PostgreSQL 18.7 inside the Node or Bun process. Install both driver packages in the app, then pass the preset to `.database()`:
+
+```bash
+pnpm add @effect/sql-pglite @electric-sql/pglite
+```
+
+```ts
+import { PgliteDatabase } from "@gettersethya/mira"
+
+.database(PgliteDatabase({ dataDir: "./data" }))
+```
+
+There is no server, port, or `DATABASE_URL`. Omit `dataDir` or use `"memory://"` for an ephemeral database. One process may hold a `dataDir` at a time; a second process or layer fails with a clear lock error. The data directory is local-filesystem only. PGlite is single-threaded WASM with one connection, so a long query blocks the event loop and every request. It is not a substitute for a PostgreSQL server at scale: no extensions are exposed, no replication, no connection pool, no HA, and no online migration. Browser and IndexedDB persistence are deferred to #32.
+
+Backups are offline:
+
+```bash
+mira-pglite-backup backup ./data ./backup/data.gz
+mira-pglite-backup verify ./backup/data.gz
+mira-pglite-backup restore ./backup/data.gz ./restored --replace
+```
+
+`verify` proves the dump starts. `restore` stages, journals, and keeps the previous directory. The dump contains password hashes and the JWT secret, and uploads are not included. Cross-major PostgreSQL upgrades use a logical export/import into a new database.
 
 ### MySQL and MariaDB
 

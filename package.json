@@ -8,6 +8,7 @@
     "build:ui": "pnpm --filter @gettersethya/mira-dashboard build:ui",
     "typecheck": "pnpm -r typecheck",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
+    "check:harness": "node scripts/check-harness-baseline.ts",
     "test": "pnpm -r test",
     "bun:smoke": "bun run apps/example-bun/src/smoke.ts",
     "pack:smoke": "node scripts/pack-smoke.ts",

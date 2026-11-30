@@ -235,7 +235,10 @@ try {
   for (const file of readdirSync(join(miraRoot, "dist"), { recursive: true })) {
     if (typeof file !== "string" || !file.endsWith(".d.ts")) continue
     const dts = readFileSync(join(miraRoot, "dist", file), "utf8")
-    expect(!dts.includes('"@effect/sql-pglite"') && !dts.includes('"@electric-sql/pglite"'), `${file} imports an optional peer`)
+    const importsPeer =
+      /(?:from|import)\s*\(\s*["']@(?:effect\/sql-pglite|electric-sql\/pglite)["']/.test(dts) ||
+      /from\s+["']@(?:effect\/sql-pglite|electric-sql\/pglite)["']/.test(dts)
+    expect(!importsPeer, `${file} imports an optional peer`)
   }
 
   const absentHelper = copyHelper("pack-smoke-pglite.ts", temp)
@@ -275,6 +278,8 @@ try {
 
   const cliCheck = (cwd: string) => run("pnpm", ["exec", "mira-pglite-unlock", "--help"], cwd, true)
   cliCheck(temp)
+  const backupCliCheck = (cwd: string) => run("pnpm", ["exec", "mira-pglite-backup", "--help"], cwd, true)
+  backupCliCheck(temp)
 
   // Present Node install with both peers.
   const present = join(temp, "node-present")
@@ -410,6 +415,9 @@ try {
     "statementTimeoutMs",
     "memory://",
     "mira-pglite-unlock",
+    "mira-pglite-backup",
+    "mira-pglite-backup verify",
+    "mira-pglite-backup restore",
     "--external",
     "initdb.wasm",
     "pglite.data",

@@ -9,7 +9,7 @@ EGM artifact directory: .egm
 
 See `.plans/current-state.md` for the milestone log, plan index, implementation history, and known gaps. `.plans/` and `.egm/` are local, gitignored artifact directories, so a fresh clone will not have them.
 
-Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, and MySQL 8.4+/MariaDB 11.4.6+.
+Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, PGlite (in-process PostgreSQL 18.7, optional peers, single writer), and MySQL 8.4+/MariaDB 11.4.6+.
 
 ## Stack
 
@@ -21,7 +21,7 @@ Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, and MySQL 8
 | HTTP | `effect/http` (module in `effect` core) |
 | Node runtime | `@effect/platform-node` 4.0.0 |
 | Bun runtime | `@effect/platform-bun` 4.0.0 (Bun >=1.3.14) |
-| SQL | `effect/sql` + `@effect/sql-sqlite-node`, `@effect/sql-sqlite-bun`, `@effect/sql-libsql`, `@effect/sql-pg`, `@effect/sql-mysql2` (all 4.0.0) |
+| SQL | `effect/sql` + `@effect/sql-sqlite-node`, `@effect/sql-sqlite-bun`, `@effect/sql-libsql`, `@effect/sql-pg`, `@effect/sql-pglite`, `@effect/sql-mysql2` (all 4.0.0; PGlite peers optional) |
 | Testing | `@effect/vitest` 4.0.0 + `vitest` 5 |
 | Tooling | TypeScript 6.0, pnpm 10.25, `@effect/tsgo` 0.74.1 + `oxlint` 1.94 + `oxlint-tsgolint` 7.0.2009 |
 
@@ -105,12 +105,12 @@ HTTP Layer (effect/http HttpRouter)
     → Collection Service (validation, rules, cache, batching, hooks)
       → Repository Layer (schema-agnostic CRUD)
         → SqlClient (Effect SQL) ← injected as an Effect Layer
-          → SQLite / libSQL / PostgreSQL / MySQL / MariaDB
+          → SQLite / libSQL / PostgreSQL / PGlite / MySQL / MariaDB
 ```
 
 Collection definitions are code-first TypeScript (`BaseCollection.define()` etc.) serialized to JSON Schema with `x-` extensions, stored in the `_collections` table of the active database. The JSON Schema is the source of truth; TypeScript is just a typed way to produce it.
 
-Database presets (`SqliteDatabase`, `BunSqliteDatabase`, `LibsqlDatabase`/`TursoDatabase`, `PostgresDatabase`, `MysqlDatabase`) live in `packages/mira/src/databases/`; dialect implementations live in `packages/mira/src/dialect/`. The main entry re-exports the Node SQLite, libSQL, PostgreSQL, and MySQL presets; `./bun` adds `BunSqliteDatabase` alongside the Bun platform. `@gettersethya/mira` also exposes `./postgres` and `./mysql` subpaths (`index.postgres.ts`, `index.mysql.ts`) so an app can avoid loading the SQLite/libSQL barrel it does not use.
+Database presets (`SqliteDatabase`, `BunSqliteDatabase`, `LibsqlDatabase`/`TursoDatabase`, `PostgresDatabase`, `PgliteDatabase`, `MysqlDatabase`) live in `packages/mira/src/databases/`; dialect implementations live in `packages/mira/src/dialect/`. The main entry re-exports the Node SQLite, libSQL, PostgreSQL, PGlite, and MySQL presets; `./bun` adds `BunSqliteDatabase` alongside the Bun platform. PGlite is an optional peer, single-writer preset: one process per canonical `dataDir`, sibling `<dataDir>.lock`, and offline `mira-pglite-backup` for backup/verify/restore. `@gettersethya/mira` also exposes `./postgres` and `./mysql` subpaths (`index.postgres.ts`, `index.mysql.ts`) so an app can avoid loading the SQLite/libSQL barrel it does not use.
 
 ## Design conventions
 

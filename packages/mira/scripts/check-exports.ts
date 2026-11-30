@@ -9,6 +9,7 @@ const pkg = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.optional(Schema.String),
+      bin: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       exports: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
     })
   )
@@ -34,6 +35,10 @@ for (const [subpath, conditions] of Object.entries(pkg.exports ?? {})) {
   visit(subpath, "", conditions)
 }
 
+const missingBins = Object.entries(pkg.bin ?? {})
+  .filter(([, target]) => !existsSync(resolve(pkgDir, target)))
+  .map(([name, target]) => `${name}: ${target}`)
+
 // Fail on stale layouts from previous configs (nested src/, leaked tests/).
 // tsc never deletes, so without a clean step these would ship in the tarball.
 const stale = ["dist/src", "dist/tests"].filter((rel) => existsSync(resolve(pkgDir, rel)))
@@ -57,7 +62,7 @@ const exportDrift = [
   ...[...pgliteValues, ...pgliteTypes, "TelemetryConfigError"].filter((name) => !hasName(bunEntry, name)).map((name) => `index.bun.ts: ${name}`)
 ]
 
-if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0) {
+if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingBins.length > 0) {
   if (missing.length > 0) {
     console.error("pack-exports guard failed - missing built files:")
     for (const m of missing) console.error(`  - ${m}`)
@@ -71,9 +76,15 @@ if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0) {
     console.error("pack-exports guard failed - missing PGlite exports:")
     for (const item of exportDrift) console.error(`  - ${item}`)
   }
+  if (missingBins.length > 0) {
+    console.error("pack-exports guard failed - missing built bin files:")
+    for (const item of missingBins) console.error(`  - ${item}`)
+  }
   const label = typeof pkg.name === "string" ? pkg.name : "this package"
   console.error(`hint: run "pnpm --filter ${label} build" first`)
   process.exit(1)
 }
 
-console.log(`pack-exports guard ok - ${Object.keys(pkg.exports ?? {}).length} subpaths resolve to dist files`)
+console.log(
+  `pack-exports guard ok - ${Object.keys(pkg.exports ?? {}).length} subpaths and ${Object.keys(pkg.bin ?? {}).length} bins resolve to dist files`
+)

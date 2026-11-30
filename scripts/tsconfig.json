@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "files": ["pack-smoke.ts"]
+  "files": ["pack-smoke.ts", "check-harness-baseline.ts"]
 }
