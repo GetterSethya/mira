@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import { dirname } from "node:path"
 
 import {
   backupPglite,
   restorePglite,
+  resumePgliteRestore,
   verifyPgliteDump,
   type MetadataPair
 } from "@/databases/pglite-backup.js"
@@ -88,34 +89,17 @@ const knownFlags = new Set([
   "--json"
 ])
 
-const resume = (dataDir: string, flags: ReadonlySet<string>) => {
-  const journal = `${dataDir}.restore-journal`
-  if (!existsSync(journal)) return fail(`no restore journal at ${journal}`)
-  if (flags.has("--cleanup-previous")) {
-    const entries = readFileSync(journal, "utf8")
-    if (!entries.includes("\"phase\":\"complete\"")) return fail("journal is not complete; run restore --resume first")
-    const match = /"previous":"([^"]+)"/.exec(entries)
-    if (match !== null && match[1] !== undefined && existsSync(match[1])) {
-      rmSync(match[1], { recursive: true, force: true })
-    }
-    rmSync(journal, { force: true })
-    console.log("previous directory removed")
-    return undefined
+const resume = async (dataDir: string, flags: ReadonlySet<string>) => {
+  if (!existsSync(`${dataDir}.restore-journal`)) return fail(`no restore journal at ${dataDir}.restore-journal`)
+  const outcome = await resumePgliteRestore(dataDir, {
+    cleanupPrevious: flags.has("--cleanup-previous"),
+    continueSwap: flags.has("--continue-swap")
+  })
+  if (outcome._tag === "ok") {
+    console.log(`restore resumed: ${outcome.result.dataDir}`)
+    return
   }
-  if (flags.has("--continue-swap")) {
-    const entries = readFileSync(journal, "utf8")
-    const target = /"target":"([^"]+)"/.exec(entries)?.[1]
-    const staging = /"staging":"([^"]+)"/.exec(entries)?.[1]
-    const previous = /"previous":"([^"]+)"/.exec(entries)?.[1]
-    if (target === undefined || staging === undefined || previous === undefined) return fail("journal is unreadable")
-    if (existsSync(target)) return fail("target already exists; refusing to continue")
-    if (!existsSync(staging)) return fail("staging is missing; run restore --resume without --continue-swap")
-    if (existsSync(previous)) renameSync(previous, `${previous}.rollback-${Date.now()}`)
-    renameSync(staging, target)
-    console.log(`resumed swap into ${target}`)
-    return undefined
-  }
-  console.log(`journal at ${journal}; inspect it and use --continue-swap or --cleanup-previous`)
+  fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
 }
 
 const main = async () => {
@@ -173,7 +157,7 @@ const main = async () => {
         fail(USAGE, 2)
         return
       }
-      resume(dataDir, parsed.flags)
+      await resume(dataDir, parsed.flags)
       return
     }
     if (parsed.positionals.length !== 2) {

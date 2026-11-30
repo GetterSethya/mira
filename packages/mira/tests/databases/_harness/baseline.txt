@@ -1,24 +1,24 @@
-packages/mira/tests/collection-service/postgres-batch.test.ts	aborts a single-entry batch on a unique violation without committing	3	9839e71aa5651e8b733225a7904b53c7596a5ad0e879e66b34924953f5c14eab
-packages/mira/tests/collection-service/postgres-batch.test.ts	isolates a mid-batch unique violation from already successful entries	9	523800ceae1eeec0aaf4698d218694277e15743875bb9edcff4cbd4db5ed9c08
-packages/mira/tests/collection-service/postgres-batch.test.ts	negative control: the nested-begin probe aborts every entry	4	8b632ba9cc63d48f976f5551f59baa1509e3f7cec04e8a4fedc64c39453fd4b1
-packages/mira/tests/collection-service/postgres-batch.test.ts	pins the bug premise: the nested-begin probe misreads a live transaction	1	9bcc228dea10f605c2846a10d49875682074663a3ee86a1bb2b8a952f5be682a
-packages/mira/tests/collection-service/postgres-batch.test.ts	requires MIRA_TEST_POSTGRES_URL	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-packages/mira/tests/databases/postgres-cursor.e2e.test.ts	pages across 2^53 with string cursors, sorted keysets, and admin seqIds	23	008b3c21251acfce80ca53cada4c3ebc7720fc7e18538d863b56a666e1af5dcd
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	creates, alters, and drops columns, indexes, and native types	16	daa1ea9fb1f8c51a098fd0ea1ec6d4216bea9d0fc340bbb76a4dd3de734d14dc
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	fails a createView name conflict at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	fails an untracked view at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	fails plan and status with MigrationBusyError while a migration holds the lock	4	895e1cd32204716f2aae71145d298ebbf38ad65c6f4f9a7a6b86b0c617b82cd9
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	recreates a tracked view around dropColumn	3	115b816fdd8ab02c2d0bcae92a7772a7e306a1b924977837cf7509e0e09c73d8
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	rejects an overlong identifier in preflight	3	49e8c71803d36b52dd4b1acd2c38e8d12ed53d62dbc615451dc1f74ee4b644f4
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	rolls back a stale tracked view around dropColumn	4	07c79a1f67d2fa02c8d097c15897d9cdbed893d12bc9fd6e8e3388b7c7d769a9
-packages/mira/tests/databases/postgres-migrator.e2e.test.ts	serializes two concurrent migrations	3	181333ae2817782a405076a15d4a3bf8c8215ae86594aa08e55b085252023349
-packages/mira/tests/databases/postgres.e2e.test.ts	boots internal stores and round-trips cron state through _config	7	6ec7718dd38d108d4685f55daaffba352173c0546c2ee47fec2d4eb509ef5986
-packages/mira/tests/databases/postgres.e2e.test.ts	migrateAtStartup false leaves collection tables absent but bootstraps internal stores	2	f2a99818cb3595fa8e82eec46de9a4a1f1f53c949fe79595d75dfe483c00d44d
-packages/mira/tests/databases/postgres.e2e.test.ts	persists shared telemetry and retention	4	320153f6273a6075cac53b0b149b040b2269aaf0706876de70cb490e67fd10fb
-packages/mira/tests/databases/postgres.e2e.test.ts	serves CRUD, filters, rules, auth, views, and a high-water admin seqId	55	9cc1f89179081acf6bdd9cbd2e93b3e7f608e7d31056f98efe3cbcbb40c109c5
-packages/mira/tests/telemetry/postgres-shared.test.ts	deletes only rows older than the cutoff and returns actual counts	3	485566782d8eedc66a4276f9e428b2d7c54920b499703b54f03e8889d4f6797f
-packages/mira/tests/telemetry/postgres-shared.test.ts	deletes retention rows by seqId above 2^53 without rounding	4	fa851f48ba4970131bba148229fda0a43c591f3ac18f4d4e9c13797061a9ae3b
-packages/mira/tests/telemetry/postgres-shared.test.ts	keeps a caller transaction usable when appending duplicate ids	2	2951e1aa106cfeb20b3af9892461a930950eb1a1e7a85196b21de6dde9db53cc
-packages/mira/tests/telemetry/postgres-shared.test.ts	matches mixed-case log messages with a dialect-aware like filter	4	5249767dfd643eb14d02a0856eafb8332e4f62c1b1e23da065bd1809641ecf24
-packages/mira/tests/telemetry/postgres-shared.test.ts	requires MIRA_TEST_POSTGRES_URL	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-packages/mira/tests/telemetry/postgres-shared.test.ts	rolls telemetry back with a direct caller transaction	2	91a772ddc84bfb406e1622c547ff59b9675a5c7e75a2519c97187a7762ecd8ea
+packages/mira/tests/databases/_harness/batch.ts	aborts a single-entry batch on a unique violation without committing	3	9839e71aa5651e8b733225a7904b53c7596a5ad0e879e66b34924953f5c14eab
+packages/mira/tests/databases/_harness/batch.ts	isolates a mid-batch unique violation from already successful entries	9	523800ceae1eeec0aaf4698d218694277e15743875bb9edcff4cbd4db5ed9c08
+packages/mira/tests/databases/_harness/batch.ts	negative control: the nested-begin probe aborts every entry	4	8b632ba9cc63d48f976f5551f59baa1509e3f7cec04e8a4fedc64c39453fd4b1
+packages/mira/tests/databases/_harness/batch.ts	pins the bug premise: the nested-begin probe misreads a live transaction	1	9bcc228dea10f605c2846a10d49875682074663a3ee86a1bb2b8a952f5be682a
+packages/mira/tests/databases/_harness/batch.ts	requires a database	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+packages/mira/tests/databases/_harness/cursor.ts	pages across 2^53 with string cursors, sorted keysets, and admin seqIds	23	008b3c21251acfce80ca53cada4c3ebc7720fc7e18538d863b56a666e1af5dcd
+packages/mira/tests/databases/_harness/http.ts	boots internal stores and round-trips cron state through _config	7	6ec7718dd38d108d4685f55daaffba352173c0546c2ee47fec2d4eb509ef5986
+packages/mira/tests/databases/_harness/http.ts	migrateAtStartup false leaves collection tables absent but bootstraps internal stores	2	f2a99818cb3595fa8e82eec46de9a4a1f1f53c949fe79595d75dfe483c00d44d
+packages/mira/tests/databases/_harness/http.ts	persists shared telemetry and retention	4	320153f6273a6075cac53b0b149b040b2269aaf0706876de70cb490e67fd10fb
+packages/mira/tests/databases/_harness/http.ts	serves CRUD, filters, rules, auth, views, and a high-water admin seqId	55	9cc1f89179081acf6bdd9cbd2e93b3e7f608e7d31056f98efe3cbcbb40c109c5
+packages/mira/tests/databases/_harness/migrator.ts	creates, alters, and drops columns, indexes, and native types	16	daa1ea9fb1f8c51a098fd0ea1ec6d4216bea9d0fc340bbb76a4dd3de734d14dc
+packages/mira/tests/databases/_harness/migrator.ts	fails a createView name conflict at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01
+packages/mira/tests/databases/_harness/migrator.ts	fails an untracked view at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01
+packages/mira/tests/databases/_harness/migrator.ts	fails plan and status with MigrationBusyError while a migration holds the lock	4	895e1cd32204716f2aae71145d298ebbf38ad65c6f4f9a7a6b86b0c617b82cd9
+packages/mira/tests/databases/_harness/migrator.ts	recreates a tracked view around dropColumn	3	115b816fdd8ab02c2d0bcae92a7772a7e306a1b924977837cf7509e0e09c73d8
+packages/mira/tests/databases/_harness/migrator.ts	rejects an overlong identifier in preflight	3	49e8c71803d36b52dd4b1acd2c38e8d12ed53d62dbc615451dc1f74ee4b644f4
+packages/mira/tests/databases/_harness/migrator.ts	rolls back a stale tracked view around dropColumn	4	07c79a1f67d2fa02c8d097c15897d9cdbed893d12bc9fd6e8e3388b7c7d769a9
+packages/mira/tests/databases/_harness/migrator.ts	serializes two concurrent migrations	3	181333ae2817782a405076a15d4a3bf8c8215ae86594aa08e55b085252023349
+packages/mira/tests/databases/_harness/telemetry-store.ts	deletes only rows older than the cutoff and returns actual counts	3	485566782d8eedc66a4276f9e428b2d7c54920b499703b54f03e8889d4f6797f
+packages/mira/tests/databases/_harness/telemetry-store.ts	deletes retention rows by seqId above 2^53 without rounding	4	fa851f48ba4970131bba148229fda0a43c591f3ac18f4d4e9c13797061a9ae3b
+packages/mira/tests/databases/_harness/telemetry-store.ts	keeps a caller transaction usable when appending duplicate ids	2	2951e1aa106cfeb20b3af9892461a930950eb1a1e7a85196b21de6dde9db53cc
+packages/mira/tests/databases/_harness/telemetry-store.ts	matches mixed-case log messages with a dialect-aware like filter	4	5249767dfd643eb14d02a0856eafb8332e4f62c1b1e23da065bd1809641ecf24
+packages/mira/tests/databases/_harness/telemetry-store.ts	requires a database	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+packages/mira/tests/databases/_harness/telemetry-store.ts	rolls telemetry back with a direct caller transaction	2	91a772ddc84bfb406e1622c547ff59b9675a5c7e75a2519c97187a7762ecd8ea

@@ -193,7 +193,7 @@ jobs:
         run: pnpm build
 
       - name: Run PGlite behavior, backup, and seqid
-        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite.e2e.test.ts tests/databases/pglite-backup.e2e.test.ts tests/databases/pglite-seqid.test.ts tests/databases/pglite-version.test.ts tests/bin/pglite-backup.test.ts --no-file-parallelism --bail=1
+        run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite.e2e.test.ts tests/databases/pglite-cursor.e2e.test.ts tests/collection-service/pglite-batch.test.ts tests/telemetry/pglite-telemetry-store.e2e.test.ts tests/databases/pglite-backup.e2e.test.ts tests/databases/pglite-journal.test.ts tests/databases/pglite-marker-fixtures.test.ts tests/databases/pglite-seqid.test.ts tests/databases/pglite-version.test.ts tests/bin/pglite-backup.test.ts --no-file-parallelism --bail=1
 
   mysql-e2e:
     name: MySQL/MariaDB e2e

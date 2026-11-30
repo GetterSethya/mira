@@ -9,11 +9,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, "..")
 const baselinePath = join(root, "packages", "mira", "tests", "databases", "_harness", "baseline.txt")
 const files = [
-  "packages/mira/tests/databases/postgres.e2e.test.ts",
-  "packages/mira/tests/databases/postgres-cursor.e2e.test.ts",
-  "packages/mira/tests/databases/postgres-migrator.e2e.test.ts",
-  "packages/mira/tests/collection-service/postgres-batch.test.ts",
-  "packages/mira/tests/telemetry/postgres-shared.test.ts"
+  "packages/mira/tests/databases/_harness/http.ts",
+  "packages/mira/tests/databases/_harness/cursor.ts",
+  "packages/mira/tests/databases/_harness/migrator.ts",
+  "packages/mira/tests/databases/_harness/batch.ts",
+  "packages/mira/tests/databases/_harness/telemetry-store.ts"
 ]
 
 interface TestRecord {

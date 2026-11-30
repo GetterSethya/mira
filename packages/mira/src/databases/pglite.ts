@@ -285,12 +285,13 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
         pgVersion !== undefined &&
         markerMajor(pgVersion) === pgMajor &&
         pgMajor === postgresMajor
+      const patchDrift = compatible && installedEngine !== marker.engineVersion
       if (!compatible && config.allowVersionMismatch !== true) {
         return yield* failConfig(
           `PGlite data directory ${dataDir} was written by ${marker.engineVersion} / PostgreSQL ${marker.postgresVersion} (PG_VERSION ${marker.pgVersion}); installed engine is ${installedEngine} / PG_VERSION ${pgVersion ?? "missing"}. Set allowVersionMismatch only for a same-major recovery.`
         )
       }
-      if (!compatible) {
+      if (!compatible || patchDrift) {
         const preserved = `${pgliteMarkerPath(dataDir)}.pre-${marker.engineVersion}-${Date.now()}`
         yield* Effect.try({
           try: () => renameSync(pgliteMarkerPath(dataDir), preserved),
@@ -299,10 +300,10 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
         }).pipe(Effect.orDie)
       }
       return {
-        shouldWrite: !compatible,
-        createdAt: compatible ? marker.createdAt : new Date().toISOString(),
+        shouldWrite: !compatible || patchDrift,
+        createdAt: compatible && !patchDrift ? marker.createdAt : new Date().toISOString(),
         unmarked: false,
-        previous: compatible ? undefined : marker
+        previous: compatible && !patchDrift ? undefined : marker
       }
     }
 

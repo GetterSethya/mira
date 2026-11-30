@@ -48,6 +48,7 @@ const DEFAULT_SCHEMA_TABLE = "_collections"
 const DEFAULT_MIGRATIONS_TABLE = "_migrations"
 const SIDECAR_SUFFIX = ".mira-version.json"
 const JOURNAL_SUFFIX = ".restore-journal"
+const RESTORE_TOKEN_FILE = ".mira-restore-token"
 const META_PATTERN = /^[A-Za-z0-9_$]{1,63}$/
 
 interface PgliteEngine {
@@ -199,6 +200,8 @@ const JournalSchema = Schema.Struct({
 })
 const JournalJson = Schema.fromJsonString(JournalSchema)
 const encodeJournal = Schema.encodeSync(JournalJson)
+const decodeJournal = Schema.decodeOption(JournalJson)
+type Journal = typeof JournalSchema.Type
 
 const now = () => new Date().toISOString()
 const token = () => randomBytes(8).toString("hex")
@@ -364,6 +367,37 @@ const readSidecar = (dump: string): Sidecar | undefined => {
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
+
+const readJournal = (target: string): Journal | undefined => {
+  try {
+    const decoded = decodeJournal(readFileSync(journalPath(target), "utf8"))
+    return Option.isSome(decoded) ? decoded.value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const writeJournal = (target: string, journal: Journal, phase: Journal["phase"]) => {
+  writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal({ ...journal, phase })))
+}
+
+const writeRestoreToken = (staging: string, value: string) => {
+  writeFileAtomic(join(staging, RESTORE_TOKEN_FILE), new TextEncoder().encode(value))
+}
+
+const hasRestoreToken = (target: string, value: string): boolean => {
+  try {
+    return readFileSync(join(target, RESTORE_TOKEN_FILE), "utf8").trim() === value
+  } catch {
+    return false
+  }
+}
+
+const verifyRestoredTarget = (target: string, tokenValue: string): boolean => {
+  if (!hasRestoreToken(target, tokenValue)) return false
+  if (readPglitePgVersion(target) === undefined) return false
+  return readPgliteMarker(target).ok
+}
 
 export const verifyPgliteDump = async (dumpFile: string): Promise<RestoreOutcome> => {
   if (!existsSync(dumpFile)) return { _tag: "refused", reason: "dump-missing", message: `no dump at ${dumpFile}` }
@@ -551,11 +585,13 @@ export const restorePglite = async (input: RestorePgliteInput): Promise<RestoreO
       rmSync(journalPath(target), { force: true })
       return { _tag: "failed", reason: "close-failed", message: "staging did not close" }
     }
-    writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal({ ...journal, phase: "staged" })))
+    writeRestoreToken(staging, journal.token)
+    writeJournal(target, journal, "staged")
     if (existsSync(target)) renameSync(target, previous)
-    writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal({ ...journal, phase: "target-moved" })))
+    writeJournal(target, journal, "target-moved")
+    writeJournal(target, journal, "swapping")
     renameSync(staging, target)
-    writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal({ ...journal, phase: "swapped" })))
+    writeJournal(target, journal, "swapped")
     writePgliteMarker(target, {
       engineVersion: resolvePgliteEngineVersion() ?? "unknown",
       postgresVersion: sidecar.marker.postgresVersion,
@@ -563,13 +599,166 @@ export const restorePglite = async (input: RestorePgliteInput): Promise<RestoreO
       miraVersion: resolveMiraVersion(),
       createdAt: sidecar.marker.createdAt
     })
-    writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal({ ...journal, phase: "complete" })))
+    writeJournal(target, journal, "complete")
+    if (!verifyRestoredTarget(target, journal.token)) {
+      return { _tag: "failed", reason: "verify-failed", message: "restored target did not verify" }
+    }
     return {
       _tag: "ok",
       result: { dataDir: target, previousDir: existsSync(previous) ? previous : undefined, marker: sidecar.marker }
     }
   } catch (error) {
     return { _tag: "failed", reason: "verify-failed", message: errorMessage(error) }
+  } finally {
+    releasePgliteLock(resolved.lockPath, lock.holder)
+  }
+}
+
+export const resumePgliteRestore = async (
+  dataDir: string,
+  options?: { readonly cleanupPrevious?: boolean; readonly continueSwap?: boolean; readonly instanceId?: string }
+): Promise<RestoreOutcome> => {
+  const target = resolve(dataDir)
+  const journal = readJournal(target)
+  if (journal === undefined) {
+    return { _tag: "refused", reason: "journal-invalid", message: `no readable restore journal at ${journalPath(target)}` }
+  }
+  if (journal.phase === "failed") {
+    return {
+      _tag: "failed",
+      reason: "rollback-failed",
+      message: `restore is failed; target ${journal.target}, staging ${journal.staging}, previous ${journal.previous}. Inspect both directories before removing the journal.`
+    }
+  }
+  const resolved = resolvePgliteLockKey(target)
+  const kind = checkFilesystem(resolved.operationalPath, true)
+  if (kind === undefined) return { _tag: "refused", reason: "unsafe-filesystem", message: "target filesystem is not local" }
+  const lock = acquireLock(resolved, {
+    recoverStale: true,
+    instanceId: options?.instanceId,
+    filesystem: kind
+  })
+  if (!lock.ok) return { _tag: "refused", reason: lock.reason, message: "the target is locked" }
+  const staging = journal.staging
+  const previous = journal.previous
+  const finish = (marker: PgliteMarker): RestoreOutcome => ({
+    _tag: "ok",
+    result: { dataDir: target, previousDir: existsSync(previous) ? previous : undefined, marker }
+  })
+  try {
+    switch (journal.phase) {
+      case "prepared": {
+        rmSync(staging, { recursive: true, force: true })
+        rmSync(journalPath(target), { force: true })
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after resume" }
+        return finish(marker.marker)
+      }
+      case "staged": {
+        if (existsSync(target)) {
+          rmSync(staging, { recursive: true, force: true })
+          rmSync(journalPath(target), { force: true })
+          const marker = readPgliteMarker(target)
+          if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after resume" }
+          return finish(marker.marker)
+        }
+        if (existsSync(previous) && !options?.continueSwap) {
+          writeJournal(target, journal, "rolling-back")
+          renameSync(previous, target)
+          writeJournal(target, journal, "failed")
+          const marker = readPgliteMarker(target)
+          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous directory has no marker" }
+          return finish(marker.marker)
+        }
+        if (!existsSync(staging)) {
+          writeJournal(target, journal, "failed")
+          return { _tag: "failed", reason: "rollback-failed", message: "target, staging, and previous are missing" }
+        }
+        writeJournal(target, journal, "target-moved")
+        writeJournal(target, journal, "swapping")
+        renameSync(staging, target)
+        writeJournal(target, journal, "swapped")
+        if (!verifyRestoredTarget(target, journal.token)) {
+          writeJournal(target, journal, "failed")
+          return { _tag: "failed", reason: "verify-failed", message: "swapped target did not verify" }
+        }
+        writeJournal(target, journal, "complete")
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after swap" }
+        return finish(marker.marker)
+      }
+      case "target-moved":
+      case "swapping": {
+        if (existsSync(target) && !verifyRestoredTarget(target, journal.token)) {
+          writeJournal(target, journal, "failed")
+          return { _tag: "failed", reason: "verify-failed", message: "target exists but does not carry the restore token" }
+        }
+        if (!existsSync(target) && existsSync(staging)) {
+          writeJournal(target, journal, "swapping")
+          renameSync(staging, target)
+          writeJournal(target, journal, "swapped")
+          if (!verifyRestoredTarget(target, journal.token)) {
+            writeJournal(target, journal, "failed")
+            return { _tag: "failed", reason: "verify-failed", message: "swapped target did not verify" }
+          }
+        }
+        if (!existsSync(target) && existsSync(previous)) {
+          writeJournal(target, journal, "rolling-back")
+          renameSync(previous, target)
+          writeJournal(target, journal, "failed")
+          const marker = readPgliteMarker(target)
+          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous directory has no marker" }
+          return finish(marker.marker)
+        }
+        if (!existsSync(target)) {
+          writeJournal(target, journal, "failed")
+          return { _tag: "failed", reason: "rollback-failed", message: "target and previous are both missing" }
+        }
+        writeJournal(target, journal, "complete")
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after swap" }
+        return finish(marker.marker)
+      }
+      case "swapped":
+      case "verified":
+      case "complete": {
+        if (!verifyRestoredTarget(target, journal.token)) {
+          writeJournal(target, journal, "failed")
+          return { _tag: "failed", reason: "verify-failed", message: "target token or marker is missing" }
+        }
+        writeJournal(target, journal, "complete")
+        if (options?.cleanupPrevious === true && existsSync(previous)) {
+          rmSync(previous, { recursive: true, force: true })
+        }
+        if (!existsSync(previous)) rmSync(journalPath(target), { force: true })
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker" }
+        return finish(marker.marker)
+      }
+      case "rolling-back": {
+        if (existsSync(target) && !existsSync(previous)) {
+          writeJournal(target, journal, "failed")
+          const marker = readPgliteMarker(target)
+          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "target has no marker" }
+          return finish(marker.marker)
+        }
+        if (!existsSync(target) && existsSync(previous)) {
+          renameSync(previous, target)
+          writeJournal(target, journal, "failed")
+          const marker = readPgliteMarker(target)
+          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous has no marker" }
+          return finish(marker.marker)
+        }
+        writeJournal(target, journal, "failed")
+        return { _tag: "failed", reason: "rollback-failed", message: "rolling-back state has both or neither copy" }
+      }
+      default: {
+        writeJournal(target, journal, "failed")
+        return { _tag: "failed", reason: "rollback-failed", message: `unknown journal phase` }
+      }
+    }
+  } catch (error) {
+    return { _tag: "failed", reason: "rollback-failed", message: errorMessage(error) }
   } finally {
     releasePgliteLock(resolved.lockPath, lock.holder)
   }
