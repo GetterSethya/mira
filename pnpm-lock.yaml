@@ -14,6 +14,9 @@ importers:
       '@effect/tsgo':
         specifier: 0.74.1
         version: 0.74.1
+      '@types/node':
+        specifier: ^25.9.1
+        version: 25.9.1
       oxlint:
         specifier: 1.94.0
         version: 1.94.0(oxlint-tsgolint@7.0.2009)
@@ -169,6 +172,12 @@ importers:
         specifier: 4.0.0
         version: 4.0.0
     devDependencies:
+      '@effect/sql-pglite':
+        specifier: 4.0.0
+        version: 4.0.0(effect@4.0.0)
+      '@electric-sql/pglite':
+        specifier: 0.5.17
+        version: 0.5.17
       '@types/bun':
         specifier: ^1.4.2
         version: 1.4.4

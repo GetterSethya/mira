@@ -38,19 +38,42 @@ for (const [subpath, conditions] of Object.entries(pkg.exports ?? {})) {
 // tsc never deletes, so without a clean step these would ship in the tarball.
 const stale = ["dist/src", "dist/tests"].filter((rel) => existsSync(resolve(pkgDir, rel)))
 
-if (missing.length > 0 || stale.length > 0) {
+// Export parity: the PGlite surface must be reachable from both published
+// entries. index.ts re-exports the database barrel, so check source barrels
+// rather than dist/index.js, where names arrive through `export *`.
+const databasesBarrel = readFileSync(resolve(pkgDir, "src", "databases", "index.ts"), "utf8")
+const bunEntry = readFileSync(resolve(pkgDir, "src", "index.bun.ts"), "utf8")
+const pgliteValues = [
+  "PgliteDatabase",
+  "PgliteCloseError",
+  "forceUnlockPglite",
+  "PgliteConfigError",
+  "PgliteDataDirLockedError"
+]
+const pgliteTypes = ["PgliteDatabaseConfig", "PgliteDatabasePreset", "PgliteLockHolder", "ForceUnlockResult"]
+const hasName = (text: string, name: string) => new RegExp(`\\b${name}\\b`).test(text)
+const exportDrift = [
+  ...[...pgliteValues, ...pgliteTypes].filter((name) => !hasName(databasesBarrel, name)).map((name) => `databases/index.ts: ${name}`),
+  ...[...pgliteValues, ...pgliteTypes, "TelemetryConfigError"].filter((name) => !hasName(bunEntry, name)).map((name) => `index.bun.ts: ${name}`)
+]
+
+if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0) {
   if (missing.length > 0) {
-    console.error("pack-exports guard failed — missing built files:")
+    console.error("pack-exports guard failed - missing built files:")
     for (const m of missing) console.error(`  - ${m}`)
   }
   if (stale.length > 0) {
-    console.error("pack-exports guard failed — stale build output present:")
+    console.error("pack-exports guard failed - stale build output present:")
     for (const s of stale) console.error(`  - ${s}`)
     console.error(`hint: dist/ was not cleaned before build (expected flat dist/*.js layout)`)
+  }
+  if (exportDrift.length > 0) {
+    console.error("pack-exports guard failed - missing PGlite exports:")
+    for (const item of exportDrift) console.error(`  - ${item}`)
   }
   const label = typeof pkg.name === "string" ? pkg.name : "this package"
   console.error(`hint: run "pnpm --filter ${label} build" first`)
   process.exit(1)
 }
 
-console.log(`pack-exports guard ok — ${Object.keys(pkg.exports ?? {}).length} subpaths resolve to dist files`)
+console.log(`pack-exports guard ok - ${Object.keys(pkg.exports ?? {}).length} subpaths resolve to dist files`)

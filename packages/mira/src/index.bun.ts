@@ -11,6 +11,14 @@ export type { MysqlDatabaseConfig, MysqlSslOptions } from "./databases/mysql.js"
 export { MysqlConfigError, MysqlDatabase } from "./databases/mysql.js"
 export type { PostgresDatabaseConfig } from "./databases/postgres.js"
 export { PostgresConfigError, PostgresDatabase } from "./databases/postgres.js"
+export type {
+  ForceUnlockResult,
+  PgliteDatabaseConfig,
+  PgliteDatabasePreset,
+  PgliteLockHolder
+} from "./databases/pglite.js"
+export { PgliteCloseError, PgliteDatabase, forceUnlockPglite } from "./databases/pglite.js"
+export { PgliteConfigError, PgliteDataDirLockedError } from "./databases/pglite-lock.js"
 export * from "./platforms/bun.js"
 export * from "./storage/index.js"
 
@@ -170,7 +178,8 @@ export {
   SqlTelemetryStoreLive,
   TelemetryDuplicateEntryError,
   TelemetryStore,
-  TelemetryStoreError
+  TelemetryStoreError,
+  TelemetryConfigError
 } from "./telemetry/index.js"
 
 // Cron system.

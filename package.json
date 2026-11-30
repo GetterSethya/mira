@@ -7,9 +7,10 @@
     "build": "pnpm --filter @gettersethya/mira-collection build && pnpm --filter @gettersethya/mira-client build && pnpm --filter @gettersethya/mira build && pnpm --filter @gettersethya/mira-tanstack-adapter build && pnpm --filter @gettersethya/mira-dashboard build",
     "build:ui": "pnpm --filter @gettersethya/mira-dashboard build:ui",
     "typecheck": "pnpm -r typecheck",
+    "typecheck:scripts": "tsc -p scripts/tsconfig.json",
     "test": "pnpm -r test",
     "bun:smoke": "bun run apps/example-bun/src/smoke.ts",
-    "pack:smoke": "node scripts/pack-smoke.mjs",
+    "pack:smoke": "node scripts/pack-smoke.ts",
     "benchmark:platforms": "pnpm --filter mira-benchmarks bench",
     "lint": "pnpm --filter @gettersethya/mira-landing exec svelte-kit sync && effect-tsgo oxlint -c .oxlintrc.json --deny-warnings .",
     "release:alpha": "node scripts/release.ts alpha",
@@ -20,6 +21,7 @@
     "@effect/tsgo": "0.74.1",
     "oxlint": "1.94.0",
     "oxlint-tsgolint": "7.0.2009",
+    "@types/node": "^25.9.1",
     "typescript": "^6.0.3"
   },
   "pnpm": {
