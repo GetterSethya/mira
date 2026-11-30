@@ -86,7 +86,9 @@ describeE2E("PGlite backup and restore", () => {
         const verify = yield* Effect.promise(() => verifyPgliteDump(dump))
         expect(verify._tag).toBe("ok")
         const restore = yield* Effect.promise(() => restorePglite({ dumpFile: dump, dataDir: target }))
-        expect(restore._tag).toBe("ok")
+        if (restore._tag !== "ok") {
+          throw new Error(`restore ${restore._tag}: ${restore.reason}: ${restore.message}`)
+        }
         expect(yield* read(target)).toBe("before-dump")
       }).pipe(Effect.timeout("180 seconds")),
     240_000
