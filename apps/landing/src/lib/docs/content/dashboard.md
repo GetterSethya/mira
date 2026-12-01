@@ -6,7 +6,7 @@ The dashboard plugin adds a browser admin UI and a management API to a Mira serv
 pnpm add @gettersethya/mira-dashboard
 ```
 
-The snippet assumes `Posts` and `Users` come from your shared collections module. The dashboard is Node-only because it hashes passwords and reads `ui/dist`. Run it with the Node platform preset.
+The snippet assumes `Posts` and `Users` come from your shared collections module. The dashboard core and its bootstrap route work on Node and Bun. This example uses `NodePlatform`; on Bun, use `BunPlatform` and `BunSqliteDatabase`.
 
 ```ts
 import {
@@ -52,7 +52,7 @@ On every boot `onBootstrap` generates a fresh 32-byte hex token and checks `_sup
 - Empty collection: publish the token in memory and log `Register at: <applicationUrl>/_dashboard/register?token=<token>`.
 - Non-empty: log the dashboard URL and leave the in-memory token alone.
 
-The token is module-level state, never persisted, so a restart loses it. `generateRegisterToken()` uses Node's `Buffer` and random bytes, another reason the dashboard runs on the Node platform.
+The token is module-level state, never persisted, so a restart loses it. `generateRegisterToken()` uses random bytes.
 
 Because the token is published only while the collection is empty, a restart after bootstrapping mints nothing usable. Finish registration before exposing the server. To retry, remove the rows and restart.
 

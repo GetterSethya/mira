@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:docs": "node scripts/check-docs.ts"
+    "check:docs": "node scripts/check-docs.ts && node scripts/build-support-matrix.ts --check",
+    "docs:matrix": "node scripts/build-support-matrix.ts"
   },
   "devDependencies": {
     "@fontsource-variable/geist-mono": "^5.2.8",
