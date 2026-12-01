@@ -187,7 +187,7 @@ export const docsPages: ReadonlyArray<DocsPage> = [
     slug: "bun",
     title: "Bun runtime",
     group: "Guides",
-    summary: "Run the same app on Bun with native filesystem, HTTP, SQLite, hashing, and images.",
+    summary: "Run the same app on Bun with native filesystem, HTTP, database presets, hashing, and images.",
     contracts: [
       "packages/mira/src/platforms/EGM.md",
       "packages/mira/src/databases/EGM.md",
@@ -235,6 +235,20 @@ export const docsPages: ReadonlyArray<DocsPage> = [
     summary: "Look up every generated route, status code, upload limit, and file rule.",
     contracts: ["packages/mira/src/http/EGM.md"],
     sourceFolders: ["packages/mira/src/http"]
+  },
+  {
+    slug: "support-matrix",
+    title: "Support matrix",
+    group: "Reference",
+    summary: "Compare runtimes and databases, their version floors, packages, and feature compatibility.",
+    contracts: [
+      "packages/mira/package.json",
+      ".github/workflows/ci.yml",
+      "packages/mira/src/index.ts",
+      "packages/mira/src/index.bun.ts",
+      "packages/mira/src/databases/EGM.md"
+    ],
+    sourceFolders: ["packages/mira/src/databases", "packages/mira/src/platforms"]
   },
   {
     slug: "api",

@@ -46,7 +46,7 @@ const app = Mira.builder()
 app.serve()
 ```
 
-For Bun, import `BunPlatform` and `BunSqliteDatabase` from `@gettersethya/mira/bun` and pass them to the same `.platform(...)` and `.database(...)` steps. The Bun entry also exports `PostgresDatabase` and `MysqlDatabase`, so a Bun PostgreSQL or MySQL app keeps the same builder. The rest of the builder is unchanged.
+For Bun, import `BunPlatform` and `BunSqliteDatabase` from `@gettersethya/mira/bun` and pass them to the same `.platform(...)` and `.database(...)` steps. The Bun entry also exports `PostgresDatabase`, `PgliteDatabase`, and `MysqlDatabase`, so a Bun PostgreSQL, PGlite, or MySQL app keeps the same builder. The rest of the builder is unchanged.
 
 `serve()` accepts optional `port` and `maxPortAttempts` (default 10). On a busy port it retries upward and reports the bound port to `AppConfig`, keeping `applicationUrl` accurate.
 
@@ -107,16 +107,7 @@ The `_config` table also carries `use_s3` and `s3_*` legacy keys, but the curren
 
 SQLite, libSQL, PostgreSQL, PGlite, MySQL, and MariaDB are the database backends. `SqliteDatabase({ filename })` wires the Node SQLite client and `sqliteDialect`; `BunSqliteDatabase({ filename })` does the same on Bun. `PostgresDatabase({ url })` wires the PostgreSQL client and `postgresDialect`. `PgliteDatabase({ dataDir })` wires the in-process PostgreSQL engine and `postgresDialect`. `MysqlDatabase({ url })` wires `@effect/sql-mysql2` and `mysqlDialect` on Node and Bun. Use `":memory:"` in SQLite tests. SQLite and MySQL store booleans as `0`/`1`; PostgreSQL and PGlite store native `BOOLEAN` because the dialect declares it, not because the collection service hardcodes it.
 
-| Backend | Runtime | Validated version | Required packages |
-|---|---|---|---|
-| SQLite | Node, Bun | 3.45.1 | built in |
-| libSQL | Node, Bun | sqld v0.24.33 | `@libsql/client` |
-| PostgreSQL | Node, Bun | 17.12, 18.7 | `@effect/sql-pg` |
-| PGlite | Node, Bun | 0.5.17 / PostgreSQL 18.7 | `@effect/sql-pglite`, `@electric-sql/pglite` |
-| MySQL | Node, Bun | 8.4.13 | `@effect/sql-mysql2` |
-| MariaDB | Node, Bun | 11.4.13 | `@effect/sql-mysql2` |
-
-This table is a compact summary; the runtime and database support matrix page is tracked by issue #33.
+See the [support matrix](../support-matrix/) for the canonical runtime and database table, including version floors, required packages, and feature compatibility.
 
 `LibsqlDatabase` runs libSQL on Node. `TursoDatabase` is an alias:
 
@@ -211,7 +202,7 @@ import { PgliteDatabase } from "@gettersethya/mira"
 .database(PgliteDatabase({ dataDir: "./data" }))
 ```
 
-There is no server, port, or `DATABASE_URL`. Omit `dataDir` or use `"memory://"` for an ephemeral database. One process may hold a `dataDir` at a time; a second process or layer fails with a clear lock error. The data directory is local-filesystem only. PGlite is single-threaded WASM with one connection, so a long query blocks the event loop and every request. It is not a substitute for a PostgreSQL server at scale: no extensions are exposed, no replication, no connection pool, no HA, and no online migration. Browser and IndexedDB persistence are deferred to #32.
+There is no server, port, or `DATABASE_URL`. Omit `dataDir` or use `"memory://"` for an ephemeral database. One process may hold a `dataDir` at a time; the preset takes a sibling `<dataDir>.lock`, and a second process or layer fails with `PgliteDataDirLockedError`. After a crash, confirm the holder is gone and run `mira-pglite-unlock "<dataDir>" --force`. The data directory is local-filesystem only. PGlite is single-threaded WASM with one connection, so a long query blocks the event loop and every request. It is not a substitute for a PostgreSQL server at scale: no extensions are exposed, no replication, no connection pool, no HA, and no online migration. A `BIGINT` `seqId` follows the PostgreSQL cursor rule and is returned as a decimal string. PGlite uses the PostgreSQL transaction migration model and inherits the PostgreSQL migration behavior on this page. Browser and IndexedDB persistence are deferred to #32 and #39.
 
 Backups are offline:
 
@@ -221,7 +212,7 @@ mira-pglite-backup verify ./backup/data.gz
 mira-pglite-backup restore ./backup/data.gz ./restored --replace
 ```
 
-`verify` proves the dump starts. `restore` stages, journals, and keeps the previous directory. The dump contains password hashes and the JWT secret, and uploads are not included. Cross-major PostgreSQL upgrades use a logical export/import into a new database.
+`verify` proves the dump starts. `restore` stages, journals, and keeps the previous directory. The dump contains password hashes, session material, and the JWT secret, so keep it private (mode `0600`); uploads are not included. A parent-directory backup must exclude `<dataDir>.lock`, `<dataDir>.lock.claim`, and `<dataDir>.lock.stale.*`. Cross-major PostgreSQL upgrades use a logical export/import into a new database.
 
 ### MySQL and MariaDB
 
@@ -245,7 +236,7 @@ The URL is `Redacted` and is not logged. The preset parses the standard `mysql:/
 
 MySQL stores `seqId` as `BIGINT AUTO_INCREMENT`, booleans as `tinyint(1)`, `Field.number()` as `DOUBLE`, timestamps as text, and keyed text as `VARCHAR(n)` with the binary `utf8mb4_0900_bin` collation. A `seqId` above 2^53 comes back as a decimal string; pass it back unchanged as a cursor. Deletes report the driver's `affectedRows`, not a `RETURNING` row, on both engines.
 
-Migrations use the statement model from `#68` because MySQL commits DDL implicitly. `Migrator.migrate` reserves one connection, takes a session-scoped `GET_LOCK`, applies catalog-guarded statements outside a transaction, verifies the catalog, and writes metadata last. A failed plan can leave partial DDL; the next boot resumes from the catalog and the stored schema. `plan` and `status` check `information_schema` instead of bootstrapping tables, so a dry run does not mutate the database. `plan` and `status` fail with `MigrationBusyError` while another migration holds the lock. Table, column, view, and index-field names over 64 code points fail preflight; generated index names are truncated with an FNV-1a suffix.
+Migrations use the statement model because MySQL commits DDL implicitly. `Migrator.migrate` reserves one connection, takes a session-scoped `GET_LOCK`, applies catalog-guarded statements outside a transaction, verifies the catalog, and writes metadata last. A failed plan can leave partial DDL; the next boot resumes from the catalog and the stored schema. `plan` and `status` check `information_schema` instead of bootstrapping tables, so a dry run does not mutate the database. `plan` and `status` fail with `MigrationBusyError` while another migration holds the lock. Table, column, view, and index-field names over 64 code points fail preflight; generated index names are truncated with an FNV-1a suffix.
 
 `migrateAtStartup: false` skips collection migrations only. The internal config, token, rate-limit, auth-challenge, and cron stores still run idempotent DDL at boot, so the runtime role needs `CREATE`, `ALTER`, and `INDEX` on the app database. The bootstrap sets a five-second metadata-lock timeout on its connection.
 
@@ -282,7 +273,7 @@ The dialect does not enable `NO_BACKSLASH_ESCAPES`; user data is always bound. D
 
 ## Rate limits
 
-Rate limits use a `RateLimitStore` service. The app's default store is the SQL-backed store (`_rate_limits`). It runs on SQLite, libSQL, PostgreSQL, MySQL, and MariaDB. PostgreSQL uses a conditional upsert with `RETURNING`; MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback. Tests use an explicit in-memory store. To use another backend, pass `.rateLimits({ store: MyStoreLayer, emailPolicies: {...} })`. The custom store layer must be self-contained. The SQL store is single-node on SQLite and libSQL; row-locked on PostgreSQL, MySQL, and MariaDB. A multi-instance deployment needs a shared database or a shared store. Request policies fail open on store errors. Send policies fail closed with `503 rate_limit_unavailable`. Buckets longer than 512 code points are rejected on MySQL and MariaDB; SQLite and PostgreSQL impose no new cap.
+Rate limits use a `RateLimitStore` service. The app's default store is the SQL-backed store (`_rate_limits`). It runs on SQLite, libSQL, PostgreSQL, PGlite, MySQL, and MariaDB. PostgreSQL and PGlite use a conditional upsert with `RETURNING`; MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback. Tests use an explicit in-memory store. To use another backend, pass `.rateLimits({ store: MyStoreLayer, emailPolicies: {...} })`. The custom store layer must be self-contained. The SQL store is single-node on SQLite, libSQL, and PGlite; row-locked on PostgreSQL, MySQL, and MariaDB. A multi-instance deployment needs a shared database or a shared store. Request policies fail open on store errors. Send policies fail closed with `503 rate_limit_unavailable`. Buckets longer than 512 code points are rejected on MySQL and MariaDB; SQLite, PostgreSQL, and PGlite impose no new cap.
 
 ## Migrations at boot
 
@@ -334,6 +325,8 @@ For libSQL, pass `LibsqlDatabase` as the dedicated preset. Local `file:` telemet
 
 For PostgreSQL, shared storage is the recommended mode: it reuses the app pool and writes `logs` and `spans` in the app database. Dedicated mode needs a second `PostgresDatabase` and a separate database or schema; pointing it at the app database can make the app migrator treat `logs` and `spans` as app collections. PostgreSQL telemetry has no setup or cleanup statements and treats `40001`, `40P01`, and `55P03` as retryable. The telemetry read cursor is numeric and exact only below 2^53; retention deletes by a `seqId` subquery, so retention is not affected by that ceiling.
 
+For PGlite, shared storage is the only option for a file-backed `dataDir`: the layer refuses a dedicated second instance because PGlite is single-writer. An in-memory PGlite database (`memory://`) may use dedicated telemetry.
+
 For MySQL and MariaDB, shared storage is also the recommended mode; dedicated mode needs a second `MysqlDatabase` and its own database. MySQL has no separate schema namespace, so use a separate database, not a schema. Telemetry has no setup or cleanup statements. Setup and migration retries treat `1205` and `1213` as retryable; append and retention retries treat `1205` only, because a `1213` deadlock already ended the caller's transaction. Duplicate telemetry ids are ignored with `ON DUPLICATE KEY UPDATE id = id`. Retention uses a derived-table `seqId` subquery and does not run `OPTIMIZE TABLE`; InnoDB reuses pages and an online optimize is an operator choice. The telemetry read cursor is numeric and exact only below 2^53.
 
 Completed spans go onto an unbounded queue and log rows onto a bounded 10,000-entry queue, each drained by a scoped fiber, so span and record completion never blocks on I/O. On shutdown Mira interrupts the writers, drains both queues with a 2-second budget, and reports log rows dropped because the bounded queue was full. `logConsole` echoes to stdout. `pretty` affects only that echo, never the stored rows.
@@ -356,11 +349,11 @@ There is no built-in SQLite-to-PostgreSQL data migration. Move the rows with a d
 
 `NodePlatform` provides the node-backed file system, path, crypto, HTTP server factory, and password service, and delegates `runMain` to the Node runtime. `BunPlatform` does the same with native Bun filesystem, path, HTTP server, and runtime. It reuses the Node-compatible crypto, password, and SMTP layers. `BunSqliteDatabase` pairs Bun SQLite with the same dialect, and `PostgresDatabase` works on Bun through `@effect/sql-pg`.
 
-Most of the service graph (repository, migrator, config, collection service, router) is platform-agnostic. Photon works under both runtimes, and SQLite telemetry works on both through the matching database preset.
+Most of the service graph (repository, migrator, config, collection service, router) is platform-agnostic. Photon works under both runtimes, and telemetry is dialect-neutral: SQLite, libSQL, PostgreSQL, MySQL, and PGlite (shared mode) work on both through the matching database preset.
 
 For hook ordering and cron state see [plugins](../plugins/). For routes and status codes see the [HTTP API](../http-api/). For the admin UI see the [dashboard](../dashboard/).
 
 ## Next
 
-- [Bun runtime](../bun/) for the native platform preset, Bun SQLite, and password hashing.
+- [Bun runtime](../bun/) for the native platform preset, database presets, and password hashing.
 - [Email and auth flows](../email/) for SMTP setup, verification, reset, and the email-change flow.

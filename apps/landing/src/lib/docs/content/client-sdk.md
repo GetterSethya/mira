@@ -71,7 +71,7 @@ Use `isRateLimited(error)` or `error.status === 429` to detect a backoff respons
 
 ## Query options
 
-`getList` accepts `filter`, `sort`, `order`, `cursor`, `limit`, `select`, `expand`, and `retryOptions`. The filter is a **callback** that receives the typed builder, not a prebuilt node. The `cursor` value is whatever the previous page returned as `nextCursor`, and the client sends it as the `after` parameter. The cursor is opaque: the shipped SQLite and libSQL presets return a number, PostgreSQL returns a decimal string for `BIGINT`, and you pass it back unchanged. A numeric cursor is exact only below 2^53. Sorted pagination is supported for non-nullable sort fields. Nullable sorted cursors and cursors whose row was deleted return a `422` validation error. Text sort order follows the database collation; ASCII values match SQLite, while mixed-case and non-ASCII order follow PostgreSQL's locale.
+`getList` accepts `filter`, `sort`, `order`, `cursor`, `limit`, `select`, `expand`, and `retryOptions`. The filter is a **callback** that receives the typed builder, not a prebuilt node. The `cursor` value is whatever the previous page returned as `nextCursor`, and the client sends it as the `after` parameter. The cursor is opaque: SQLite and libSQL return a number, PostgreSQL and PGlite return a decimal string for `BIGINT`, and MySQL/MariaDB return a decimal string above 2^53. Pass it back unchanged. A numeric cursor is exact only below 2^53. Sorted pagination is supported for non-nullable sort fields. Nullable sorted cursors and cursors whose row was deleted return a `422` validation error. Text sort order follows the database collation; ASCII values match SQLite, while mixed-case and non-ASCII order follow the database locale, and MySQL/MariaDB follow the column collation.
 
 ```ts
 let cursor: number | string | null = null
@@ -100,7 +100,7 @@ do {
 }
 ```
 
-A PostgreSQL `BIGINT` cursor uses a decimal string instead, for example `"9007199254740993"`.
+A PostgreSQL or PGlite `BIGINT` cursor, and a MySQL/MariaDB `seqId` above 2^53, use a decimal string instead, for example `"9007199254740993"`.
 
 See [Querying and pagination](../querying/) for the full filter and pagination model.
 

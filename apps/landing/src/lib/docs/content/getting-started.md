@@ -2,7 +2,7 @@ This page takes you from an empty directory to a running Mira server that answer
 
 ## Before you start
 
-You need Node 20 or newer (or Bun 1.3.14 or newer), plus `pnpm`, in an empty directory. When you split code into your own modules, relative imports end in `.js` even though the file on disk is `.ts`. ESM resolution requires the extension, and `tsx` maps it back to the source.
+You need Node 20 or newer (Node 24 is the tested and CI runtime), or Bun 1.3.14 or newer (1.4.2 is the tested baseline), plus `pnpm`, in an empty directory. When you split code into your own modules, relative imports end in `.js` even though the file on disk is `.ts`. ESM resolution requires the extension, and `tsx` maps it back to the source.
 
 ## Where this path goes
 
@@ -118,7 +118,8 @@ You should see one item in `items`: `title` `"Hello"`, `published` `false`, and 
 
 ## Next
 
-- [Server](../server/): SQLite, libSQL, remote Turso/sqld, embedded replicas, PostgreSQL, and the migration rules.
+- [Server](../server/): SQLite, libSQL, remote Turso/sqld, embedded replicas, PostgreSQL, PGlite, MySQL/MariaDB, and the migration rules.
+- [Support matrix](../support-matrix/): every runtime and database combination, with version floors and required packages.
 - [How Mira works](../how-mira-works/): the six parts and what one request does with them.
 - [Collections](../collections/): fields, relations, indexes, auth collections, and view collections.
 - [Access rules](../rules/): replace the public rules with owner checks and see the evaluation order.

@@ -106,7 +106,7 @@ Use `makeThumbnailServiceBunLive({ maxPixels, allowPhotonFallback })` for a diff
 
 ## SQLite
 
-`BunSqliteDatabase` pairs the Bun SQLite client with the existing SQLite dialect. Migrations, `_config`, `_auth_challenges`, `_revoked_tokens`, and `_rate_limits` use the same SQL as the Node preset. The Bun driver enables WAL and a busy timeout by default. Telemetry is driver-neutral: keep a dedicated telemetry database or use shared storage when a second connection is impossible.
+`BunSqliteDatabase` pairs the Bun SQLite client with the existing SQLite dialect. Migrations, `_config`, `_auth_challenges`, `_revoked_tokens`, and `_rate_limits` use the same SQL as the Node preset. The preset enables WAL explicitly; the Bun driver keeps its 5-second busy timeout default. Telemetry is driver-neutral: keep a dedicated telemetry database or use shared storage when a second connection is impossible.
 
 `SqliteDatabase` is also exported from the Bun entry as an alias for `BunSqliteDatabase`, so code that follows the Node docs keeps working after switching imports.
 
@@ -148,6 +148,30 @@ Mira.builder()
 ```
 
 Set `prepare: false` for a statement-mode pooler such as PgBouncer. The Bun smoke `packages/mira/tests/databases/postgres-bun.e2e.ts` runs the preset, migrates a collection, inserts, and asserts a native boolean and a restarted `BIGINT` sequence. It runs only when `MIRA_TEST_POSTGRES_URL` is set.
+
+## PGlite
+
+The Bun entry also exports `PgliteDatabase`, which runs PostgreSQL 18.7 inside the Bun process through `@effect/sql-pglite` and `@electric-sql/pglite`. Both are optional peers, so install them in the app:
+
+```install
+bun add @effect/sql-pglite @electric-sql/pglite
+```
+
+`dataDir` is a directory, not a server URL. Omit it or use `"memory://"` for an ephemeral database:
+
+```typescript
+import { BunPlatform, LocalFileStorage, Mira, PgliteDatabase } from "@gettersethya/mira/bun"
+
+Mira.builder()
+  .platform(BunPlatform)
+  .database(PgliteDatabase({ dataDir: "./pglite-data" }))
+  .storage(LocalFileStorage({ directory: "./bun-uploads" }))
+  .collections([Posts])
+  .build()
+  .serve()
+```
+
+One process may hold a data directory at a time. The preset takes a sibling `<dataDir>.lock` before the engine starts, so a second process or layer fails with `PgliteDataDirLockedError` instead of corrupting the files. For a file-backed `dataDir`, telemetry must use `storage.mode: "shared"`; a dedicated PGlite instance on the same `dataDir` is refused. Browser and IndexedDB persistence stay with #32. The Bun smoke `packages/mira/tests/databases/pglite-bun.e2e.ts` covers CRUD and shared telemetry.
 
 ## MySQL and MariaDB
 
@@ -192,7 +216,7 @@ Dedicated mode applies WAL, `synchronous=NORMAL`, and `busy_timeout=5000`, migra
 
 ## Version pin
 
-The tested set is Bun `1.4.2`, `effect@4.0.0`, `@effect/platform-bun@4.0.0`, `@effect/sql-sqlite-bun@4.0.0`, `@effect/sql-pg@4.0.0`, `@effect/platform-node@4.0.0`, `@effect/sql-sqlite-node@4.0.0`, and `@effect/platform-node-shared@4.0.0`. The supported Bun floor is `1.3.14` (declared in `engines.bun`). The server package pins those platform/SQL packages and narrows its Effect peer range to `~4.0.0`, so a fresh install does not drift to Effect 4.1.x. The workspace also adds a `pnpm.overrides` entry. Keep the set aligned when upgrading.
+The tested set is Bun `1.4.2`, `effect@4.0.0`, `@effect/platform-bun@4.0.0`, `@effect/sql-sqlite-bun@4.0.0`, `@effect/sql-libsql@4.0.0`, `@libsql/client@0.18.0`, `@effect/sql-pg@4.0.0`, `@effect/sql-mysql2@4.0.0`, `@effect/sql-pglite@4.0.0`, `@electric-sql/pglite@0.5.17`, `@effect/platform-node@4.0.0`, `@effect/sql-sqlite-node@4.0.0`, and `@effect/platform-node-shared@4.0.0`. The supported Bun floor is `1.3.14` (declared in `engines.bun`). The server package pins those platform/SQL packages and narrows its Effect peer range to `~4.0.0`, so a fresh install does not drift to Effect 4.1.x. The workspace also adds a `pnpm.overrides` entry. Keep the set aligned when upgrading.
 
 ## Example and smoke
 
@@ -202,6 +226,9 @@ The repository includes:
 - `packages/bun-e2e/src/smoke.ts`: boots the real layer graph on an ephemeral SQLite file, runs migrations, exercises GET/POST collection routes, checks the dashboard status route, sends a real SMTP message through an in-process server, round-trips a file through local storage, verifies the native hash vectors, Argon2id hashing, legacy scrypt verification and rehash eligibility, UUIDv7, native contain/fill thumbnails with Photon disabled, and the pixel-budget guard, checks the rate-limit store, and proves port fallback by occupying the first port.
 - `packages/bun-e2e/src/libsql-smoke.ts`: proves the Bun libSQL preset locally and remotely.
 - `packages/mira/tests/databases/postgres-bun.e2e.ts`: proves the Bun PostgreSQL preset against a real server.
+- `packages/mira/tests/databases/mysql-bun.e2e.ts`: proves the Bun MySQL and MariaDB presets against both engines.
+- `packages/mira/tests/databases/pglite-bun.e2e.ts`: proves the Bun PGlite preset with file-backed CRUD and shared telemetry.
+- `packages/bun-e2e/src/pglite-smoke.ts`: proves the packed-package PGlite preset on Bun.
 
 ```bash
 bun run apps/example-bun/src/index.ts
@@ -219,7 +246,7 @@ The `packages/bun-e2e` smoke is the runtime proof. It does not replace the Node 
 - Native `cover` thumbnails. `Bun.Image` has no centre-crop operation yet, so `cover` uses Photon.
 - Automatic Bun → Node password portability. Use `BunPortablePlatform` if you need it.
 - A full Node/Bun CI matrix. CI runs typecheck, the Node test suite, the package build, a packed-tarball install smoke, the Bun smoke, and an example boot on one runner.
-- Dashboard telemetry pages that depend on the SQLite log store. The dashboard core and its public bootstrap route work on Bun. The SQLite telemetry backend also works there with `BunSqliteDatabase`, either as a dedicated preset or as shared storage.
+- Full dashboard UI coverage under Bun. The core, the public bootstrap route, and the SQLite telemetry backend are covered; the telemetry pages themselves are only exercised on Node.
 
 ## Next
 

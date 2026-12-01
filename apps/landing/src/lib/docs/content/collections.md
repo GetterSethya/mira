@@ -25,7 +25,7 @@ const Posts = BaseCollection.define("posts", {
 
 ## Where definitions and rules live
 
-Keep collection definitions in a module that both the server and the client import, and keep rules in a module that only the server imports. A definition carries only data (names, fields, options), so a frontend can import it to type its client calls. `defineRule` ships in `@gettersethya/mira`, which is Node-only and must never reach a browser bundle.
+Keep collection definitions in a module that both the server and the client import, and keep rules in a module that only the server imports. A definition carries only data (names, fields, options), so a frontend can import it to type its client calls. `defineRule` ships in `@gettersethya/mira`, which is server-only (Node and Bun) and must never reach a browser bundle.
 
 ## Fields
 
