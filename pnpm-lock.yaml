@@ -77,6 +77,37 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  apps/example-browser:
+    dependencies:
+      '@effect/sql-sqlite-wasm':
+        specifier: 4.0.0
+        version: 4.0.0(@effect/wa-sqlite@0.1.2)(effect@4.0.0)
+      '@effect/wa-sqlite':
+        specifier: 0.1.2
+        version: 0.1.2
+      '@gettersethya/mira':
+        specifier: workspace:*
+        version: link:../../packages/mira
+      '@gettersethya/mira-client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      effect:
+        specifier: 4.0.0
+        version: 4.0.0
+    devDependencies:
+      '@types/node':
+        specifier: ^25.9.1
+        version: 25.9.1
+      esbuild:
+        specifier: ^0.25.0
+        version: 0.25.12
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   apps/example-bun:
     dependencies:
       '@effect/sql-sqlite-bun':
@@ -422,9 +453,15 @@ importers:
       '@effect/sql-pglite':
         specifier: 4.0.0
         version: 4.0.0(effect@4.0.0)
+      '@effect/sql-sqlite-wasm':
+        specifier: 4.0.0
+        version: 4.0.0(@effect/wa-sqlite@0.1.2)(effect@4.0.0)
       '@effect/vitest':
         specifier: ^4.0.0
         version: 4.0.0(effect@4.0.0)(vitest@5.0.3(@types/node@25.9.1)(vite@8.0.14(@types/node@25.9.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)))
+      '@effect/wa-sqlite':
+        specifier: 0.1.2
+        version: 0.1.2
       '@electric-sql/pglite':
         specifier: 0.5.17
         version: 0.5.17
@@ -534,6 +571,12 @@ packages:
     peerDependencies:
       effect: ^4.0.0
 
+  '@effect/sql-sqlite-wasm@4.0.0':
+    resolution: {integrity: sha512-kYnf0wSDrm1BHnQJl9GGkJPtX1UGmZuvHPQPxvyvumTT7uwp3zV47CVdBR/YOPMVRdgsnIHFaPDtk3O32/QbAw==}
+    peerDependencies:
+      '@effect/wa-sqlite': '>=0.1.2 <0.2.0'
+      effect: ^4.0.0
+
   '@effect/tsgo-darwin-arm64@0.74.1':
     resolution: {integrity: sha512-t4+bXeD8Fzesm2achI/SX3N5K3bId6SFXpOc3fxdmXBASLu0pPAuZlOK6hsI3bsUvezrf3UmixU7Q718Tllveg==}
     cpu: [arm64]
@@ -578,6 +621,9 @@ packages:
     peerDependencies:
       effect: ^4.0.0
       vitest: '>=5.0.0 <6.0.0'
+
+  '@effect/wa-sqlite@0.1.2':
+    resolution: {integrity: sha512-2JvJ9BDkBOwfeY/gXsC0XwEKC0AwisP2W5ABJ6mx14QyXTK12MGDIybDlHieuZt1TEFSMiKfpg7yyqyRWRooJQ==}
 
   '@electric-sql/pglite@0.5.17':
     resolution: {integrity: sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g==}
@@ -2683,6 +2729,11 @@ packages:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
 
+  playwright-core@1.65.1:
+    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   plimit-lit@1.6.1:
     resolution: {integrity: sha512-B7+VDyb8Tl6oMJT9oSO2CW8XC/T4UcJGrwOVoNGwOQsQYhlpfajmrMj5xeejqaASq3V/EqThyOeATEOMuSEXiA==}
     engines: {node: '>=12'}
@@ -3303,6 +3354,11 @@ snapshots:
     dependencies:
       effect: 4.0.0
 
+  '@effect/sql-sqlite-wasm@4.0.0(@effect/wa-sqlite@0.1.2)(effect@4.0.0)':
+    dependencies:
+      '@effect/wa-sqlite': 0.1.2
+      effect: 4.0.0
+
   '@effect/tsgo-darwin-arm64@0.74.1':
     optional: true
 
@@ -3338,6 +3394,8 @@ snapshots:
     dependencies:
       effect: 4.0.0
       vitest: 5.0.3(@types/node@25.9.1)(vite@8.0.14(@types/node@25.9.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+
+  '@effect/wa-sqlite@0.1.2': {}
 
   '@electric-sql/pglite@0.5.17': {}
 
@@ -5109,6 +5167,8 @@ snapshots:
 
   pkce-challenge@5.0.1:
     optional: true
+
+  playwright-core@1.65.1: {}
 
   plimit-lit@1.6.1:
     dependencies:

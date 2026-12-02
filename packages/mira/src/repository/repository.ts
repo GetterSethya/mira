@@ -2,7 +2,8 @@ import { Context, Data, Effect, Layer, Option } from "effect"
 import type { SqlError } from "effect/sql"
 import { SqlClient } from "effect/sql"
 
-import { CryptoService } from "@/crypto/index.js"
+import { CryptoService } from "@/crypto/crypto.js"
+import { bytesToBase64Url } from "@/encoding/bytes.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { rewritePlaceholders } from "@/dialect/dialect.js"
 import type { DeleteResultStrategy } from "@/dialect/dialect.js"
@@ -112,7 +113,7 @@ export const RepositoryLive = Layer.effect(
       create: (table, data) =>
         Effect.gen(function* () {
           const buf = yield* crypto.randomBytes(12)
-          const id = Buffer.from(buf).toString("base64url").slice(0, 15)
+          const id = bytesToBase64Url(buf).slice(0, 15)
           const now = new Date().toISOString()
           const record: RepoRecord = { ...data, id, created: now, updated: now }
 

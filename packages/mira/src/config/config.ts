@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { SqlClient, SqlSchema } from "effect/sql"
 
 import { CryptoService } from "@/crypto/crypto.js"
+import { bytesToHex } from "@/encoding/bytes.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { withStoreBootstrap } from "@/dialect/store-sql.js"
 
@@ -81,7 +82,7 @@ export const AppConfigLive = Layer.effect(
     const beforeSecret = new Map((yield* readConfig()).map((row) => [row.key, row.value]))
     if (beforeSecret.get("jwt_secret") === undefined) {
       const cryptoSvc = yield* CryptoService
-      const candidate = Buffer.from(yield* cryptoSvc.randomBytes(48)).toString("hex")
+      const candidate = bytesToHex(yield* cryptoSvc.randomBytes(48))
       yield* insertIfAbsent("jwt_secret", candidate)
       const afterInsert = new Map((yield* readConfig()).map((row) => [row.key, row.value]))
       if (afterInsert.get("jwt_secret") === candidate) {

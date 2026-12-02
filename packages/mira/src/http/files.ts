@@ -4,7 +4,7 @@ import type { HttpServerRequest } from "effect/http"
 import * as Multipart from "effect/http/Multipart"
 
 import { PayloadTooLargeError, ValidationError } from "@/collection-service/errors.js"
-import { CryptoService } from "@/crypto/index.js"
+import { CryptoService } from "@/crypto/crypto.js"
 import { FileStorage } from "@/storage/storage.js"
 
 /**

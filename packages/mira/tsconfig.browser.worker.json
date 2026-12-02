@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.browser.json",
+  "compilerOptions": {
+    "lib":                          ["ES2022", "WebWorker"],
+    "types":                        [],
+    "noEmit":                       true
+  },
+  "include": [
+    "src/browser/app.ts",
+    "src/browser/password-pbkdf2.ts",
+    "src/browser/worker.ts",
+    "src/platforms/browser.ts",
+    "src/storage/browser.ts",
+    "src/databases/sqlite-wasm.ts",
+    "src/http/bridge.ts"
+  ],
+  "exclude": ["node_modules", "dist", "tests"]
+}

@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 
 import { bytesToBase64Url, hmacSha256Base64Url, sha256Base64Url } from "@/crypto/hash.js"
-import { CryptoService } from "@/crypto/index.js"
+import { CryptoService } from "@/crypto/crypto.js"
 
 import { ChallengeCryptoError } from "./errors.js"
 

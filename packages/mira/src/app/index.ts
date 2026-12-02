@@ -33,7 +33,8 @@ export type {
   MiraBatchMutationConfig,
   MiraBatchOperationConfig
 } from "@/collection-service/mutation-batcher.js"
-export type { MiraApp, ServeOptions } from "./app.js"
+export type { MiraApp, ServeOptions, WebHandlerOptions } from "./app.js"
+export type { RouterFeatures } from "@/http/router.js"
 export { applyRulesToCollections, assertValidEmailTemplateCollections } from "./app.js"
 export type { MiraAppConfig } from "./builder.js"
 export { MiraBuilder } from "./builder.js"

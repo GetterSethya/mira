@@ -200,6 +200,26 @@ export const docsPages: ReadonlyArray<DocsPage> = [
     ]
   },
   {
+    slug: "browser",
+    title: "Browser runtime (in-tab backend)",
+    group: "Guides",
+    summary: "Run a Mira app in a dedicated worker inside one Chromium tab, with WASM SQLite in memory or OPFS.",
+    contracts: [
+      "docs/designs/browser-runtime-scope.md",
+      "packages/mira/src/browser/index.ts",
+      "packages/mira/src/databases/sqlite-wasm.ts",
+      "packages/mira/src/http/bridge.ts",
+      "packages/mira/src/platforms/browser.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/browser",
+      "packages/mira/src/databases",
+      "packages/mira/src/platforms",
+      "packages/mira/src/storage",
+      "packages/mira/src/http"
+    ]
+  },
+  {
     slug: "email",
     title: "Email and auth flows",
     group: "Guides",
