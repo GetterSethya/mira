@@ -9,7 +9,7 @@ import { toPublicRecord } from "@/collection-service/decode.js"
 import { PayloadTooLargeError, ValidationError } from "@/collection-service/errors.js"
 import { fieldEqualsClause } from "@/collection-service/where.js"
 import { AppConfig } from "@/config/index.js"
-import type { CryptoService } from "@/crypto/index.js"
+import type { CryptoService } from "@/crypto/crypto.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { EmailService } from "@/email/types.js"
 import type { RateLimitKeySecret, RateLimiter } from "@/rate-limit/index.js"
@@ -64,6 +64,41 @@ type Ms =
   | Dialect
   | RateLimiter
   | RateLimitKeySecret
+
+/**
+ * Which optional route groups `makeCollectionRouter` mounts.
+ *
+ * The server mounts every group. The in-tab browser backend mounts only the
+ * groups it can actually serve: files, email-driven auth, admin routes, and
+ * persisted telemetry are unsupported there. Keeping the flag on the router
+ * (rather than deleting handlers) means the server and browser share one route
+ * implementation.
+ */
+export interface RouterFeatures {
+  /** Password login, `/api/auth/me`, logout, and logout-all. */
+  readonly auth: boolean
+  /** `/api/files/*` and `/api/files/token`. */
+  readonly files: boolean
+  /** OTP, passwordless, verification, reset, and email-change routes. */
+  readonly emailAuth: boolean
+  /** `/api/_schema`. Requires an admin session from a plugin. */
+  readonly adminRoutes: boolean
+  /** `/api/_telemetry/logs` and `/api/_telemetry/spans`. */
+  readonly telemetryRoutes: boolean
+}
+
+export const defaultRouterFeatures: RouterFeatures = {
+  auth: true,
+  files: true,
+  emailAuth: true,
+  adminRoutes: true,
+  telemetryRoutes: true
+}
+
+const resolveRouterFeatures = (features: Partial<RouterFeatures> | undefined): RouterFeatures => ({
+  ...defaultRouterFeatures,
+  ...features
+})
 
 const AuthBodySchema = Schema.Struct({
   email: Schema.String,
@@ -325,8 +360,10 @@ function getBody(req: HttpServerRequest.HttpServerRequest, collection: AnyCollec
 
 export function makeCollectionRouter(
   collections: ReadonlyArray<AnyCollectionDef>,
-  adminCollections: ReadonlyArray<string> = []
+  adminCollections: ReadonlyArray<string> = [],
+  features?: Partial<RouterFeatures>
 ) {
+  const enabled = resolveRouterFeatures(features)
   const collectionMap = new Map(collections.map((c) => [c.name, c]))
   const adminSet = new Set(adminCollections)
   const authNames = new Set(collections.filter((c) => c.schema["x-collection-kind"] === "auth").map((c) => c.name))
@@ -1036,25 +1073,41 @@ export function makeCollectionRouter(
     HttpRouter.route("GET", "/api/collections/:name/:id", viewRoute),
     HttpRouter.route("PATCH", "/api/collections/:name/:id", updateRoute),
     HttpRouter.route("DELETE", "/api/collections/:name/:id", deleteRoute),
-    HttpRouter.route("POST", "/api/collections/:name/auth-with-password", authRoute),
-    HttpRouter.route("POST", "/api/collections/:name/auth-with-password/verify-otp", loginOtpVerifyRoute),
-    HttpRouter.route("POST", "/api/collections/:name/auth-with-password/resend-otp", resendLoginOtpRoute),
-    HttpRouter.route("POST", "/api/collections/:name/auth-with-otp/request", passwordlessRequestRoute),
-    HttpRouter.route("POST", "/api/collections/:name/auth-with-otp", passwordlessLoginRoute),
-    HttpRouter.route("POST", "/api/collections/:name/verify-email/request", verifyEmailRequestRoute),
-    HttpRouter.route("POST", "/api/collections/:name/verify-email", verifyEmailRoute),
-    HttpRouter.route("POST", "/api/collections/:name/request-email-change", requestEmailChangeRoute),
-    HttpRouter.route("POST", "/api/collections/:name/confirm-email-change", confirmEmailChangeRoute),
-    HttpRouter.route("POST", "/api/collections/:name/password-reset/request", passwordResetRequestRoute),
-    HttpRouter.route("POST", "/api/collections/:name/password-reset", passwordResetRoute),
-    HttpRouter.route("GET", "/api/collections/:name/auth-config", authConfigRoute),
-    HttpRouter.route("POST", "/api/auth/logout", logoutRoute),
-    HttpRouter.route("POST", "/api/auth/logout-all", logoutAllRoute),
-    HttpRouter.route("GET", "/api/auth/me", meRoute),
-    HttpRouter.route("GET", "/api/files/:collection/:id/:filename", fileServeRoute),
-    HttpRouter.route("POST", "/api/files/token", fileTokenRoute),
-    HttpRouter.route("GET", "/api/_schema", schemaRoute),
-    HttpRouter.route("GET", "/api/_telemetry/logs", telemetryLogs),
-    HttpRouter.route("GET", "/api/_telemetry/spans", telemetrySpans)
+    ...(enabled.auth
+      ? [
+          HttpRouter.route("POST", "/api/collections/:name/auth-with-password", authRoute),
+          HttpRouter.route("POST", "/api/auth/logout", logoutRoute),
+          HttpRouter.route("POST", "/api/auth/logout-all", logoutAllRoute),
+          HttpRouter.route("GET", "/api/auth/me", meRoute)
+        ]
+      : []),
+    ...(enabled.emailAuth
+      ? [
+          HttpRouter.route("POST", "/api/collections/:name/auth-with-password/verify-otp", loginOtpVerifyRoute),
+          HttpRouter.route("POST", "/api/collections/:name/auth-with-password/resend-otp", resendLoginOtpRoute),
+          HttpRouter.route("POST", "/api/collections/:name/auth-with-otp/request", passwordlessRequestRoute),
+          HttpRouter.route("POST", "/api/collections/:name/auth-with-otp", passwordlessLoginRoute),
+          HttpRouter.route("POST", "/api/collections/:name/verify-email/request", verifyEmailRequestRoute),
+          HttpRouter.route("POST", "/api/collections/:name/verify-email", verifyEmailRoute),
+          HttpRouter.route("POST", "/api/collections/:name/request-email-change", requestEmailChangeRoute),
+          HttpRouter.route("POST", "/api/collections/:name/confirm-email-change", confirmEmailChangeRoute),
+          HttpRouter.route("POST", "/api/collections/:name/password-reset/request", passwordResetRequestRoute),
+          HttpRouter.route("POST", "/api/collections/:name/password-reset", passwordResetRoute),
+          HttpRouter.route("GET", "/api/collections/:name/auth-config", authConfigRoute)
+        ]
+      : []),
+    ...(enabled.files
+      ? [
+          HttpRouter.route("GET", "/api/files/:collection/:id/:filename", fileServeRoute),
+          HttpRouter.route("POST", "/api/files/token", fileTokenRoute)
+        ]
+      : []),
+    ...(enabled.adminRoutes ? [HttpRouter.route("GET", "/api/_schema", schemaRoute)] : []),
+    ...(enabled.telemetryRoutes
+      ? [
+          HttpRouter.route("GET", "/api/_telemetry/logs", telemetryLogs),
+          HttpRouter.route("GET", "/api/_telemetry/spans", telemetrySpans)
+        ]
+      : [])
   ]
 }

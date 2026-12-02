@@ -1,0 +1,68 @@
+name: Browser smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/mira/**"
+      - "packages/collection/**"
+      - "packages/client/**"
+      - "apps/example-browser/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/browser-smoke.yml"
+  pull_request:
+    paths:
+      - "packages/mira/**"
+      - "packages/collection/**"
+      - "packages/client/**"
+      - "apps/example-browser/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/browser-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-smoke:
+    name: Browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build collection
+        run: pnpm --filter @gettersethya/mira-collection build
+
+      - name: Build client
+        run: pnpm --filter @gettersethya/mira-client build
+
+      - name: Build mira
+        run: pnpm --filter @gettersethya/mira build
+
+      - name: Build browser example
+        run: pnpm --filter mira-example-browser build
+
+      # The smoke uses playwright-core with channel "chrome", which attaches to
+      # the Google Chrome already installed on the GitHub-hosted runner. Do not
+      # install browsers here.
+      - name: Run browser smoke
+        run: pnpm --filter mira-example-browser smoke

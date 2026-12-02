@@ -34,5 +34,13 @@
     ]
   },
   "include": ["src", "tests"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/browser",
+    "src/platforms/browser.ts",
+    "src/storage/browser.ts",
+    "src/databases/sqlite-wasm.ts",
+    "src/http/bridge.ts"
+  ]
 }

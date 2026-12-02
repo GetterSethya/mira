@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 
-import { CryptoService } from "@/crypto/index.js"
+import { CryptoService } from "@/crypto/crypto.js"
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 // 248 = floor(256/62)*62 — threshold for unbiased modulo over 62 chars

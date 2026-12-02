@@ -17,6 +17,18 @@ published by CI.
 
 ### Added
 
+- **In-tab browser backend (#32).** `@gettersethya/mira/browser` runs a Mira
+  app in a dedicated request worker with WASM SQLite in memory or OPFS, no
+  network listener, and a `Fetch` handler built by the new
+  `MiraApp.buildWebHandler()`. The slice includes `BrowserPlatform`,
+  `BrowserStorage`, `SqliteWasmDatabase`, PBKDF2 bearer auth, a
+  `MessageChannel` bridge with cancellation and disposal, and router feature
+  flags that omit files, email auth, admin routes, and telemetry routes. The
+  page uses the `@gettersethya/mira/browser/client` entry so its bundle does not
+  pull the service graph or the SQLite driver. The browser database is
+  origin-local and browser-only, and there is no security boundary against
+  same-origin code or the device user. Follow-ups: OPFS telemetry (#88), SQLite
+  table rebuild verification (#89), and OPFS-backed file storage (#90).
 - **MySQL 8.4 and MariaDB 11.4 support (#30).** `mysqlDialect` composes the
   merged migration, text, and transaction capabilities with the remaining
   `DialectType` surface. `MysqlDatabase` backs the preset with

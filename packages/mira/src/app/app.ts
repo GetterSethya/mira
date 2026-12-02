@@ -24,6 +24,7 @@ import { defaultCorsConfig, makeCorsMiddleware } from "@/http/cors.js"
 import { ipAnnotationMiddleware } from "@/http/ip-middleware.js"
 import { makePortRetryServerLayer } from "@/http/port-retry.js"
 import { makeCollectionRouter } from "@/http/router.js"
+import type { RouterFeatures } from "@/http/router.js"
 import { HttpServerFactory } from "@/http/server-factory.js"
 import { TokenStoreLive } from "@/http/token-store.js"
 import { Migrator, MigratorLive } from "@/migrator/migrator.js"
@@ -142,6 +143,23 @@ export interface ServeOptions {
    * trace propagation for the process.
    */
   disableTracing?: boolean
+  /**
+   * Optional route-group overrides. The server mounts every group by default;
+   * the in-tab browser backend turns off groups it cannot serve.
+   */
+  routerFeatures?: Partial<RouterFeatures>
+}
+
+/**
+ * Options for `MiraApp.buildWebHandler()`.
+ */
+export interface WebHandlerOptions {
+  /**
+   * Disable the HTTP router's per-request access log. Defaults to `false`.
+   */
+  disableLogger?: boolean
+  /** Optional route-group overrides, used by the in-tab browser backend. */
+  routerFeatures?: Partial<RouterFeatures>
 }
 
 /**
@@ -404,6 +422,20 @@ export class MiraApp<R = never, Telemetry = never> {
   }
 
   /**
+   * Assemble every HTTP route the app serves. Shared by `buildLayer` (network
+   * server) and `buildWebHandler` (browser Fetch handler).
+   */
+  #buildRoutes(routerFeatures?: Partial<RouterFeatures>) {
+    const allCollections = this.#getAllCollections()
+    const adminCollections = this.#getAdminCollections().map((c) => c.name)
+    const collectionRoutes = makeCollectionRouter(allCollections, adminCollections, routerFeatures)
+    const pluginRoutes: ReadonlyArray<AnyRoute> = this.#extras.flatMap((p) =>
+      typeof p.routes === "function" ? p.routes(allCollections) : (p.routes ?? [])
+    )
+    return [...collectionRoutes, ...pluginRoutes]
+  }
+
+  /**
    * Build the complete server layer including the HTTP router and server.
    * Accepts an optional port override (otherwise uses the port from AppConfig).
    *
@@ -413,13 +445,7 @@ export class MiraApp<R = never, Telemetry = never> {
    * @internal Called by serve() — most users should use serve() directly.
    */
   buildLayer(options?: ServeOptions) {
-    const allCollections = this.#getAllCollections()
-    const adminCollections = this.#getAdminCollections().map((c) => c.name)
-    const collectionRoutes = makeCollectionRouter(allCollections, adminCollections)
-    const pluginRoutes: ReadonlyArray<AnyRoute> = this.#extras.flatMap((p) =>
-      typeof p.routes === "function" ? p.routes(allCollections) : (p.routes ?? [])
-    )
-    const routes = [...collectionRoutes, ...pluginRoutes]
+    const routes = this.#buildRoutes(options?.routerFeatures)
 
     const serviceLayer = this.buildServiceLayer()
 
@@ -438,6 +464,30 @@ export class MiraApp<R = never, Telemetry = never> {
       middleware: (effect) => ipAnnotationMiddleware(makeCorsMiddleware(this.#config.cors)(effect)),
       disableLogger: options?.disableLogger === true
     }).pipe(Layer.provide(serverLayer), Layer.provideMerge(serviceLayer))
+  }
+
+  /**
+   * Build a portable Fetch handler for the same routes `serve()` exposes.
+   *
+   * Returns the handler plus a `dispose()` that closes the service layer. This
+   * is the entry point for hosts without a network listener, such as a browser
+   * worker. It does not install CORS or the IP-annotation middleware; those are
+   * server concerns. `serve()` keeps its existing middleware.
+   *
+   * @param options - Optional access-log and route-group overrides
+   * @returns `{ handler, dispose }` where `handler` maps a `Request` to a `Response`
+   *
+   * @example
+   * const { handler, dispose } = app.buildWebHandler()
+   * const response = await handler(new Request("https://app.local/api/collections/posts"))
+   * await dispose()
+   */
+  buildWebHandler(options?: WebHandlerOptions) {
+    const routes = this.#buildRoutes(options?.routerFeatures)
+    const handlerLayer = HttpRouter.addAll(routes).pipe(Layer.provideMerge(this.buildServiceLayer()))
+    return HttpRouter.toWebHandler(handlerLayer, {
+      disableLogger: options?.disableLogger === true
+    })
   }
 
   /**

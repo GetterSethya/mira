@@ -4,5 +4,15 @@
     "rootDir": "src"
   },
   "include": ["src"],
-  "exclude": ["node_modules", "dist", "tests", "scripts"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "tests",
+    "scripts",
+    "src/browser",
+    "src/platforms/browser.ts",
+    "src/storage/browser.ts",
+    "src/databases/sqlite-wasm.ts",
+    "src/http/bridge.ts"
+  ]
 }

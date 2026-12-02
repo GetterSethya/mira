@@ -62,7 +62,22 @@ const exportDrift = [
   ...[...pgliteValues, ...pgliteTypes, "TelemetryConfigError"].filter((name) => !hasName(bunEntry, name)).map((name) => `index.bun.ts: ${name}`)
 ]
 
-if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingBins.length > 0) {
+// The browser entry and its peers must stay out of every server entry. A
+// bundler that includes the Node entry must never pull `@effect/sql-sqlite-wasm`
+// or the browser platform through a static import.
+const runtimeEntries = ["src/index.ts", "src/index.bun.ts", "src/index.postgres.ts", "src/index.mysql.ts"]
+const browserTokens = [
+  "browser/index",
+  "databases/sqlite-wasm",
+  "@effect/sql-sqlite-wasm",
+  "@effect/wa-sqlite"
+]
+const browserLeaks = runtimeEntries.flatMap((entry) => {
+  const text = readFileSync(resolve(pkgDir, entry), "utf8")
+  return browserTokens.filter((token) => text.includes(token)).map((token) => `${entry}: ${token}`)
+})
+
+if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingBins.length > 0 || browserLeaks.length > 0) {
   if (missing.length > 0) {
     console.error("pack-exports guard failed - missing built files:")
     for (const m of missing) console.error(`  - ${m}`)
@@ -79,6 +94,10 @@ if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingB
   if (missingBins.length > 0) {
     console.error("pack-exports guard failed - missing built bin files:")
     for (const item of missingBins) console.error(`  - ${item}`)
+  }
+  if (browserLeaks.length > 0) {
+    console.error("pack-exports guard failed - browser-only imports leaked into a server entry:")
+    for (const item of browserLeaks) console.error(`  - ${item}`)
   }
   const label = typeof pkg.name === "string" ? pkg.name : "this package"
   console.error(`hint: run "pnpm --filter ${label} build" first`)

@@ -1,0 +1,24 @@
+{
+  "name": "mira-example-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "serve": "node scripts/serve.ts",
+    "smoke": "node scripts/smoke.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@effect/sql-sqlite-wasm": "4.0.0",
+    "@effect/wa-sqlite": "0.1.2",
+    "@gettersethya/mira": "workspace:*",
+    "@gettersethya/mira-client": "workspace:*",
+    "effect": "4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "esbuild": "^0.25.0",
+    "playwright-core": "1.65.1",
+    "typescript": "^6.0.3"
+  }
+}

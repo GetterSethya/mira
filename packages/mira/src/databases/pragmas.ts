@@ -91,6 +91,20 @@ export interface SqlitePragmaOptions {
  * construction is the point at which the connection exists but no requests
  * have been served yet.
  */
+/**
+ * Applies the browser (WASM/OPFS) pragma policy.
+ *
+ * The OPFS VFS is a rollback-journal VFS: it cannot use WAL, so this keeps the
+ * driver's journal mode and only pins the connection-level settings. It is the
+ * browser counterpart to `applySqlitePragmas`, which always enables WAL.
+ */
+export const applyBrowserSqlitePragmas = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    yield* applyForeignKeys(sql, false)
+    yield* applyBusyTimeout(sql, 5_000)
+    yield* applySynchronousMode(sql, "NORMAL")
+  })
+
 export const applySqlitePragmas = (
   sql: SqlClient.SqlClient,
   options: SqlitePragmaOptions = {}
@@ -114,5 +128,17 @@ export const withSqlitePragmas = (
 ): Layer.Layer<DatabaseServices> =>
   layer.pipe(
     Layer.tap((ctx) => applySqlitePragmas(Context.get(ctx, SqlClient.SqlClient), options)),
+    Layer.orDie
+  )
+
+/**
+ * Browser counterpart to `withSqlitePragmas`: applies the non-WAL pragma policy
+ * used by the WASM/OPFS preset.
+ */
+export const withBrowserSqlitePragmas = (
+  layer: Layer.Layer<DatabaseServices, never, never>
+): Layer.Layer<DatabaseServices> =>
+  layer.pipe(
+    Layer.tap((ctx) => applyBrowserSqlitePragmas(Context.get(ctx, SqlClient.SqlClient))),
     Layer.orDie
   )

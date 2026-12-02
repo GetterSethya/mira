@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.browser.json",
+  "compilerOptions": {
+    "noEmit":                       false,
+    "rootDir":                      "src",
+    "outDir":                       "dist"
+  },
+  "include": [
+    "src/browser",
+    "src/platforms/browser.ts",
+    "src/storage/browser.ts",
+    "src/databases/sqlite-wasm.ts",
+    "src/http/bridge.ts"
+  ],
+  "exclude": ["node_modules", "dist", "tests", "scripts"]
+}
