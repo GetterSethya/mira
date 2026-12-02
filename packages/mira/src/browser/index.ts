@@ -31,10 +31,18 @@
  * ```
  */
 
-export type { BrowserApp, CreateBrowserAppConfig } from "./app.js"
+export type {
+  BrowserApp,
+  BrowserTelemetry,
+  BrowserTelemetryOptions,
+  CreateBrowserAppConfig
+} from "./app.js"
+export type { BrowserTelemetryQuery } from "./telemetry.js"
 export { createBrowserApp } from "./app.js"
 export {
   assertBrowserHost,
+  BrowserTelemetryQuotaError,
+  BrowserTelemetryRequestError,
   BrowserTelemetryUnavailableError,
   BrowserUnsupportedFeatureError
 } from "./host.js"
@@ -58,6 +66,7 @@ export {
   BrowserServeUnsupportedError
 } from "@/platforms/browser.js"
 export { BrowserStorage } from "@/storage/browser.js"
+export { TelemetryQuotaExceededError } from "@/telemetry/quota.js"
 
 export {
   BrowserBootError,

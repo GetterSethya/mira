@@ -1,14 +1,38 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  BridgeTelemetryRequestSchema,
   decodeRequest,
   decodeResponse,
   encodeRequest,
   encodeResponse,
-  MAX_BRIDGE_BODY_BYTES
+  MAX_BRIDGE_BODY_BYTES,
+  toBridgeError
 } from "@/http/bridge.js"
+import { Schema } from "effect"
 
 describe("browser bridge codec", () => {
+  it("decodes a telemetry request", () => {
+    const decoded = Schema.decodeSync(BridgeTelemetryRequestSchema)({
+      type: "telemetry",
+      id: 4,
+      target: "logs",
+      query: { limit: 10, after: null, filter: null, traceId: null }
+    })
+    expect(decoded.target).toBe("logs")
+    expect(decoded.query.limit).toBe(10)
+  })
+  it("prefers the tagged error tag over the Error name", () => {
+    const error = Object.assign(new Error("database or disk is full"), {
+      _tag: "TelemetryQuotaExceededError"
+    })
+    expect(toBridgeError(3, error)).toEqual({
+      type: "error",
+      id: 3,
+      error: { tag: "TelemetryQuotaExceededError", message: "database or disk is full" }
+    })
+  })
+
   it("round-trips a JSON request", async () => {
     const request = new Request("https://app.local/api/collections/posts?limit=2", {
       method: "POST",

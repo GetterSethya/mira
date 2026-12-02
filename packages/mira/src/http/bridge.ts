@@ -1,5 +1,12 @@
 import { Data, Schema } from "effect"
 
+import {
+  TelemetryDeleteResultSchema,
+  TelemetryLogPageSchema,
+  TelemetryQuerySchema,
+  TelemetrySpanPageSchema
+} from "@/telemetry/wire.js"
+
 /**
  * Message contract between the page and the request worker.
  *
@@ -33,7 +40,44 @@ export const BridgeDrainSchema = Schema.Struct({
   type: Schema.Literal("drain")
 })
 
-export const BridgeInboundSchema = Schema.Union([BridgeRequestSchema, BridgeCancelSchema, BridgeDrainSchema])
+export const BridgeTelemetryRequestSchema = Schema.Struct({
+  type: Schema.Literal("telemetry"),
+  id: Schema.Finite,
+  target: Schema.Literals(["logs", "spans"]),
+  query: TelemetryQuerySchema
+})
+
+export const BridgeTelemetryMaintainSchema = Schema.Struct({
+  type: Schema.Literal("telemetry-maintain"),
+  id: Schema.Finite,
+  olderThanDays: Schema.Finite
+})
+
+export const BridgeTelemetryLogsResultSchema = Schema.Struct({
+  type: Schema.Literal("telemetry-logs"),
+  id: Schema.Finite,
+  page: TelemetryLogPageSchema
+})
+
+export const BridgeTelemetrySpansResultSchema = Schema.Struct({
+  type: Schema.Literal("telemetry-spans"),
+  id: Schema.Finite,
+  page: TelemetrySpanPageSchema
+})
+
+export const BridgeTelemetryMaintainResultSchema = Schema.Struct({
+  type: Schema.Literal("telemetry-maintain-result"),
+  id: Schema.Finite,
+  result: TelemetryDeleteResultSchema
+})
+
+export const BridgeInboundSchema = Schema.Union([
+  BridgeRequestSchema,
+  BridgeCancelSchema,
+  BridgeDrainSchema,
+  BridgeTelemetryRequestSchema,
+  BridgeTelemetryMaintainSchema
+])
 
 export const BridgeResponseSchema = Schema.Struct({
   type: Schema.Literal("response"),
@@ -49,18 +93,32 @@ export const BridgeErrorSchema = Schema.Struct({
   id: Schema.Finite,
   error: Schema.Struct({
     tag: Schema.String,
-    message: Schema.String
+    message: Schema.String,
+    status: Schema.optional(Schema.Finite)
   })
 })
 
-export const BridgeOutboundSchema = Schema.Union([BridgeResponseSchema, BridgeErrorSchema])
+export const BridgeOutboundSchema = Schema.Union([
+  BridgeResponseSchema,
+  BridgeErrorSchema,
+  BridgeTelemetryLogsResultSchema,
+  BridgeTelemetrySpansResultSchema,
+  BridgeTelemetryMaintainResultSchema
+])
 
 export type BridgeRequest = Schema.Schema.Type<typeof BridgeRequestSchema>
 export type BridgeCancel = Schema.Schema.Type<typeof BridgeCancelSchema>
 export type BridgeDrain = Schema.Schema.Type<typeof BridgeDrainSchema>
+export type BridgeTelemetryRequest = Schema.Schema.Type<typeof BridgeTelemetryRequestSchema>
+export type BridgeTelemetryMaintain = Schema.Schema.Type<typeof BridgeTelemetryMaintainSchema>
 export type BridgeInbound = Schema.Schema.Type<typeof BridgeInboundSchema>
 export type BridgeResponse = Schema.Schema.Type<typeof BridgeResponseSchema>
 export type BridgeError = Schema.Schema.Type<typeof BridgeErrorSchema>
+export type BridgeTelemetryLogsResult = Schema.Schema.Type<typeof BridgeTelemetryLogsResultSchema>
+export type BridgeTelemetrySpansResult = Schema.Schema.Type<typeof BridgeTelemetrySpansResultSchema>
+export type BridgeTelemetryMaintainResult = Schema.Schema.Type<
+  typeof BridgeTelemetryMaintainResultSchema
+>
 export type BridgeOutbound = Schema.Schema.Type<typeof BridgeOutboundSchema>
 
 export class BridgeBodyTooLargeError extends Data.TaggedError("BridgeBodyTooLargeError")<{
@@ -212,6 +270,22 @@ export const decodeResponse = (message: BridgeResponse): Response => {
 
 /** Convert a thrown value into the bridge error envelope. */
 export const toBridgeError = (id: number, error: unknown): BridgeError => {
+  if (typeof error === "object" && error !== null) {
+    const tag = Reflect.get(error, "_tag")
+    const message = Reflect.get(error, "message")
+    const status = Reflect.get(error, "status")
+    if (typeof tag === "string" && typeof message === "string") {
+      return {
+        type: "error",
+        id,
+        error: {
+          tag,
+          message,
+          ...(typeof status === "number" ? { status } : {})
+        }
+      }
+    }
+  }
   if (error instanceof Error) {
     return { type: "error", id, error: { tag: error.name, message: error.message } }
   }

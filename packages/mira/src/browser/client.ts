@@ -1,4 +1,11 @@
-import type { TelemetryListQuery, TelemetryLogPage, TelemetrySpanPage } from "@/telemetry/store.js"
+import type { BrowserTelemetry } from "./app.js"
+import {
+  DEFAULT_RETENTION_DAYS,
+  LOG_QUERY,
+  SPAN_QUERY,
+  resolveTelemetryQuery,
+  telemetryClientError
+} from "./telemetry.js"
 
 import {
   BrowserBootError,
@@ -6,6 +13,7 @@ import {
   BrowserLockUnavailableError,
   BrowserRequestAbortedError,
   BrowserRequestTimeoutError,
+  BridgeMessageError,
   BridgeWorkerError,
   decodeOutbound,
   decodeResponse,
@@ -14,7 +22,7 @@ import {
 import type { BridgeOutbound, BridgeResponse } from "@/http/bridge.js"
 import { Effect } from "effect"
 
-import { assertBrowserHost, BrowserTelemetryUnavailableError } from "./host.js"
+import { assertBrowserHost } from "./host.js"
 
 export interface BrowserClientConfig {
   readonly appId: string
@@ -36,14 +44,11 @@ export interface BrowserClient {
   readonly ready: Promise<void>
   fetch(request: Request): Promise<Response>
   dispose(): Promise<void>
-  readonly telemetry: {
-    logs(query?: TelemetryListQuery): Promise<TelemetryLogPage>
-    spans(query?: TelemetryListQuery): Promise<TelemetrySpanPage>
-  }
+  readonly telemetry: BrowserTelemetry
 }
 
 interface PendingRequest {
-  readonly resolve: (message: BridgeResponse) => void
+  readonly resolve: (message: BridgeOutbound) => void
   readonly reject: (error: unknown) => void
   readonly cleanup: () => void
 }
@@ -114,9 +119,19 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     config.sqliteWorkerUrl === undefined ? undefined : new Worker(config.sqliteWorkerUrl, { type: "module" })
   const requestWorker = new Worker(config.requestWorkerUrl, { type: "module" })
 
+  if (config.sqliteWorkerUrl !== undefined) {
+    // `StorageManager.persist()` is available on the page, not in the worker.
+    // A denial is not fatal; it only makes eviction more likely.
+    const storage = typeof navigator === "undefined" ? undefined : navigator.storage
+    if (storage !== undefined && typeof storage.persist === "function") {
+      void storage.persist().catch(() => undefined)
+    }
+  }
+
   const pending = new Map<number, PendingRequest>()
   let nextId = 0
   let disposed = false
+  let readySettled = false
   let readyResolve: (() => void) | undefined
   let readyReject: ((error: unknown) => void) | undefined
   let closedResolve: (() => void) | undefined
@@ -129,9 +144,17 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   ready.catch(() => undefined)
 
   const failBoot = (error: unknown) => {
+    if (disposed) return
     disposed = true
-    readyReject?.(error)
-    for (const entry of pending.values()) entry.reject(error)
+    clearTimeout(readyTimer)
+    if (!readySettled) {
+      readySettled = true
+      readyReject?.(error)
+    }
+    for (const entry of pending.values()) {
+      entry.cleanup()
+      entry.reject(error)
+    }
     pending.clear()
     requestWorker.terminate()
     sqliteWorker?.terminate()
@@ -151,10 +174,43 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     const type: unknown = Reflect.get(data, "type")
     if (type === "ready") {
       clearTimeout(readyTimer)
-      readyResolve?.()
+      if (!readySettled) {
+        readySettled = true
+        readyResolve?.()
+      }
       return
     }
     if (type === "error") {
+      const id: unknown = Reflect.get(data, "id")
+      if (typeof id === "number") {
+        const entry = pending.get(id)
+        if (entry !== undefined) {
+          pending.delete(id)
+          entry.cleanup()
+          const error: unknown = Reflect.get(data, "error")
+          const tag = typeof error === "object" && error !== null ? Reflect.get(error, "tag") : undefined
+          const message = typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined
+          const text = typeof message === "string" ? message : String(error)
+          const status = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined
+          const mapped = telemetryClientError(
+            typeof tag === "string" ? tag : undefined,
+            text,
+            typeof status === "number" ? status : 500
+          )
+          if (mapped !== undefined) {
+            entry.reject(mapped)
+          } else {
+            entry.reject(
+              new BridgeWorkerError({
+                tag: typeof tag === "string" ? tag : "Error",
+                message: text
+              })
+            )
+          }
+        }
+        return
+      }
+
       clearTimeout(readyTimer)
       const error: unknown = Reflect.get(data, "error")
       if (typeof error === "object" && error !== null) {
@@ -203,6 +259,9 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   requestWorker.onmessageerror = () => {
     failBoot(new BridgeWorkerError({ tag: "MessageError", message: "The request worker sent an unreadable message." }))
   }
+  sqliteWorker?.addEventListener("error", (event) => {
+    failBoot(new BridgeWorkerError({ tag: "WorkerError", message: event.message }))
+  })
 
   if (sqliteWorker !== undefined) {
     const channel = new MessageChannel()
@@ -222,6 +281,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     const id = nextId
     nextId += 1
     const message = await encodeRequest(id, request)
+    if (disposed) throw new BrowserDisposedError({ message: "The browser client was disposed." })
 
     const outcome = new Promise<BridgeResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -247,7 +307,13 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       }
       request.signal.addEventListener("abort", onAbort, { once: true })
       pending.set(id, {
-        resolve,
+        resolve: (message) => {
+          if (message.type !== "response") {
+            reject(new BridgeMessageError({ message: `Expected an HTTP response, got ${message.type}.` }))
+            return
+          }
+          resolve(message)
+        },
         reject,
         cleanup: () => {
           clearTimeout(timer)
@@ -262,9 +328,60 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     return decodeResponse(response)
   }
 
+  const sendTelemetry = async <A>(
+    message: Readonly<Record<string, unknown>>,
+    expected: "telemetry-logs" | "telemetry-spans" | "telemetry-maintain-result",
+    select: (reply: BridgeOutbound) => A | undefined
+  ): Promise<A> => {
+    if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
+    await ready
+    if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
+
+    const id = nextId
+    nextId += 1
+
+    const outcome = new Promise<A>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        reject(
+          new BrowserRequestTimeoutError({
+            message: `Telemetry request ${expected} exceeded ${timeoutMs} ms.`
+          })
+        )
+      }, timeoutMs)
+      pending.set(id, {
+        resolve: (reply) => {
+          if (reply.type !== expected) {
+            reject(
+              new BridgeMessageError({
+                message: `Expected ${expected}, got ${reply.type}.`
+              })
+            )
+            return
+          }
+          const value = select(reply)
+          if (value === undefined) {
+            reject(new BridgeMessageError({ message: `Unreadable ${expected} payload.` }))
+            return
+          }
+          resolve(value)
+        },
+        reject,
+        cleanup: () => clearTimeout(timer)
+      })
+    })
+
+    requestWorker.postMessage({ ...message, id })
+    return outcome
+  }
+
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
+    if (!readySettled) {
+      readySettled = true
+      readyReject?.(new BrowserDisposedError({ message: "The browser client was disposed before it became ready." }))
+    }
     clearTimeout(readyTimer)
     for (const entry of pending.values()) {
       entry.cleanup()
@@ -284,11 +401,6 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     releaseLock()
   }
 
-  const unsupportedTelemetry = () =>
-    new BrowserTelemetryUnavailableError({
-      message: "Persisted telemetry is not available in the browser slice yet (tracked in #88)."
-    })
-
   const onPageHide = () => {
     void dispose()
   }
@@ -301,8 +413,27 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     fetch: fetchThroughBridge,
     dispose,
     telemetry: {
-      logs: () => Promise.reject(unsupportedTelemetry()),
-      spans: () => Promise.reject(unsupportedTelemetry())
+      logs: (query) =>
+        sendTelemetry(
+          { type: "telemetry", target: "logs", query: resolveTelemetryQuery(query, LOG_QUERY) },
+          "telemetry-logs",
+          (reply) => (reply.type === "telemetry-logs" ? reply.page : undefined)
+        ),
+      spans: (query) =>
+        sendTelemetry(
+          { type: "telemetry", target: "spans", query: resolveTelemetryQuery(query, SPAN_QUERY) },
+          "telemetry-spans",
+          (reply) => (reply.type === "telemetry-spans" ? reply.page : undefined)
+        ),
+      maintain: (options) =>
+        sendTelemetry(
+          {
+            type: "telemetry-maintain",
+            olderThanDays: options?.olderThanDays ?? DEFAULT_RETENTION_DAYS
+          },
+          "telemetry-maintain-result",
+          (reply) => (reply.type === "telemetry-maintain-result" ? reply.result : undefined)
+        )
     }
   }
 }

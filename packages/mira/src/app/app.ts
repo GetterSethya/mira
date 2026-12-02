@@ -1,7 +1,7 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import type { RuleMap } from "@gettersethya/mira-client"
 import { Effect, Layer } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 
 import { AuthChallengeStoreLive } from "@/auth/index.js"
 import { makeCachedCollectionServiceLayer } from "@/cache/index.js"
@@ -25,6 +25,7 @@ import { ipAnnotationMiddleware } from "@/http/ip-middleware.js"
 import { makePortRetryServerLayer } from "@/http/port-retry.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import type { RouterFeatures } from "@/http/router.js"
+import { telemetryLogsRoute, telemetryMaintainRoute, telemetrySpansRoute } from "@/http/telemetry-routes.js"
 import { HttpServerFactory } from "@/http/server-factory.js"
 import { TokenStoreLive } from "@/http/token-store.js"
 import { Migrator, MigratorLive } from "@/migrator/migrator.js"
@@ -160,6 +161,12 @@ export interface WebHandlerOptions {
   disableLogger?: boolean
   /** Optional route-group overrides, used by the in-tab browser backend. */
   routerFeatures?: Partial<RouterFeatures>
+  /**
+   * Mount private `__mira/telemetry/*` routes on the returned Fetch handler.
+   * The token is checked from the `x-mira-telemetry-token` header. `serve()`
+   * never mounts them. Only the browser worker sets this.
+   */
+  internalTelemetryToken?: string
 }
 
 /**
@@ -483,7 +490,27 @@ export class MiraApp<R = never, Telemetry = never> {
    * await dispose()
    */
   buildWebHandler(options?: WebHandlerOptions) {
-    const routes = this.#buildRoutes(options?.routerFeatures)
+    const collectionRoutes = this.#buildRoutes(options?.routerFeatures)
+    const token = options?.internalTelemetryToken
+    const readyRoute = HttpRouter.route("GET", "/__mira/ready", HttpServerResponse.text("ok"))
+    const withToken = <E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+      Effect.gen(function* () {
+        const req = yield* HttpServerRequest.HttpServerRequest
+        if (req.headers["x-mira-telemetry-token"] !== token) {
+          return HttpServerResponse.empty({ status: 404 })
+        }
+        return yield* effect
+      })
+    const internalRoutes =
+      token === undefined || token.length === 0
+        ? [readyRoute]
+        : [
+            readyRoute,
+            HttpRouter.route("GET", "/__mira/telemetry/logs", withToken(telemetryLogsRoute)),
+            HttpRouter.route("GET", "/__mira/telemetry/spans", withToken(telemetrySpansRoute)),
+            HttpRouter.route("POST", "/__mira/telemetry/maintain", withToken(telemetryMaintainRoute))
+          ]
+    const routes = [...collectionRoutes, ...internalRoutes]
     const handlerLayer = HttpRouter.addAll(routes).pipe(Layer.provideMerge(this.buildServiceLayer()))
     return HttpRouter.toWebHandler(handlerLayer, {
       disableLogger: options?.disableLogger === true

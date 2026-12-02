@@ -10,7 +10,9 @@ import type { Dialect } from "@/dialect/dialect.js"
 
 import type { TelemetryCoreConfig } from "./core.js"
 import { makeTelemetryLayerForClient } from "./core.js"
+import type { TelemetryFlush } from "./core.js"
 import { makeSqlTelemetryStoreLayer } from "./sql-store.js"
+import type { TelemetryCapsConfig, TelemetryQuotaExceededError } from "./store.js"
 import { TelemetryStore } from "./store.js"
 import type { TelemetryStoreError } from "./store.js"
 
@@ -59,6 +61,11 @@ export type TelemetryStorageConfig =
        * replica; migrate the tables on the primary and sync instead.
        */
       readonly migrate?: boolean
+      /**
+       * Optional write-time row caps. When set, each append trims the oldest
+       * rows above the cap before it completes.
+       */
+      readonly caps?: TelemetryCapsConfig
     }
 
 export interface TelemetryLoggerConfig extends TelemetryCoreConfig {
@@ -74,7 +81,7 @@ export interface TelemetryLoggerConfig extends TelemetryCoreConfig {
  */
 export function makeTelemetryLayer(
   config: TelemetryLoggerConfig
-): Layer.Layer<TelemetryStore, never, CryptoService | DatabaseServices> {
+): Layer.Layer<TelemetryStore | TelemetryFlush, never, CryptoService | DatabaseServices> {
   if (
     config.storage.mode === "dedicated" &&
     config.storage.database.supportsDedicatedTelemetry === false
@@ -97,7 +104,8 @@ export function makeTelemetryLayer(
 
   const store = makeSqlTelemetryStoreLayer({
     dedicated: false,
-    migrate: config.storage.migrate !== false
+    migrate: config.storage.migrate !== false,
+    ...(config.storage.caps === undefined ? {} : { caps: config.storage.caps })
   })
   return core.pipe(Layer.provideMerge(store), Layer.orDie)
 }
@@ -107,7 +115,10 @@ export function makeTelemetryLayer(
  * the store owns both. A failed purge is logged with its cause and the run is
  * marked failed; the scheduler still schedules the next run.
  */
-export const logCleanupCronDef: CronDef<TelemetryStore | AppConfig, TelemetryStoreError> = {
+export const logCleanupCronDef: CronDef<
+  TelemetryStore | AppConfig,
+  TelemetryStoreError | TelemetryQuotaExceededError
+> = {
   name: "mira:log-cleanup",
   description: "Delete logs and spans older than logRetentionDays days",
   schedule: Schedule.cron("0 0 * * *"),

@@ -23,6 +23,18 @@ const click = async (page: Page, name: string) => {
   await page.getByRole("button", { name }).click()
 }
 
+const telemetryCount = async (page: Page) => {
+  const text = await page.locator("#telemetry").textContent()
+  const match = /Telemetry: (\d+) logs/.exec(text ?? "")
+  return match === null ? 0 : Number(match[1])
+}
+
+const oldestLogId = async (page: Page) => {
+  const text = await page.locator("#telemetry").textContent()
+  const match = /Oldest id: (\S+)/.exec(text ?? "")
+  return match === null ? "" : match[1]
+}
+
 const server = await startStaticServer()
 let browser: Browser | undefined
 
@@ -73,6 +85,14 @@ try {
   await click(page, "List posts")
   await expectText(page, "#posts", title)
 
+  await click(page, "Read telemetry")
+  await expectText(page, "#telemetry", "Telemetry:")
+  const logsBeforeReload = await telemetryCount(page)
+  const oldestBeforeReload = await oldestLogId(page)
+  if (logsBeforeReload < 1 || oldestBeforeReload === "" || oldestBeforeReload === "(none)") {
+    throw new Error("Telemetry did not record any log rows.")
+  }
+
   await page.reload({ waitUntil: "load" })
   await page.locator("#banner").waitFor({ state: "visible", timeout: 20_000 })
   await expectText(page, "#status", "Ready")
@@ -84,6 +104,21 @@ try {
 
   await click(page, "List posts")
   await expectText(page, "#posts", title)
+
+  await click(page, "Read telemetry")
+  await expectText(page, "#telemetry", "Telemetry:")
+  const logsAfterReload = await telemetryCount(page)
+  const oldestAfterReload = await oldestLogId(page)
+  if (logsAfterReload < logsBeforeReload) {
+    throw new Error(
+      `Telemetry did not persist across reload: ${logsBeforeReload} rows before, ${logsAfterReload} after.`
+    )
+  }
+  if (oldestAfterReload !== oldestBeforeReload) {
+    throw new Error(
+      `Telemetry lost its oldest row across reload: ${oldestBeforeReload} before, ${oldestAfterReload} after.`
+    )
+  }
 
   console.log(`PASS: browser example persisted "${title}" across reload`)
 } catch (error) {

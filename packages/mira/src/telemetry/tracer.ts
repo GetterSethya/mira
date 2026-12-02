@@ -94,9 +94,15 @@ const makePrintSpan = (pretty: boolean): ((span: CompletedSpan) => Effect.Effect
 
 class QueueSpan extends Tracer.NativeSpan {
   readonly #queue: Queue.Queue<CompletedSpan>
-  constructor(queue: Queue.Queue<CompletedSpan>, options: ConstructorParameters<typeof Tracer.NativeSpan>[0]) {
+  readonly #onOffer: (() => void) | undefined
+  constructor(
+    queue: Queue.Queue<CompletedSpan>,
+    options: ConstructorParameters<typeof Tracer.NativeSpan>[0],
+    onOffer?: () => void
+  ) {
     super(options)
     this.#queue = queue
+    this.#onOffer = onOffer
   }
   override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
     super.end(endTime, exit)
@@ -107,7 +113,7 @@ class QueueSpan extends Tracer.NativeSpan {
         attributes[k] = v
       }
     }
-    Queue.offerUnsafe(this.#queue, {
+    const accepted = Queue.offerUnsafe(this.#queue, {
       name: this.name,
       traceId: this.traceId,
       spanId: this.spanId,
@@ -118,24 +124,18 @@ class QueueSpan extends Tracer.NativeSpan {
       error: Exit.isFailure(exit) ? Cause.pretty(exit.cause) : undefined,
       attributes
     })
+    if (accepted) this.#onOffer?.()
   }
 }
 
 export function makeConsoleTracer(
   queue: Queue.Queue<CompletedSpan>,
-  _randomBytesSync: (size: number) => Uint8Array
+  _randomBytesSync: (size: number) => Uint8Array,
+  onOffer?: () => void
 ): Tracer.Tracer {
   return Tracer.make({
     span(options) {
-      return new QueueSpan(queue, {
-        name: options.name,
-        parent: options.parent,
-        annotations: options.annotations,
-        links: options.links,
-        startTime: options.startTime,
-        kind: options.kind,
-        sampled: options.sampled
-      })
+      return new QueueSpan(queue, options, onOffer)
     }
   })
 }

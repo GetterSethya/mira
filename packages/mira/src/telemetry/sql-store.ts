@@ -9,6 +9,8 @@ import { registerSchemaJitRoot } from "@/schema-compiler/index.js"
 
 import { LogsCollection, SpansCollection } from "./collections.js"
 import {
+  TelemetryCapsError,
+  type TelemetryCapsConfig,
   type TelemetryDeleteResult,
   type TelemetryLogEntry,
   type TelemetryLogPage,
@@ -21,6 +23,7 @@ import {
   TelemetryStoreError,
   type TelemetryStoreShape
 } from "./store.js"
+import { isQuotaError, TelemetryQuotaExceededError } from "./quota.js"
 
 const RETENTION_BATCH_SIZE = 1_000
 const MAX_RETENTION_BATCHES = 1_000
@@ -54,7 +57,13 @@ const asNumber = (value: unknown) => Number(value ?? 0)
 
 const asSpanStatus = (value: string): "ok" | "error" => (value === "error" ? "error" : "ok")
 
-const mapStoreError = (operation: string, cause: unknown) => new TelemetryStoreError({ operation, cause })
+export const mapStoreError = (operation: string, cause: unknown) =>
+  isQuotaError(cause)
+    ? new TelemetryQuotaExceededError({ operation, cause })
+    : new TelemetryStoreError({ operation, cause })
+
+/** Reads cannot exhaust the quota, so they never produce the quota tag. */
+const mapReadError = (operation: string, cause: unknown) => new TelemetryStoreError({ operation, cause })
 
 const run = <A extends object>(
   sql: SqlClient.SqlClient,
@@ -103,7 +112,7 @@ const appendRows = <A extends { readonly id: string } & Record<string, unknown>>
   table: string,
   operation: string,
   rows: ReadonlyArray<A>
-): Effect.Effect<void, TelemetryStoreError> =>
+): Effect.Effect<void, TelemetryStoreError | TelemetryQuotaExceededError> =>
   Effect.gen(function* () {
     if (rows.length === 0) return
 
@@ -203,7 +212,7 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
         dialect,
         `SELECT ${q("seqId")}, ${q("id")}, ${q("level")}, ${q("message")}, ${q("created")}, ${q("updated")}, ${q("traceId")}, ${q("spanId")} FROM ${quoteTable("logs")} t${whereSql} ORDER BY t.${q("seqId")} DESC LIMIT ?`,
         [...params, query.limit + 1]
-      ).pipe(Effect.mapError((error) => mapStoreError("listLogs", error)))
+      ).pipe(Effect.mapError((error) => mapReadError("listLogs", error)))
 
       const countParams = query.filter === null ? [] : parts.params
       const totalRows = yield* run<{ cnt: number | string }>(
@@ -213,7 +222,7 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
           query.filter === null ? "" : ` WHERE (${parts.where})`
         }`,
         countParams
-      ).pipe(Effect.mapError((error) => mapStoreError("listLogs", error)))
+      ).pipe(Effect.mapError((error) => mapReadError("listLogs", error)))
 
       const hasMore = rows.length > query.limit
       const items = (hasMore ? rows.slice(0, query.limit) : rows).map((row) => ({
@@ -237,7 +246,7 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
           dialect,
           `SELECT ${q("seqId")}, ${q("id")}, ${q("name")}, ${q("traceId")}, ${q("spanId")}, ${q("parentSpanId")}, ${q("kind")}, ${q("durationMs")}, ${q("status")}, ${q("error")}, ${q("attributes")}, ${q("created")} FROM ${quoteTable("spans")} WHERE ${q("traceId")} = ? ORDER BY ${q("created")} ASC`,
           [query.traceId]
-        ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+        ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
         const items = yield* Effect.forEach(raw, parseSpanRow, { concurrency: "unbounded" })
         return { items, total: items.length, nextCursor: null } satisfies TelemetrySpanPage
       }
@@ -257,14 +266,14 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
           dialect,
           `SELECT ${q("seqId")}, ${q("id")}, ${q("name")}, ${q("traceId")}, ${q("spanId")}, ${q("parentSpanId")}, ${q("kind")}, ${q("durationMs")}, ${q("status")}, ${q("error")}, ${q("attributes")}, ${q("created")} FROM ${quoteTable("spans")} t WHERE ${where.join(" AND ")} ORDER BY t.${q("seqId")} DESC LIMIT ?`,
           [...params, query.limit + 1]
-        ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+        ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
 
         const totalRows = yield* run<{ cnt: number | string }>(
           sql,
           dialect,
           `SELECT COUNT(*) AS ${q("cnt")} FROM ${quoteTable("spans")} t WHERE (${parts.where})`,
           parts.params
-        ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+        ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
 
         const hasMore = raw.length > query.limit
         const selected = hasMore ? raw.slice(0, query.limit) : raw
@@ -286,13 +295,13 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
           query.after !== null ? ` HAVING MAX(${q("seqId")}) < ?` : ""
         } ORDER BY ${q("maxSeqId")} DESC LIMIT ?`,
         query.after !== null ? [query.after, query.limit + 1] : [query.limit + 1]
-      ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+      ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
 
       const totalRows = yield* run<{ cnt: number | string }>(
         sql,
         dialect,
         `SELECT COUNT(DISTINCT ${q("traceId")}) AS ${q("cnt")} FROM ${quoteTable("spans")} t`
-      ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+      ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
 
       const hasMore = traceRows.length > query.limit
       const paged = hasMore ? traceRows.slice(0, query.limit) : traceRows
@@ -310,7 +319,7 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
         dialect,
         `SELECT ${q("seqId")}, ${q("id")}, ${q("name")}, ${q("traceId")}, ${q("spanId")}, ${q("parentSpanId")}, ${q("kind")}, ${q("durationMs")}, ${q("status")}, ${q("error")}, ${q("attributes")}, ${q("created")} FROM ${quoteTable("spans")} WHERE ${q("traceId")} IN (${inList(traceIds)}) ORDER BY ${q("created")} ASC`,
         traceIds
-      ).pipe(Effect.mapError((error) => mapStoreError("listSpans", error)))
+      ).pipe(Effect.mapError((error) => mapReadError("listSpans", error)))
 
       const items = yield* Effect.forEach(raw, parseSpanRow, { concurrency: "unbounded" })
       return { items, total, nextCursor } satisfies TelemetrySpanPage
@@ -325,7 +334,11 @@ const cleanup = (sql: SqlClient.SqlClient, dialect: DialectType): Effect.Effect<
     (statement) =>
       sql.unsafe(statement).pipe(
         Effect.asVoid,
-        Effect.catchCause(() => Effect.logWarning(`[telemetry] cleanup failed: ${statement}`))
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            console.warn(`[telemetry] cleanup failed: ${statement}`)
+          })
+        )
       ),
     { discard: true }
   )
@@ -364,8 +377,9 @@ const deleteBatch = (
   sql: SqlClient.SqlClient,
   dialect: DialectType,
   table: string,
-  cutoff: string
-): Effect.Effect<number, TelemetryStoreError> => {
+  cutoff: string,
+  maxBatches: number
+): Effect.Effect<number, TelemetryStoreError | TelemetryQuotaExceededError> => {
   return Effect.gen(function* () {
     const strategy = dialect.deleteResult
     if (strategy._tag === "precheck") {
@@ -378,7 +392,7 @@ const deleteBatch = (
     const statement = makeRetentionDeleteStatement(dialect, table, strategy._tag === "returning", cutoff)
 
     let deleted = 0
-    for (let batch = 1; batch <= MAX_RETENTION_BATCHES; batch++) {
+    for (let batch = 1; batch <= maxBatches; batch++) {
       let count = 0
       if (strategy._tag === "returning") {
         const rows = yield* run<Record<string, unknown>>(sql, dialect, statement.sql, statement.params).pipe(
@@ -420,7 +434,9 @@ const deleteBatch = (
 
       if (count === 0) {
         if (deleted === 0) {
-          yield* Effect.logWarning(`[telemetry] ${table} retention made no progress at cutoff ${cutoff}`)
+          yield* Effect.sync(() => {
+            console.warn(`[telemetry] ${table} retention made no progress at cutoff ${cutoff}`)
+          })
         }
         return deleted
       }
@@ -428,10 +444,12 @@ const deleteBatch = (
       deleted += count
       yield* Effect.yieldNow
 
-      if (batch === MAX_RETENTION_BATCHES) {
-        yield* Effect.logWarning(
-          `[telemetry] ${table} retention stopped after ${MAX_RETENTION_BATCHES} batches at cutoff ${cutoff} with ${deleted} rows deleted; the run is partial. Rerun to continue, or inspect the affected-row count.`
-        )
+      if (batch === maxBatches && maxBatches > 1) {
+        yield* Effect.sync(() => {
+          console.warn(
+            `[telemetry] ${table} retention stopped after ${maxBatches} batches at cutoff ${cutoff} with ${deleted} rows deleted; rerun to continue if rows remain.`
+          )
+        })
       }
     }
 
@@ -439,18 +457,104 @@ const deleteBatch = (
   })
 }
 
-const makeStore = (sql: SqlClient.SqlClient, dialect: DialectType, manageConnection: boolean): TelemetryStoreShape => ({
-  appendLogs: (rows) => appendRows(sql, dialect, "logs", "appendLogs", rows.map(mapLogEntry)),
-  appendSpans: (rows) => appendRows(sql, dialect, "spans", "appendSpans", rows.map(mapSpanEntry)),
-  deleteOlderThan: (cutoff) =>
-    Effect.gen(function* () {
-      const logs = yield* deleteBatch(sql, dialect, "logs", cutoff)
-      const spans = yield* deleteBatch(sql, dialect, "spans", cutoff)
-      if (manageConnection) yield* cleanup(sql, dialect)
-      return { logs, spans } satisfies TelemetryDeleteResult
-    }),
-  read: makeRead(sql, dialect)
-})
+/**
+ * Builds the portable "keep the newest N rows" statement.
+ *
+ * A derived table is required because MySQL and MariaDB reject a `LIMIT`
+ * directly inside an `IN` subquery. `seqId` is monotonic per table, so keeping
+ * the highest ids keeps the newest rows. The statement is idempotent, which
+ * makes it safe to retry and safe to run from two writers.
+ */
+export const makeCapTrimStatement = (
+  dialect: Pick<DialectType, "quoteIdentifier">,
+  table: string
+): { readonly sql: string; readonly params: (cap: number) => ReadonlyArray<unknown> } => {
+  const q = dialect.quoteIdentifier
+  const sql =
+    `DELETE FROM ${q(table)} WHERE ${q("seqId")} < (` +
+    `SELECT ${q("seqId")} FROM (` +
+    `SELECT ${q("seqId")} FROM ${q(table)} ORDER BY ${q("seqId")} DESC LIMIT 1 OFFSET ?) AS ${q("boundary")})`
+  return { sql, params: (cap) => [Math.max(0, cap - 1)] }
+}
+
+/**
+ * Trim the oldest rows above the cap.
+ *
+ * Cap trimming is best effort: a successful insert must not be reported as a
+ * failed append because the follow-up delete failed. The append path logs the
+ * trim failure and leaves the rows in place; the next append tries again.
+ */
+const trimTable = (
+  sql: SqlClient.SqlClient,
+  dialect: DialectType,
+  table: string,
+  cap: number
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const statement = makeCapTrimStatement(dialect, table)
+    yield* sql
+      .unsafe(rewritePlaceholders(statement.sql, dialect), statement.params(cap))
+      .pipe(dmlRetry(dialect), Effect.asVoid)
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.sync(() => {
+        console.warn(`[telemetry] cap trim failed for ${table}; rows stay until the next append`)
+      })
+    )
+  )
+
+const makeStore = (
+  sql: SqlClient.SqlClient,
+  dialect: DialectType,
+  manageConnection: boolean,
+  caps: TelemetryCapsConfig | undefined
+): TelemetryStoreShape => {
+  const pendingAppends = { logs: 0, spans: 0 }
+
+  const appendWithCap = <A extends { readonly id: string } & Record<string, unknown>>(
+    rows: ReadonlyArray<A>,
+    table: "logs" | "spans",
+    cap: number,
+    operation: string
+  ) => {
+    const threshold = Math.max(1, Math.floor(cap / 100))
+    pendingAppends[table] += rows.length
+    if (pendingAppends[table] < threshold) {
+      return appendRows(sql, dialect, table, operation, rows)
+    }
+    pendingAppends[table] = 0
+    return appendRows(sql, dialect, table, operation, rows).pipe(
+      Effect.andThen(trimTable(sql, dialect, table, cap))
+    )
+  }
+
+  return {
+    appendLogs: (rows) =>
+      caps === undefined
+        ? appendRows(sql, dialect, "logs", "appendLogs", rows.map(mapLogEntry))
+        : appendWithCap(rows.map(mapLogEntry), "logs", caps.logs, "appendLogs"),
+    appendSpans: (rows) =>
+      caps === undefined
+        ? appendRows(sql, dialect, "spans", "appendSpans", rows.map(mapSpanEntry))
+        : appendWithCap(rows.map(mapSpanEntry), "spans", caps.spans, "appendSpans"),
+    deleteOlderThan: (cutoff, options) =>
+      Effect.gen(function* () {
+        const requested = options?.maxBatches
+        if (requested !== undefined && (!Number.isSafeInteger(requested) || requested < 1)) {
+          return yield* new TelemetryStoreError({
+            operation: "deleteOlderThan",
+            cause: "maxBatches must be a positive safe integer."
+          })
+        }
+        const maxBatches = requested ?? MAX_RETENTION_BATCHES
+        const logs = yield* deleteBatch(sql, dialect, "logs", cutoff, maxBatches)
+        const spans = yield* deleteBatch(sql, dialect, "spans", cutoff, maxBatches)
+        if (manageConnection) yield* cleanup(sql, dialect)
+        return { logs, spans } satisfies TelemetryDeleteResult
+      }),
+    read: makeRead(sql, dialect)
+  }
+}
 
 /** Configuration for the SQL telemetry store. */
 export type SqlTelemetryStoreConfig =
@@ -459,13 +563,28 @@ export type SqlTelemetryStoreConfig =
       readonly manageConnection?: boolean
       /** Defaults to true. False skips table creation, for replica presets. */
       readonly migrate?: boolean
+      /** Optional write-time row caps. */
+      readonly caps?: TelemetryCapsConfig
     }
   | {
       readonly dedicated: false
       readonly manageConnection?: false
       /** Defaults to true. False skips table creation, for replica presets. */
       readonly migrate?: boolean
+      /** Optional write-time row caps. */
+      readonly caps?: TelemetryCapsConfig
     }
+
+const assertCaps = (caps: TelemetryCapsConfig) => {
+  for (const [name, value] of [
+    ["logs", caps.logs],
+    ["spans", caps.spans]
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new TelemetryCapsError(`telemetry caps.${name} must be a positive safe integer.`)
+    }
+  }
+}
 
 /**
  * SQL implementation of `TelemetryStore`.
@@ -476,8 +595,13 @@ export type SqlTelemetryStoreConfig =
  */
 export const makeSqlTelemetryStoreLayer = (
   config: SqlTelemetryStoreConfig
-): Layer.Layer<TelemetryStore, TelemetryStoreError, SqlClient.SqlClient | Dialect> =>
-  Layer.unwrap(
+): Layer.Layer<
+  TelemetryStore,
+  TelemetryStoreError | TelemetryQuotaExceededError,
+  SqlClient.SqlClient | Dialect
+> => {
+  if (config.caps !== undefined) assertCaps(config.caps)
+  return Layer.unwrap(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const dialect = yield* Dialect
@@ -522,9 +646,10 @@ export const makeSqlTelemetryStoreLayer = (
           )
       }
 
-      return Layer.succeed(TelemetryStore, makeStore(sql, dialect, manageConnection))
+      return Layer.succeed(TelemetryStore, makeStore(sql, dialect, manageConnection, config.caps))
     })
   )
+}
 
 /** Dedicated-mode convenience layer. */
 export const SqlTelemetryStoreLive = makeSqlTelemetryStoreLayer({

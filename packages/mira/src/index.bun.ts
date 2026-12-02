@@ -155,8 +155,10 @@ export type { BunThumbnailOptions, PhotonThumbnailOptions, ThumbSpec } from "./t
 // Telemetry. The SQL store is driver-neutral: pass a Bun SQLite database preset.
 export * from "./telemetry/index-core.js"
 export type {
+  TelemetryCapsConfig,
   TelemetryCoreConfig,
   TelemetryDatabase,
+  TelemetryDeleteOptions,
   TelemetryDeleteResult,
   TelemetryListQuery,
   TelemetryLogEntry,
@@ -176,9 +178,13 @@ export {
   makeTelemetryLayer,
   makeTelemetryLayerForClient,
   SqlTelemetryStoreLive,
+  TelemetryCapsError,
+  TelemetryFlush,
+  TelemetryFlushTimeoutError,
   TelemetryDuplicateEntryError,
   TelemetryStore,
   TelemetryStoreError,
+  TelemetryQuotaExceededError,
   TelemetryConfigError
 } from "./telemetry/index.js"
 

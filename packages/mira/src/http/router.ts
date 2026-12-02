@@ -69,9 +69,10 @@ type Ms =
  * Which optional route groups `makeCollectionRouter` mounts.
  *
  * The server mounts every group. The in-tab browser backend mounts only the
- * groups it can actually serve: files, email-driven auth, admin routes, and
- * persisted telemetry are unsupported there. Keeping the flag on the router
- * (rather than deleting handlers) means the server and browser share one route
+ * groups it can actually serve: files, email-driven auth, and admin routes are
+ * unsupported there. Persisted telemetry is read through a private Fetch-handler
+ * route, so the admin-gated telemetry group stays off. Keeping the flags on the
+ * router (rather than deleting handlers) means the server and browser share one
  * implementation.
  */
 export interface RouterFeatures {
@@ -83,7 +84,11 @@ export interface RouterFeatures {
   readonly emailAuth: boolean
   /** `/api/_schema`. Requires an admin session from a plugin. */
   readonly adminRoutes: boolean
-  /** `/api/_telemetry/logs` and `/api/_telemetry/spans`. */
+  /**
+   * `/api/_telemetry/logs` and `/api/_telemetry/spans`. The server mounts the
+   * admin-gated reads. The browser handler mounts private `__mira` paths only
+   * when `WebHandlerOptions.internalTelemetryToken` is set.
+   */
   readonly telemetryRoutes: boolean
 }
 
