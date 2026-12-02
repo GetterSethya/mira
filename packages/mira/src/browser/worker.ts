@@ -17,7 +17,7 @@ import {
  */
 export interface WorkerScope {
   onmessage: ((event: MessageEvent) => void) | null
-  postMessage(message: unknown, transfer?: Array<Transferable>): void
+  postMessage(message: unknown, transfer?: ReadonlyArray<unknown>): void
 }
 
 export interface RequestWorkerOptions {
