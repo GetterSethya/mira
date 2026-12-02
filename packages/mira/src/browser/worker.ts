@@ -4,6 +4,8 @@ import { OpfsWorker } from "@effect/sql-sqlite-wasm"
 import type { BrowserApp } from "./app.js"
 import {
   BridgeRequestSchema,
+  BridgeTelemetryMaintainSchema,
+  BridgeTelemetryRequestSchema,
   decodeRequest,
   encodeResponse,
   toBridgeError
@@ -41,6 +43,14 @@ const readPort = (value: unknown): MessagePort | undefined => {
   return port instanceof MessagePort ? port : undefined
 }
 
+const errorTag = (error: unknown) => {
+  if (typeof error === "object" && error !== null) {
+    const tag: unknown = Reflect.get(error, "_tag")
+    if (typeof tag === "string") return tag
+  }
+  return error instanceof Error ? error.name : "Error"
+}
+
 /**
  * Wire a `BrowserApp` to a dedicated worker's message port.
  *
@@ -63,6 +73,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
           ? options.createApp({ appId })
           : options.createApp({ appId, port })
       )
+      .then((created) => created.ready.then(() => created))
       .then((created) => {
         app = created
         scope.postMessage({ type: "ready" })
@@ -72,7 +83,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         scope.postMessage({
           type: "error",
           error: {
-            tag: error instanceof Error ? error.name : "Error",
+            tag: errorTag(error),
             message: error instanceof Error ? error.message : String(error)
           }
         })
@@ -106,6 +117,56 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     }
   }
 
+  const handleTelemetry = async (data: unknown): Promise<void> => {
+    const current = app ?? (await booting)
+    if (current === undefined) {
+      const id = readNumber(data, "id")
+      if (id !== undefined) {
+        scope.postMessage({
+          type: "error",
+          id,
+          error: { tag: "BrowserBootError", message: "The telemetry worker is not ready." }
+        })
+      }
+      return
+    }
+
+    const maintain = Schema.decodeUnknownOption(BridgeTelemetryMaintainSchema)(data)
+    if (Option.isSome(maintain)) {
+      try {
+        const result = await current.telemetry.maintain({
+          olderThanDays: maintain.value.olderThanDays
+        })
+        scope.postMessage({ type: "telemetry-maintain-result", id: maintain.value.id, result })
+      } catch (error) {
+        scope.postMessage(toBridgeError(maintain.value.id, error))
+      }
+      return
+    }
+
+    const decoded = Schema.decodeUnknownOption(BridgeTelemetryRequestSchema)(data)
+    if (Option.isNone(decoded)) {
+      const id = readNumber(data, "id")
+      if (id !== undefined) {
+        scope.postMessage({ type: "error", id, error: { tag: "BridgeMessageError", message: "Invalid telemetry message" } })
+      }
+      return
+    }
+
+    const message = decoded.value
+    try {
+      if (message.target === "logs") {
+        const page = await current.telemetry.logs(message.query)
+        scope.postMessage({ type: "telemetry-logs", id: message.id, page })
+      } else {
+        const page = await current.telemetry.spans(message.query)
+        scope.postMessage({ type: "telemetry-spans", id: message.id, page })
+      }
+    } catch (error) {
+      scope.postMessage(toBridgeError(message.id, error))
+    }
+  }
+
   scope.onmessage = (event: MessageEvent) => {
     const data: unknown = event.data
     const type = readString(data, "type")
@@ -129,7 +190,8 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     if (type === "drain") {
       draining = true
       queue = queue.then(async () => {
-        await app?.dispose()
+        const current = booting === undefined ? app : await booting.catch(() => undefined)
+        await current?.dispose()
         scope.postMessage({ type: "closed" })
       })
       return
@@ -144,6 +206,16 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
           error: { tag: "BrowserDisposedError", message: "The browser worker is draining." }
         })
       }
+      return
+    }
+
+    if (type === "telemetry" || type === "telemetry-maintain") {
+      queue = queue
+        .then(() => handleTelemetry(data))
+        .catch((error: unknown) => {
+          const id = readNumber(data, "id")
+          if (id !== undefined) scope.postMessage(toBridgeError(id, error))
+        })
       return
     }
 
@@ -174,7 +246,7 @@ export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptio
       scope.postMessage({
         type: "error",
         error: {
-          tag: error instanceof Error ? error.name : "Error",
+          tag: errorTag(error),
           message: error instanceof Error ? error.message : String(error)
         }
       })

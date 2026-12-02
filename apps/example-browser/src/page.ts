@@ -56,6 +56,7 @@ const statusElement = byId("status")
 const resultElement = byId("result")
 const sessionElement = byId("session")
 const postsElement = byId("posts")
+const telemetryElement = byId("telemetry")
 const emailInput = byTextControl("email")
 const passwordInput = byTextControl("password")
 const titleInput = byTextControl("post-title")
@@ -125,6 +126,38 @@ const listPosts = async (quiet: boolean) => {
     const count = page.items.length
     setResult(`Listed ${count} post${count === 1 ? "" : "s"}.`)
   }
+}
+
+const readTelemetry = async () => {
+  const active = client
+  if (active === undefined) {
+    telemetryElement.textContent = "The browser client is not ready yet."
+    return
+  }
+  try {
+    const [logs, spans] = await Promise.all([
+      active.telemetry.logs({ limit: 1000 }),
+      active.telemetry.spans({ limit: 5 })
+    ])
+    const newest = logs.items[0]?.message ?? "(none)"
+    const oldestId = logs.items.at(-1)?.id ?? "(none)"
+    telemetryElement.textContent =
+      `Telemetry: ${logs.total} logs, ${spans.total} span traces. ` +
+      `Newest log: ${newest}. Oldest id: ${oldestId}`
+  } catch (error) {
+    telemetryElement.textContent = `Telemetry read failed: ${errorMessage(error)}`
+  }
+}
+
+const runRetention = async () => {
+  const active = client
+  if (active === undefined) {
+    telemetryElement.textContent = "The browser client is not ready yet."
+    return
+  }
+  const deleted = await active.telemetry.maintain({ olderThanDays: 0 })
+  telemetryElement.textContent =
+    `Retention deleted ${deleted.logs} logs and ${deleted.spans} spans.`
 }
 
 const register = async () => {
@@ -276,6 +309,12 @@ byId("login").addEventListener("click", () => {
 })
 byId("create-post").addEventListener("click", () => {
   void run(createWithToken)
+})
+byId("read-telemetry").addEventListener("click", () => {
+  void run(readTelemetry)
+})
+byId("run-retention").addEventListener("click", () => {
+  void run(runRetention)
 })
 
 window.addEventListener("pagehide", () => {

@@ -180,11 +180,41 @@ Show a persistent banner: in-tab demo, no security boundary, do not use real dat
 | Crons | No scheduled jobs or retention cron. |
 | Multi-tab writes | One tab owns the OPFS database through the Web Lock. A second tab shows a blocked state. |
 | Firefox and Safari | Chromium only. |
-| Persisted telemetry | `BrowserApp.telemetry` rejects until shared OPFS telemetry lands in [#88](https://github.com/GetterSethya/mira/issues/88). Console telemetry is the current path. |
+| Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's OPFS database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
 | Browser export and import | No portable database file. OPFS is an access-handle pool, not a single file. |
 | OPFS table rebuild verification | Covered by [#89](https://github.com/GetterSethya/mira/issues/89). The OPFS VFS is rollback-journal, so it never claims WAL. |
 
-Schema introspection is not exposed. Import your collection definitions in the app. Persisted telemetry will be read through the store, not through the admin HTTP routes.
+Schema introspection is not exposed. Import your collection definitions in the app. Persisted telemetry is read through `BrowserClient.telemetry`, which calls an internal route inside the worker; the admin HTTP telemetry routes stay unmounted in the browser.
+
+## Persisted telemetry
+
+Console telemetry is the default. To keep logs and spans across reloads, opt in when you build the app:
+
+```ts
+createBrowserApp({
+  appId: "example",
+  database: { mode: "opfs", worker: port },
+  collections: [Posts],
+  rules: [postAccess],
+  telemetry: { mode: "shared" }
+})
+```
+
+The shared store creates `logs` and `spans` in the same OPFS database as application data. It does not create a second connection or a second database.
+
+The page reads through the client:
+
+```ts
+const logs = await client.telemetry.logs({ limit: 20 })
+const spans = await client.telemetry.spans({ limit: 20 })
+const deleted = await client.telemetry.maintain({ olderThanDays: 30 })
+```
+
+- Reads flush the telemetry queue first, so a read after a request sees that request's rows. If the flush cannot finish within five seconds, the read returns 504 instead of a stale page.
+- Caps are enforced on write: 10,000 log rows and 5,000 span rows, oldest first. A failed trim leaves the rows for the next append.
+- `maintain()` is manual because the browser has no daily cron. One call deletes at most 1,000 rows from each table; repeat it if you need a full pass.
+- A quota failure is a typed `TelemetryQuotaExceededError` in the store. The worker drops that batch and keeps serving. A quota failure during boot degrades to console telemetry instead of taking the app down.
+- If the origin is evicted, the next boot starts from an empty database and the migrator recreates the schema. The app never falls back to memory. A marker, visible warning, and Reset flow are tracked in [#92](https://github.com/GetterSethya/mira/issues/92).
 
 Mounted routes are list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk` for collections without file fields. With `auth: "bearer"`, the four password session routes are also mounted.
 
@@ -194,9 +224,10 @@ OPFS survives reloads, but it is still subject to browser quota and eviction. Tr
 
 - Call `navigator.storage.persist()` during bootstrap. A granted request makes eviction less likely; a denial does not block the app.
 - Call `navigator.storage.estimate()` at boot and log or display the usage and quota. A demo dataset should stay well below the reported quota.
-- If a write fails with a quota error, surface it and stop the write. Do not retry in a loop and do not switch to memory.
-- If OPFS is missing or fails to open, show a visible warning and disable writes until the user clicks Reset. Reset creates a fresh schema.
-- If the database disappears after it was initialized, report an eviction. Do not present the loss as a first boot.
+- If a write fails with a quota error, surface it and stop the write. Do not retry in a loop and do not switch to memory. Telemetry follows the same rule: it drops the failed batch and keeps the app serving.
+- `navigator.storage.estimate()` is a guide, not an enforcement point. DevTools quota overrides may not be reflected there, so treat a failed write as the source of truth.
+- If OPFS is missing or fails to open, the page should show a visible warning and disable writes until the user clicks Reset. That flow is tracked in [#92](https://github.com/GetterSethya/mira/issues/92) and is not in the current slice.
+- If the database disappears after it was initialized, the page should report an eviction instead of a first boot. The marker and warning are part of [#92](https://github.com/GetterSethya/mira/issues/92).
 
 The client does not silently fall back to memory. Memory mode is chosen only when the page omits `sqliteWorkerUrl` and the request worker receives no port.
 
@@ -222,6 +253,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#89](https://github.com/GetterSethya/mira/issues/89): verify the SQLite table rebuild on OPFS.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
+- [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
 The browser runtime is `Limited` in the support matrix: the client SDK is supported today, while the in-tab backend is scoped in #32 and not shipped for production use.

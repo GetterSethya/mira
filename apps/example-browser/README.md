@@ -71,6 +71,21 @@ OPFS data belongs to the origin and can be evicted by the browser under storage
 pressure. The example does not treat eviction as a fallback to memory: a missing
 database after a previous boot is a fresh schema, not a silent downgrade. Call
 `navigator.storage.persist()` when you need a stronger durability request.
+Telemetry lives in the same database, so eviction removes app data and telemetry
+together.
+
+## Telemetry
+
+The request worker enables `telemetry: { mode: "shared" }`. Logs and spans are
+written to the same OPFS database as the posts and are capped at 10,000 logs and
+5,000 spans. Use the **Read telemetry** button to show the log and span counts;
+the read flushes the queue first, so it includes the request you just made. Use
+**Run retention** to delete rows older than now. One retention call deletes at
+most 1,000 rows from each table.
+
+A quota-limited telemetry write is dropped with a console error and does not
+stop the app. If the shared store cannot initialize because the origin is full,
+the app falls back to console telemetry and keeps serving.
 
 The bearer token lives in a module variable in `page.ts` only. It is never
 written to `localStorage`, `sessionStorage`, or a cookie, so a reload logs you
@@ -91,7 +106,8 @@ Chrome through `playwright-core`, and asserts by visible text:
 3. an anonymous create is denied;
 4. register and login work;
 5. an authenticated create succeeds and the post appears in the list;
-6. after a reload in OPFS mode, logging in again shows the same post.
+6. telemetry reads return log rows and survive a reload;
+7. after a reload in OPFS mode, logging in again shows the same post.
 
 It uses no screenshots. Run `build` first; the smoke test serves `dist/`.
 
@@ -100,8 +116,9 @@ It uses no screenshots. Run `build` first; the smoke test serves `dist/`.
 - File uploads and file fields.
 - Email auth flows: verification, OTP, passwordless login, login alerts, and
   email change.
-- `/api/_schema`, telemetry HTTP routes, and the dashboard admin surface.
-- Persistent telemetry reads (the in-tab store is console-only for now).
+- `/api/_schema`, the admin-gated telemetry routes, and the dashboard admin
+  surface. The browser reads telemetry through `BrowserClient.telemetry` and a
+  private worker route, not those admin routes.
 - `HttpOnly` cookies, and any multi-user trust boundary. The page owns the
   database and the signing secret.
 - Multi-tab writes and a Service Worker routing shim.

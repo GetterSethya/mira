@@ -10,9 +10,24 @@ export class BrowserUnsupportedFeatureError extends Data.TaggedError("BrowserUns
   readonly message: string
 }> {}
 
-/** Raised when persisted telemetry is requested before #88 lands. */
-export class BrowserTelemetryUnavailableError extends Data.TaggedError("BrowserTelemetryUnavailableError")<{
+/** Raised when persisted telemetry is requested but not configured. */
+export class BrowserTelemetryUnavailableError extends Data.TaggedError(
+  "BrowserTelemetryUnavailableError"
+)<{
   readonly message: string
+}> {}
+
+/** Raised when a telemetry read or retention call hits the storage quota. */
+export class BrowserTelemetryQuotaError extends Data.TaggedError("BrowserTelemetryQuotaError")<{
+  readonly message: string
+}> {}
+
+/** Raised when a telemetry route fails for a reason other than quota or absence. */
+export class BrowserTelemetryRequestError extends Data.TaggedError(
+  "BrowserTelemetryRequestError"
+)<{
+  readonly message: string
+  readonly status: number
 }> {}
 
 /**

@@ -136,8 +136,10 @@ export type { PhotonThumbnailOptions, ThumbSpec } from "./thumbnail/index.js"
 
 // Telemetry (store + SQL implementation)
 export type {
+  TelemetryCapsConfig,
   TelemetryCoreConfig,
   TelemetryDatabase,
+  TelemetryDeleteOptions,
   TelemetryDeleteResult,
   TelemetryListQuery,
   TelemetryLogEntry,
@@ -157,9 +159,13 @@ export {
   makeTelemetryLayer,
   makeTelemetryLayerForClient,
   SqlTelemetryStoreLive,
+  TelemetryCapsError,
+  TelemetryFlush,
+  TelemetryFlushTimeoutError,
   TelemetryDuplicateEntryError,
   TelemetryStore,
   TelemetryStoreError,
+  TelemetryQuotaExceededError,
   TelemetryConfigError
 } from "./telemetry/index.js"
 

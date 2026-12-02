@@ -7,6 +7,7 @@ import { defineRule, Mira } from "@/app/index.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
 import { NodePlatform } from "@/platforms/node.js"
 import { LocalFileStorage } from "@/storage/index.js"
+import { makeTelemetryLayer } from "@/telemetry/layer.js"
 
 const Posts = BaseCollection.define("posts", {
   title: Field.text({ required: true })
@@ -99,6 +100,89 @@ describe("MiraApp.buildWebHandler", () => {
         handler(new Request("https://app.local/api/auth/me"))
       )
       expect(me.status).toBe(401)
+
+      yield* Effect.promise(() => dispose())
+    })
+  )
+
+  it.live("serves internal telemetry routes without auth when asked", () =>
+    Effect.gen(function* () {
+      const app = Mira.builder()
+        .platform(NodePlatform)
+        .database(SqliteDatabase({ filename: ":memory:" }))
+        .storage(LocalFileStorage({ directory: "./tmp/test-web-handler-telemetry" }))
+        .telemetry(makeTelemetryLayer({ storage: { mode: "shared" } }))
+        .collections([Posts])
+        .rules([postsRules])
+        .build()
+
+      const { handler, dispose } = app.buildWebHandler({
+        routerFeatures: {
+          auth: false,
+          files: false,
+          emailAuth: false,
+          adminRoutes: false,
+          telemetryRoutes: false
+        },
+        internalTelemetryToken: "test-token"
+      })
+
+      const headers = { "x-mira-telemetry-token": "test-token" }
+      const logs = yield* Effect.promise(() =>
+        handler(new Request("https://app.local/__mira/telemetry/logs", { headers }))
+      )
+      expect(logs.status).toBe(200)
+
+      const spans = yield* Effect.promise(() =>
+        handler(new Request("https://app.local/__mira/telemetry/spans", { headers }))
+      )
+      expect(spans.status).toBe(200)
+
+      const wrongToken = yield* Effect.promise(() =>
+        handler(
+          new Request("https://app.local/__mira/telemetry/logs", {
+            headers: { "x-mira-telemetry-token": "wrong-token" }
+          })
+        )
+      )
+      expect(wrongToken.status).toBe(404)
+
+      const ready = yield* Effect.promise(() =>
+        handler(new Request("https://app.local/__mira/ready"))
+      )
+      expect(ready.status).toBe(200)
+
+      const maintain = yield* Effect.promise(() =>
+        handler(
+          new Request("https://app.local/__mira/telemetry/maintain?olderThanDays=30", {
+            method: "POST",
+            headers
+          })
+        )
+      )
+      expect(maintain.status).toBe(200)
+
+      yield* Effect.promise(() => dispose())
+    })
+  )
+
+  it.live("keeps the default telemetry routes admin-gated", () =>
+    Effect.gen(function* () {
+      const app = Mira.builder()
+        .platform(NodePlatform)
+        .database(SqliteDatabase({ filename: ":memory:" }))
+        .storage(LocalFileStorage({ directory: "./tmp/test-web-handler-telemetry-gated" }))
+        .telemetry(makeTelemetryLayer({ storage: { mode: "shared" } }))
+        .collections([Posts])
+        .rules([postsRules])
+        .build()
+
+      const { handler, dispose } = app.buildWebHandler()
+
+      const logs = yield* Effect.promise(() =>
+        handler(new Request("https://app.local/api/_telemetry/logs"))
+      )
+      expect(logs.status).toBe(401)
 
       yield* Effect.promise(() => dispose())
     })

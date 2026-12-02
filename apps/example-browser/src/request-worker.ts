@@ -25,6 +25,7 @@ startRequestWorker(self, {
           : { mode: "opfs", worker: port },
       collections: [Users, Posts],
       rules: [userRules, postRules],
-      migrations: { allowDestructive: false }
+      migrations: { allowDestructive: false },
+      telemetry: { mode: "shared" }
     })
 })

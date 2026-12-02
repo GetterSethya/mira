@@ -1,4 +1,4 @@
-import { Cause, Duration, Effect, Layer, Logger, Queue, Ref, Schema, Semaphore, Tracer } from "effect"
+import { Cause, Context, Data, Duration, Effect, Layer, Logger, Queue, Ref, Schema, Semaphore, Tracer } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import { CryptoService } from "@/crypto/crypto.js"
@@ -12,6 +12,7 @@ import {
 import {
   type TelemetryDuplicateEntryError,
   type TelemetryLogEntry,
+  type TelemetryQuotaExceededError,
   type TelemetrySpanEntry,
   TelemetryStore,
   type TelemetryStoreError
@@ -20,7 +21,30 @@ import {
 const LOG_QUEUE_CAPACITY = 10_000
 const DRAIN_TIMEOUT = "2 seconds"
 const MAX_BATCH_SIZE = 1_000
+const MAX_TEXT_CHARS = 4_000
+const MAX_ATTRIBUTE_COUNT = 64
+const MAX_ATTRIBUTE_CHARS = 16_000
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+const truncateText = (value: string) =>
+  value.length <= MAX_TEXT_CHARS ? value : `${value.slice(0, MAX_TEXT_CHARS)}...`
+
+/**
+ * Lets a host force buffered telemetry to reach the store before it reads.
+ *
+ * The core owns the queues, so only the core can answer "has everything been
+ * written yet". Routes call this before a telemetry read or retention pass.
+ */
+export class TelemetryFlush extends Context.Service<
+  TelemetryFlush,
+  { readonly flush: Effect.Effect<void, TelemetryFlushTimeoutError> }
+>()("TelemetryFlush") {}
+
+/** The flush deadline expired with rows still queued. */
+export class TelemetryFlushTimeoutError extends Data.TaggedError("TelemetryFlushTimeoutError")<{
+  readonly logs: number
+  readonly spans: number
+}> {}
 
 export interface TelemetryCoreConfig {
   /** Also print each log entry and span to stdout. Defaults to `false`. */
@@ -33,7 +57,7 @@ export interface TelemetryCoreConfig {
   readonly flushInterval?: Duration.Input
 }
 
-type AppendError = TelemetryStoreError | TelemetryDuplicateEntryError
+type AppendError = TelemetryStoreError | TelemetryDuplicateEntryError | TelemetryQuotaExceededError
 
 type Entry = { readonly id: string }
 
@@ -61,6 +85,33 @@ const logLost = (label: string, count: number) =>
   Effect.sync(() => {
     if (count > 0) console.error(`[telemetry] lost ${count} ${label} row${count === 1 ? "" : "s"}`)
   })
+
+const describeError = (value: unknown, depth = 0): string => {
+  if (depth > 4) return "..."
+  if (typeof value === "string") return value
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value)
+  }
+  if (typeof value !== "object" || value === null) return typeof value
+  const parts: Array<string> = []
+  for (const key of ["_tag", "name", "message", "code", "operation", "reason", "cause"]) {
+    const field: unknown = Reflect.get(value, key)
+    if (field === undefined) continue
+    if (key === "reason" || key === "cause") {
+      parts.push(`${key}=(${describeError(field, depth + 1)})`)
+    } else {
+      const text =
+        typeof field === "string" ||
+        typeof field === "number" ||
+        typeof field === "boolean" ||
+        typeof field === "bigint"
+          ? String(field)
+          : "[object]"
+      parts.push(`${key}=${text}`)
+    }
+  }
+  return `{${parts.join(",")}}`
+}
 
 const appendWithRetry = <A extends Entry>(
   rows: ReadonlyArray<A>,
@@ -98,8 +149,24 @@ const appendWithRetry = <A extends Entry>(
           return current
         }
 
+        if (outcome.error._tag === "TelemetryQuotaExceededError") {
+          yield* Ref.set(state.inFlight, [])
+          yield* Effect.sync(() => {
+            console.error(
+              `[telemetry] quota exceeded; dropping ${current.length} ${state.label} row${current.length === 1 ? "" : "s"}`
+            )
+          })
+          yield* logLost(state.label, current.length)
+          return []
+        }
+
         if (current.length === 1) {
           yield* Ref.set(state.inFlight, [])
+          yield* Effect.sync(() => {
+            console.error(
+              `[telemetry] drop ${state.label}: ${outcome.error._tag} ${describeError(outcome.error)}`
+            )
+          })
           yield* logLost(state.label, 1)
           return []
         }
@@ -129,7 +196,7 @@ const makeLogEntry = (
   return {
     id: Base64Url.encode(randomBytesSync(16)),
     level,
-    message: String(Array.isArray(message) ? message.join(" ") : message),
+    message: truncateText(String(Array.isArray(message) ? message.join(" ") : message)),
     created,
     updated: created,
     traceId: span?.traceId ?? null,
@@ -154,17 +221,29 @@ const toSpanEntry = (
   randomBytesSync: (size: number) => Uint8Array
 ): TelemetrySpanEntry => {
   const created = new Date().toISOString()
+  const attributes: Record<string, string | number | boolean> = {}
+  let usedChars = 0
+  let attributeCount = 0
+  for (const [key, value] of Object.entries(span.attributes)) {
+    if (attributeCount >= MAX_ATTRIBUTE_COUNT) break
+    const next = typeof value === "string" ? truncateText(value) : value
+    const size = typeof next === "string" ? next.length : 8
+    if (usedChars + size > MAX_ATTRIBUTE_CHARS) break
+    attributes[key] = next
+    usedChars += size
+    attributeCount += 1
+  }
   return {
     id: Base64Url.encode(randomBytesSync(16)),
-    name: span.name,
+    name: truncateText(span.name),
     traceId: span.traceId,
     spanId: span.spanId,
     parentSpanId: span.parentSpanId ?? null,
     kind: span.kind,
     durationMs: span.durationMs,
     status: span.status,
-    error: span.error ?? null,
-    attributes: span.attributes,
+    error: span.error === undefined ? null : truncateText(span.error),
+    attributes,
     created,
     updated: created
   }
@@ -213,18 +292,27 @@ const startConsumer = <A>(
   Effect.gen(function* () {
     const buffer = yield* Ref.make<ReadonlyArray<A>>([])
 
+    const safeProcess = (rows: ReadonlyArray<A>) =>
+      processBatch(rows).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            console.error(`[telemetry] ${label} consumer failed: ${Cause.pretty(cause)}`)
+          })
+        )
+      )
+
     const flushBuffer = Effect.gen(function* () {
       const rows = yield* Ref.modify(
         buffer,
         (current): readonly [ReadonlyArray<A>, ReadonlyArray<A>] => [current, []]
       )
-      if (rows.length > 0) yield* processBatch(rows)
+      if (rows.length > 0) yield* safeProcess(rows)
     })
 
     const drainQueue = Effect.gen(function* () {
       const rows = yield* Queue.clear(queue)
       for (let index = 0; index < rows.length; index += batchSize) {
-        yield* processBatch(rows.slice(index, index + batchSize))
+        yield* safeProcess(rows.slice(index, index + batchSize))
       }
     })
 
@@ -270,7 +358,7 @@ const startConsumer = <A>(
         : Queue.takeBetween(queue, 1, batchSize)
 
     yield* Effect.forkScoped(
-      Effect.forever(takeBatch.pipe(Effect.flatMap(processBatch)))
+      Effect.forever(takeBatch.pipe(Effect.flatMap(safeProcess)))
     )
   })
 
@@ -283,7 +371,7 @@ const startConsumer = <A>(
  */
 export function makeTelemetryLayerForClient(
   config: TelemetryCoreConfig = {}
-): Layer.Layer<never, never, TelemetryStore | CryptoService> {
+): Layer.Layer<TelemetryFlush, never, TelemetryStore | CryptoService> {
   const logConsole = config.logConsole ?? false
   const pretty = config.pretty ?? false
   const batchSize = clampBatchSize(config.flushBatchSize)
@@ -299,6 +387,8 @@ export function makeTelemetryLayerForClient(
 
       const logQueue = yield* Queue.bounded<TelemetryLogEntry>(LOG_QUEUE_CAPACITY)
       const spanQueue = yield* Queue.unbounded<CompletedSpan>()
+      const pending = { logs: 0, spans: 0 }
+      const settled = { logs: 0, spans: 0 }
       let droppedLogs = 0
 
       const logger = Logger.make(({ date, fiber, logLevel, message }) => {
@@ -309,7 +399,11 @@ export function makeTelemetryLayerForClient(
           message,
           randomBytesSync
         )
-        if (!Queue.offerUnsafe(logQueue, entry)) droppedLogs += 1
+        pending.logs += 1
+        if (!Queue.offerUnsafe(logQueue, entry)) {
+          pending.logs -= 1
+          droppedLogs += 1
+        }
       })
 
       const logInFlight = yield* Ref.make<ReadonlyArray<TelemetryLogEntry>>([])
@@ -356,7 +450,10 @@ export function makeTelemetryLayerForClient(
           Effect.gen(function* () {
             const acked = yield* appendWithRetry(rows, logState)
             if (logConsole) yield* Effect.forEach(acked, (entry) => echoLog(entry, pretty), { discard: true })
-          }),
+          }).pipe(Effect.ensuring(Effect.sync(() => {
+            pending.logs = Math.max(0, pending.logs - rows.length)
+            settled.logs += rows.length
+          }))),
         flushLogInFlight,
         "log"
       )
@@ -370,7 +467,10 @@ export function makeTelemetryLayerForClient(
             const entries = rows.map((row) => toSpanEntry(row, randomBytesSync))
             const acked = yield* appendWithRetry(entries, spanState)
             if (logConsole) yield* Effect.forEach(acked, (entry) => echoSpan(entry, pretty), { discard: true })
-          }),
+          }).pipe(Effect.ensuring(Effect.sync(() => {
+            pending.spans = Math.max(0, pending.spans - rows.length)
+            settled.spans += rows.length
+          }))),
         flushSpanInFlight,
         "span"
       )
@@ -381,9 +481,42 @@ export function makeTelemetryLayerForClient(
         })
       )
 
-      const tracer = makeConsoleTracer(spanQueue, randomBytesSync)
+      const tracer = makeConsoleTracer(spanQueue, randomBytesSync, () => {
+        pending.spans += 1
+      })
 
-      return Layer.merge(Logger.layer([logger]), Layer.succeed(Tracer.Tracer, tracer))
+      // Use a real timer, not Effect.sleep: `it.effect` runs on the TestClock,
+      // and a virtual sleep would never advance while a route waits to read.
+      const sleepReal = (millis: number) =>
+        Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, millis)))
+
+      const flush = Effect.gen(function* () {
+        const targetLogs = settled.logs + pending.logs
+        const targetSpans = settled.spans + pending.spans
+        const deadline = Date.now() + 5_000
+        while ((settled.logs < targetLogs || settled.spans < targetSpans) && Date.now() < deadline) {
+          yield* sleepReal(5)
+        }
+        if (settled.logs < targetLogs || settled.spans < targetSpans) {
+          const remainingLogs = Math.max(0, targetLogs - settled.logs)
+          const remainingSpans = Math.max(0, targetSpans - settled.spans)
+          yield* Effect.sync(() => {
+            console.error(
+              `[telemetry] flush timed out with ${remainingLogs} log and ${remainingSpans} span rows pending`
+            )
+          })
+          return yield* new TelemetryFlushTimeoutError({
+            logs: remainingLogs,
+            spans: remainingSpans
+          })
+        }
+      })
+
+      return Layer.mergeAll(
+        Logger.layer([logger]),
+        Layer.succeed(Tracer.Tracer, tracer),
+        Layer.succeed(TelemetryFlush, { flush })
+      )
     })
   )
 }

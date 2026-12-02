@@ -27,8 +27,19 @@ published by CI.
   page uses the `@gettersethya/mira/browser/client` entry so its bundle does not
   pull the service graph or the SQLite driver. The browser database is
   origin-local and browser-only, and there is no security boundary against
-  same-origin code or the device user. Follow-ups: OPFS telemetry (#88), SQLite
-  table rebuild verification (#89), and OPFS-backed file storage (#90).
+  same-origin code or the device user. Follow-ups: SQLite table rebuild
+  verification (#89) and OPFS-backed file storage (#90).
+- **Browser persisted telemetry (#88).** `createBrowserApp({ telemetry: { mode:
+  "shared" } })` stores logs and spans in the app's OPFS database, caps them at
+  10,000 and 5,000 rows at write time, and exposes reads and manual retention
+  through `BrowserClient.telemetry`. Reads reuse the existing telemetry routes
+  through an internal router mode and the existing Fetch bridge, and flush the
+  telemetry queue first. Quota-shaped SQLite failures map to
+  `TelemetryQuotaExceededError`, drop the batch, and leave the worker serving; a
+  failed shared-store boot degrades to console telemetry instead of failing the
+  app. The example adds Read telemetry and Run retention controls, and the
+  Chrome smoke covers telemetry persistence across reload. OPFS eviction
+  marking and Reset stay in #92.
 - **MySQL 8.4 and MariaDB 11.4 support (#30).** `mysqlDialect` composes the
   merged migration, text, and transaction capabilities with the remaining
   `DialectType` surface. `MysqlDatabase` backs the preset with

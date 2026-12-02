@@ -1,6 +1,9 @@
-import type { FilterNode } from "@gettersethya/mira-client"
-import type { ValidationError } from "@gettersethya/mira-client"
+import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
 import { Context, Data, type Effect } from "effect"
+
+import type { TelemetryQuotaExceededError } from "./quota.js"
+
+export { TelemetryQuotaExceededError } from "./quota.js"
 
 /** A log row ready for persistence. The core owns id and timestamp generation. */
 export interface TelemetryLogEntry {
@@ -35,6 +38,27 @@ export interface TelemetryListQuery {
   readonly after: number | null
   readonly filter: FilterNode | null
   readonly traceId: string | null
+}
+
+/**
+ * Write-time row caps for the shared telemetry tables.
+ *
+ * Do not enable caps when the append joins a caller transaction: a failed
+ * follow-up trim can poison the transaction even though the insert committed.
+ */
+export interface TelemetryCapsConfig {
+  readonly logs: number
+  readonly spans: number
+}
+
+/** A cap is not a positive safe integer. Thrown during layer construction. */
+export class TelemetryCapsError extends Error {
+  readonly _tag = "TelemetryCapsError"
+
+  constructor(message: string) {
+    super(message)
+    this.name = "TelemetryCapsError"
+  }
 }
 
 export interface TelemetryLogRow {
@@ -84,6 +108,12 @@ export interface TelemetryDeleteResult {
   readonly spans: number
 }
 
+/** Options for one retention pass. */
+export interface TelemetryDeleteOptions {
+  /** Maximum number of 1,000-row batches per table. Defaults to the full bounded run. */
+  readonly maxBatches?: number
+}
+
 export interface TelemetryReadShape {
   readonly listLogs: (
     query: TelemetryListQuery
@@ -96,13 +126,20 @@ export interface TelemetryReadShape {
 export interface TelemetryStoreShape {
   readonly appendLogs: (
     rows: ReadonlyArray<TelemetryLogEntry>
-  ) => Effect.Effect<void, TelemetryStoreError | TelemetryDuplicateEntryError>
+  ) => Effect.Effect<
+    void,
+    TelemetryStoreError | TelemetryDuplicateEntryError | TelemetryQuotaExceededError
+  >
   readonly appendSpans: (
     rows: ReadonlyArray<TelemetrySpanEntry>
-  ) => Effect.Effect<void, TelemetryStoreError | TelemetryDuplicateEntryError>
+  ) => Effect.Effect<
+    void,
+    TelemetryStoreError | TelemetryDuplicateEntryError | TelemetryQuotaExceededError
+  >
   readonly deleteOlderThan: (
-    cutoff: string
-  ) => Effect.Effect<TelemetryDeleteResult, TelemetryStoreError>
+    cutoff: string,
+    options?: TelemetryDeleteOptions
+  ) => Effect.Effect<TelemetryDeleteResult, TelemetryStoreError | TelemetryQuotaExceededError>
   readonly read: TelemetryReadShape | null
 }
 

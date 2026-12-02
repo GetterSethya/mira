@@ -51,7 +51,7 @@ export const runtimes: ReadonlyArray<RuntimeRow> = [
     name: "Browser",
     status: "Limited",
     version: "-",
-    notes: "Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Client SDK remains supported.",
+    notes: "Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Client SDK remains supported.",
     evidence: []
   }
 ]
@@ -168,6 +168,10 @@ export const runtimeFeatures: ReadonlyArray<FeatureRow> = [
   {
     feature: "Client SDK",
     cells: ["Supported", "Supported", "Not supported", "Supported"]
+  },
+  {
+    feature: "Persisted telemetry",
+    cells: ["Supported", "Supported", "Not supported", "Opt-in (OPFS)"]
   }
 ]
 
@@ -239,7 +243,7 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
 
 export const notSupported: ReadonlyArray<string> = [
   "**Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.",
-  "**Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the planned persistence path.",
+  "**Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, and persisted telemetry is opt-in in #88.",
   "**SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.",
   "**Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.",
   "**Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.",

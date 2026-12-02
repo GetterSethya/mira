@@ -7,7 +7,7 @@ This page is the single place to compare runtimes and databases before you insta
 | Node.js | Supported | 20+, tested on 24 | `NodePlatform`: HTTP server, local and S3 storage, thumbnails, SMTP email. |
 | Bun | Supported | 1.3.14+, tested on 1.4.2 | `BunPlatform`: native SQLite, HTTP, hashing, UUIDv7, and images; Node mail transport. |
 | Deno | Not supported | - | No platform adapter, entry point, or CI coverage. Tracked in #31. |
-| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Client SDK remains supported. |
+| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Client SDK remains supported. |
 
 Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped.
 
@@ -41,6 +41,7 @@ Runtime features depend on the platform adapter. Database behavior depends on th
 | Auth flows and sessions | Supported | Supported | Not supported | Client SDK only |
 | SQL database presets | Supported | Supported | Not supported | Not supported |
 | Client SDK | Supported | Supported | Not supported | Supported |
+| Persisted telemetry | Supported | Supported | Not supported | Opt-in (OPFS) |
 
 Bun reuses the same builder and collection code. The dashboard core and its bootstrap route work on Bun; the SQLite-backed telemetry pages need a Bun SQLite preset. SMTP goes through `nodemailer` and Bun's `node:net` and TLS implementation.
 
@@ -145,7 +146,7 @@ The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, 
 ## Not supported combinations
 
 - **Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.
-- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the planned persistence path.
+- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, and persisted telemetry is opt-in in #88.
 - **SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.
 - **Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.
 - **Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.
