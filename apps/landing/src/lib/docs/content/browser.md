@@ -123,6 +123,10 @@ The worker entry imports `@gettersethya/mira/browser`. The page imports `@getter
 
 The in-tab backend never switches an OPFS configuration to memory on its own. If OPFS fails, the page must show a warning and stop writing until the user resets, rather than silently pretending the database is durable.
 
+### Schema changes
+
+Changing an existing column's type has no in-place SQLite form, so the migrator rebuilds the table through a scratch table. The text-to-integer branch is verified on OPFS: rows, indexes, views, the autoincrement high-water mark, and the absence of a leftover scratch table survive the rebuild, the connection still reports `PRAGMA journal_mode = delete` afterwards, and a failed rebuild rolls back to the previous table. Nullability and default changes use the same rebuild path but are not the case this check drives. Pass `allowDestructive: true` on the boot that applies the change. Run the check with `pnpm --filter mira-example-browser verify:rebuild`.
+
 ### Worker and WASM assets
 
 Mira does not copy assets into your build output. Your bundler emits the page and both worker entries, and the page references them with `new URL("./request-worker.js", import.meta.url)` and `new URL("./sqlite-worker.js", import.meta.url)`.
@@ -182,7 +186,7 @@ Show a persistent banner: in-tab demo, no security boundary, do not use real dat
 | Firefox and Safari | Chromium only. |
 | Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's OPFS database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
 | Browser export and import | No portable database file. OPFS is an access-handle pool, not a single file. |
-| OPFS table rebuild verification | Covered by [#89](https://github.com/GetterSethya/mira/issues/89). The OPFS VFS is rollback-journal, so it never claims WAL. |
+| OPFS table rebuild | Verified by `pnpm --filter mira-example-browser verify:rebuild`: rows, indexes, views, and the autoincrement high-water mark survive an `alterColumn` rebuild, the connection still reports `PRAGMA journal_mode = delete`, and a failed rebuild rolls back. |
 
 Schema introspection is not exposed. Import your collection definitions in the app. Persisted telemetry is read through `BrowserClient.telemetry`, which calls an internal route inside the worker; the admin HTTP telemetry routes stay unmounted in the browser.
 
@@ -251,7 +255,6 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 
 - [#32](https://github.com/GetterSethya/mira/issues/32): browser runtime support and the scope decision.
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
-- [#89](https://github.com/GetterSethya/mira/issues/89): verify the SQLite table rebuild on OPFS.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.

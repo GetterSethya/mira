@@ -27,8 +27,17 @@ published by CI.
   page uses the `@gettersethya/mira/browser/client` entry so its bundle does not
   pull the service graph or the SQLite driver. The browser database is
   origin-local and browser-only, and there is no security boundary against
-  same-origin code or the device user. Follow-ups: SQLite table rebuild
-  verification (#89) and OPFS-backed file storage (#90).
+  same-origin code or the device user. Follow-up: OPFS-backed file storage
+  (#90).
+- **OPFS table rebuild verification (#89).** The browser example now boots OPFS
+  databases with three collection versions: a base shape, a shape whose column type
+  change forces the SQLite scratch-table rebuild, and a shape whose unique index
+  fails inside that rebuild. A Playwright script asserts that rows, indexes, views,
+  the autoincrement high-water mark, and the stored schema survive the rebuild, that
+  the connection still reports `PRAGMA journal_mode = delete`, and that a failed
+  rebuild rolls back to the previous table. The check runs in the existing
+  `Browser smoke` workflow with
+  `pnpm --filter mira-example-browser verify:rebuild`.
 - **Browser persisted telemetry (#88).** `createBrowserApp({ telemetry: { mode:
   "shared" } })` stores logs and spans in the app's OPFS database, caps them at
   10,000 and 5,000 rows at write time, and exposes reads and manual retention

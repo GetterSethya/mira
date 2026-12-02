@@ -111,6 +111,36 @@ Chrome through `playwright-core`, and asserts by visible text:
 
 It uses no screenshots. Run `build` first; the smoke test serves `dist/`.
 
+## OPFS table rebuild verification
+
+```sh
+pnpm --filter mira-example-browser verify:rebuild
+```
+
+The request worker selects a collection set from the `schema` query parameter
+(`v1`, `v2`, or `broken`) only when `verify=1`. The SQLite worker selects the
+database file from the `db` parameter; when `db` is absent outside verification it
+uses the demo file. In verification mode the page derives a `verify-*` name instead.
+
+The script uses two OPFS databases. The first boots v1 and then v2. The v2 boot
+changes `rebuild_items.note` from text to integer, which takes the SQLite table
+rebuild path. The script inserts the text note `"42"`, a `NULL` note, and a third
+row, deletes the third row to leave a sequence gap, and asserts the note becomes the
+number `42`. It checks two rows, the `title` index, the `published_items` view, the
+`sqlite_sequence` high-water mark, the stored schema type, the absence of a leftover
+scratch table, and `PRAGMA journal_mode = delete` before and after the rebuild. It
+then inserts a fourth row and checks that the sequence high-water is 4, not the
+deleted 3.
+
+The second database starts at v1 and then boots the `broken` set. The type change
+is still present, so the rebuild starts, and the new unique index on `title`
+collides with the duplicate titles from v1. That boot fails, and the next v1 boot
+proves the transaction rolled back: the rows, the index, the view, the `TEXT`
+column, and the sequence high-water mark are all still there.
+
+`window.__miraVerify` exists only when the page has `verify=1`. It is a test hook in
+the example, not part of the `@gettersethya/mira` API.
+
 ## Unsupported in the browser slice
 
 - File uploads and file fields.

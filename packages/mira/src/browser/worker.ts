@@ -52,6 +52,27 @@ const errorTag = (error: unknown) => {
 }
 
 /**
+ * The driver wraps the useful SQLite message a few levels down, for example
+ * `SqlError -> ConstraintError -> { message: "UNIQUE constraint failed: ..." }`.
+ * Walk the cause chain so the worker reports the specific failure, not only the
+ * generic "Failed to execute statement" wrapper.
+ */
+const deepestMessage = (error: unknown): string | undefined => {
+  let current: unknown = error
+  let last: string | undefined
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (typeof current !== "object" || current === null) break
+    const message: unknown = Reflect.get(current, "message")
+    if (typeof message === "string" && message.length > 0) last = message
+    current = Reflect.get(current, "cause")
+  }
+  return last
+}
+
+const errorText = (error: unknown) =>
+  deepestMessage(error) ?? (error instanceof Error ? error.message : String(error))
+
+/**
  * Wire a `BrowserApp` to a dedicated worker's message port.
  *
  * Handles init, request, cancel, and drain. One request per app instance is
@@ -84,7 +105,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
           type: "error",
           error: {
             tag: errorTag(error),
-            message: error instanceof Error ? error.message : String(error)
+            message: errorText(error)
           }
         })
         throw error
@@ -247,7 +268,7 @@ export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptio
         type: "error",
         error: {
           tag: errorTag(error),
-          message: error instanceof Error ? error.message : String(error)
+          message: errorText(error)
         }
       })
     })
