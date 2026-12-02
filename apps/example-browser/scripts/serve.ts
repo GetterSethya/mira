@@ -96,8 +96,11 @@ export const startStaticServer = async (
     })
   })
 
+  const address = server.address()
+  const boundPort = typeof address === "object" && address !== null ? address.port : port
+
   return {
-    url: `http://127.0.0.1:${port}/`,
+    url: `http://127.0.0.1:${boundPort}/`,
     root,
     close: () =>
       new Promise<void>((done) => {

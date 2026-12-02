@@ -64,5 +64,8 @@ jobs:
       # The smoke uses playwright-core with channel "chrome", which attaches to
       # the Google Chrome already installed on the GitHub-hosted runner. Do not
       # install browsers here.
+      - name: Verify OPFS table rebuild
+        run: pnpm --filter mira-example-browser verify:rebuild
+
       - name: Run browser smoke
         run: pnpm --filter mira-example-browser smoke

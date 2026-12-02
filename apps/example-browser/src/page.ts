@@ -64,6 +64,30 @@ const bodyInput = byTextControl("post-body")
 
 const search = new URL(window.location.href).searchParams
 const dataMode = search.get("mode") === "memory" ? "memory" : "opfs"
+const verifyMode = search.get("verify") === "1"
+const schemaParam = search.get("schema")
+const dbParam = search.get("db")
+const DB_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
+const safeDbParam = dbParam !== null && DB_NAME_PATTERN.test(dbParam) ? dbParam : null
+const safeSchema =
+  schemaParam === "v1" || schemaParam === "v2" || schemaParam === "broken" ? schemaParam : "manual"
+
+interface VerifyResponse {
+  readonly status: number
+  readonly body: string
+}
+
+interface VerifyHandle {
+  readonly ready: Promise<void>
+  request(path: string, init?: RequestInit): Promise<VerifyResponse>
+  dispose(): Promise<void>
+}
+
+declare global {
+  interface Window {
+    __miraVerify?: VerifyHandle
+  }
+}
 
 /** The bearer token lives in memory only; the page never persists it. */
 let token: string | undefined
@@ -281,17 +305,36 @@ const boot = async () => {
   // The client spawns the request worker and, in OPFS mode, the SQLite worker.
   const requestWorkerUrl = new URL("./request-worker.js", import.meta.url)
   if (dataMode === "memory") requestWorkerUrl.searchParams.set("mode", "memory")
+  if (verifyMode) {
+    requestWorkerUrl.searchParams.set("verify", "1")
+    if (schemaParam !== null) requestWorkerUrl.searchParams.set("schema", schemaParam)
+  }
+
+  // A verification boot must never open the demo database. A manual
+  // `?verify=1&schema=v2` without `db` gets its own file, a malformed name gets a
+  // safe verification file, and the default demo name is ignored when verification
+  // is on.
+  const verificationDb = verifyMode
+    ? safeDbParam === null || safeDbParam === "example-browser.sqlite3"
+      ? `verify-${safeSchema}`
+      : safeDbParam
+    : dbParam
+  const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
+  if (verificationDb !== null) sqliteWorkerUrl.searchParams.set("db", verificationDb)
 
   const created = await createBrowserClient({
     appId: "example-browser",
     requestWorkerUrl,
-    ...(dataMode === "opfs" ? { sqliteWorkerUrl: new URL("./sqlite-worker.js", import.meta.url) } : {})
+    ...(dataMode === "opfs" ? { sqliteWorkerUrl } : {}),
+    ...(verifyMode && verificationDb !== null
+      ? { lockName: `mira-browser-db-${verificationDb}` }
+      : {})
   })
   client = created
   await created.ready
 
   statusElement.textContent = dataMode === "opfs" ? "Ready (OPFS)." : "Ready (memory)."
-  await listPosts(true)
+  if (!verifyMode) await listPosts(true)
   performance.mark("mira-ready")
 }
 
@@ -324,7 +367,23 @@ window.addEventListener("pagehide", () => {
 banner.textContent =
   "In-tab demo. There is no security boundary against the device user. Do not use real data."
 
-boot().catch((error: unknown) => {
+const bootPromise = boot()
+
+if (verifyMode) {
+  window.__miraVerify = {
+    ready: bootPromise,
+    request: async (path, init) => {
+      await bootPromise
+      const response = await apiFetch(path, init, false)
+      return { status: response.status, body: await response.text() }
+    },
+    dispose: async () => {
+      await client?.dispose()
+    }
+  }
+}
+
+bootPromise.catch((error: unknown) => {
   statusElement.textContent = `Boot failed: ${errorMessage(error)}`
   setResult("Check the page console for the boot error.")
   console.error(error)
