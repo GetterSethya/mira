@@ -7,9 +7,9 @@ This page is the single place to compare runtimes and databases before you insta
 | Node.js | Supported | 20+, tested on 24 | `NodePlatform`: HTTP server, local and S3 storage, thumbnails, SMTP email. |
 | Bun | Supported | 1.3.14+, tested on 1.4.2 | `BunPlatform`: native SQLite, HTTP, hashing, UUIDv7, and images; Node mail transport. |
 | Deno | Not supported | - | No platform adapter, entry point, or CI coverage. Tracked in #31. |
-| Browser | Limited | - | `@gettersethya/mira-client` only. The server runtime scope is undecided in #32. |
+| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Client SDK remains supported. |
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK, not the server (#32).
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped.
 
 ## Databases
 
@@ -21,7 +21,7 @@ Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers ru
 | PGlite | Supported | Supported | Supported | `@electric-sql/pglite` 0.5.17; PostgreSQL 18.7 | Optional peers |
 | MySQL 8.4+ | Supported | Supported | Supported | 8.4.13 tested; 8.4+ supported | Bundled |
 | MariaDB | Supported | Supported | Supported | 11.4.13 tested; 11.4.6+ supported | Bundled |
-| SQLite WASM | Not supported | Not supported | Not supported | Not shipped; #39 waits on #32 | - |
+| SQLite WASM | Not supported | Not supported | Not supported | Planned in #39 after the #32 scope decision | - |
 
 Every backend except PGlite is bundled with `@gettersethya/mira`. PGlite needs its two driver packages in the app because they are optional peers.
 
@@ -145,8 +145,8 @@ The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, 
 ## Not supported combinations
 
 - **Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.
-- **Browser server runtime.** Browsers get the client SDK, not the Mira server. The scope decision is #32, and IndexedDB persistence follows it.
-- **SQLite WASM.** No package dependency and no preset. #39 is blocked on the browser decision in #32.
+- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the planned persistence path.
+- **SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.
 - **Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.
 - **Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.
 - **PGlite as a production database for concurrent processes.** One connection, no pool, no replication, no high availability, and no online migration. Use PostgreSQL for those.
