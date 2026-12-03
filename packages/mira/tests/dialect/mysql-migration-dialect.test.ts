@@ -1425,6 +1425,35 @@ describe("mysqlMigrationDialect normalizeDefault through translatePlan", () => {
     })
   )
 
+  it.effect("rejects a bare now expression", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "x",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "now"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const detail = yield* failureDetail([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(detail).toContain("expression default")
+    })
+  )
+
   it.effect("treats the engine text default encodings as one value", () =>
     Effect.gen(function* () {
       const charsetEmpty = yield* createTableWithCatalogDefault(column("label", "text", { default: "" }), "_utf8mb4''")
