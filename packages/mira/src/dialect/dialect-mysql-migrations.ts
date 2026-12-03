@@ -223,7 +223,16 @@ const normalizeTextDefault = (raw: string) => {
   if (value.length >= 2 && value.startsWith("(") && value.endsWith(")")) {
     value = value.slice(1, -1)
   }
-  value = value.replace(/^_[A-Za-z0-9]+/, "")
+  // Only strip a leading charset introducer when a quoted string follows it,
+  // including the driver's escaped form `_utf8mb4\'...\'`. A bare literal such
+  // as `_draft` is not a charset introducer.
+  const charset = /^_[A-Za-z0-9]+/.exec(value)
+  if (charset !== null) {
+    const rest = value.slice(charset[0].length)
+    if (rest.startsWith("'") || rest.startsWith("\\'")) {
+      value = rest
+    }
+  }
   // Some drivers return an escaped form such as `\'\\'` for an empty literal.
   value = value.replaceAll("\\'", "'").replaceAll("\\\\", "\\")
   if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
@@ -975,12 +984,45 @@ const catalogTextLength = (columnType: string): number | undefined => {
   return match === null ? undefined : Number(match[1])
 }
 
-const isExpressionDefault = (raw: string): boolean => {
-  const value = raw.trim()
+/** A single quoted string literal, optionally with a charset introducer. */
+const isQuotedTextLiteral = (value: string) =>
+  /^'([^'\\]|\\.|'')*'$/.test(value) ||
+  /^"([^"\\]|\\.|"")*"$/.test(value) ||
+  /^_[A-Za-z0-9]+'([^'\\]|\\.|'')*'$/.test(value)
+
+const isExpressionDefault = (raw: string, extra: string): boolean => {
+  let value = raw.trim()
+  // MySQL stores a parenthesized constant (`DEFAULT ('x')`) as `('x')` in the
+  // catalog. Strip one outer pair so the quoted literal is not mistaken for a
+  // computed expression; `normalizeTextDefault` strips the same pair.
+  const parenthesized = value.length >= 2 && value.startsWith("(") && value.endsWith(")")
+  if (parenthesized) value = value.slice(1, -1).trim()
+
   if (value.toUpperCase() === "NULL") return false
-  if (value.startsWith("'") || value.startsWith('"')) return false
-  if (value.startsWith("_")) return false
-  return true
+  // MySQL can report `DEFAULT ''` as an empty COLUMN_DEFAULT with
+  // DEFAULT_GENERATED in EXTRA. An empty value is a literal, not an expression.
+  if (value === "") return false
+  if (value.startsWith("'") || value.startsWith('"')) {
+    // A quoted value is a literal only when the whole value is one string.
+    // `('x' + 1)` and `'x' COLLATE ...` are expressions.
+    return !isQuotedTextLiteral(value)
+  }
+  const charset = /^_[A-Za-z0-9]+/.exec(value)
+  if (charset !== null) {
+    const rest = value.slice(charset[0].length)
+    if (rest.startsWith("'") || rest.startsWith("\\'")) {
+      const normalized = rest.startsWith("\\'") ? rest.replaceAll("\\'", "'") : rest
+      return !isQuotedTextLiteral(normalized)
+    }
+  }
+  // A VARCHAR literal can be reported without quotes (MariaDB, and MySQL in
+  // some versions). The engine marks a real expression with DEFAULT_GENERATED;
+  // any other parenthesized value, a call, or a time keyword is an expression.
+  // A bare value that starts with `_` falls through here and stays a literal.
+  if (extra.toLowerCase().includes("default_generated")) return true
+  if (parenthesized) return true
+  if (/[()]/.test(value)) return true
+  return /^(current_timestamp|current_date|current_time|localtime|localtimestamp|now)$/i.test(value)
 }
 
 /**
@@ -1035,7 +1077,7 @@ const textDataPreflight = (
         if (column.maxLength !== undefined && actual.defaultRaw !== null) {
           const raw = actual.defaultRaw
           if (raw.trim().toUpperCase() !== "NULL") {
-            if (isExpressionDefault(raw)) {
+            if (isExpressionDefault(raw, actual.extra)) {
               return yield* fail(
                 "alterColumn",
                 `column "${table}"."${column.name}" has an expression default; automatic reconciliation does not rewrite expression defaults. Use a manual ALTER`

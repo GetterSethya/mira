@@ -27,8 +27,13 @@ const usersRules = defineRule(usersDef, (R) => ({
 
 const restrictedDef = BaseCollection.define("restricted", { name: Field.text() })
 
+const defaultsDef = BaseCollection.define("defaults", {
+  note: Field.text({ default: "untitled" }),
+  views: Field.integer({ default: 0 })
+})
+
 const collections = applyRulesToCollections(
-  [postsDef, usersDef, restrictedDef],
+  [postsDef, usersDef, restrictedDef, defaultsDef],
   [postsRules, usersRules]
 )
 
@@ -77,6 +82,12 @@ describe("schemaSnapshot", () => {
       { fields: ["title"], unique: true }
     ])
     expect(snapshotEntry("restricted").indexes).toEqual([])
+  })
+
+  it("exposes serialized defaults in the schema snapshot", () => {
+    const defaults = snapshotEntry("defaults")
+    expect(defaults.fields.note?.default).toBe("untitled")
+    expect(defaults.fields.views?.default).toBe(0)
   })
 
   it("reports missing rules as deny for every action", () => {

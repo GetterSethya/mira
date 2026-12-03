@@ -156,6 +156,104 @@ describe("diffSchemas", () => {
     expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "products" })
   })
 
+  it("changes a defined text default with a non-destructive alterColumn", () => {
+    const stored: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string", default: "draft" } },
+      required: []
+    }
+    const desired: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string", default: "published" } },
+      required: []
+    }
+    const steps = diffSchemas("items", stored, desired)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "items" })
+    expect(computePlan([{ name: "items", schema: desired }], { items: stored }).destructive).toBe(false)
+  })
+
+  it("removing a default without required:false tightens the column and is destructive", () => {
+    const stored: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string", default: "untitled" } },
+      required: []
+    }
+    const desired: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string" } },
+      required: ["note"]
+    }
+    const steps = diffSchemas("items", stored, desired)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "items" })
+    expect(computePlan([{ name: "items", schema: desired }], { items: stored }).destructive).toBe(true)
+  })
+
+  it("adds a text default with a non-destructive alterColumn", () => {
+    const stored: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string" } },
+      required: []
+    }
+    const desired: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string", default: "untitled" } },
+      required: []
+    }
+    const steps = diffSchemas("items", stored, desired)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "items" })
+
+    const plan = computePlan([{ name: "items", schema: desired }], { items: stored })
+    expect(plan.destructive).toBe(false)
+    expect(plan.steps.map((step) => step.kind)).toContain("alterColumn")
+  })
+
+  it("removes a text default while the field stays optional", () => {
+    const stored: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string", default: "untitled" } },
+      required: []
+    }
+    const desired: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { note: { type: "string" } },
+      required: []
+    }
+    const steps = diffSchemas("items", stored, desired)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "items" })
+    expect(computePlan([{ name: "items", schema: desired }], { items: stored }).destructive).toBe(false)
+  })
+
+  it("adds an integer default with a non-destructive alterColumn", () => {
+    const stored: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { views: { type: "integer" } },
+      required: []
+    }
+    const desired: CollectionSchema = {
+      "x-collection-kind": "base",
+      type: "object",
+      properties: { views: { type: "integer", default: 0 } },
+      required: []
+    }
+    const steps = diffSchemas("items", stored, desired)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({ kind: "alterColumn", table: "items" })
+    expect(computePlan([{ name: "items", schema: desired }], { items: stored }).destructive).toBe(false)
+  })
+
   it("detects added index", () => {
     const stored: CollectionSchema = {
       "x-collection-kind": "base",

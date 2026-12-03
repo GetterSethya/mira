@@ -877,6 +877,19 @@ describe("create", () => {
     }).pipe(Effect.provide(testLayer))
   )
 
+  it.effect("returns a database-applied default on view", () =>
+    Effect.gen(function* () {
+      yield* setupPostsTable
+      const svc = yield* CollectionService
+      const created = yield* svc.create(Posts, { title: "Defaulted" }, noCtx)
+      expect(created).not.toHaveProperty("published")
+      const id = created["id"]
+      if (typeof id !== "string") throw new Error("expected string id")
+      const viewed = yield* svc.view(Posts, id, noCtx)
+      expect(viewed["published"]).toBe(false)
+    }).pipe(Effect.provide(testLayer))
+  )
+
   it.effect("seqId is NOT in the returned row", () =>
     Effect.gen(function* () {
       yield* setupPostsTable

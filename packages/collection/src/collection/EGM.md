@@ -102,6 +102,7 @@ Barrel:
 - `toJSONSchema` injects `id`, `seqId`, `created`, `updated` for `base`/`auth` kinds and skips all four for `view` — [serialize.ts:toJSONSchema].
 - `required` contains every user field whose `required` is not `false` and whose `default` is `undefined`, plus system fields without a default — [serialize.ts:toJSONSchema].
 - `unique` / `indexed` never appear as property flags; they are normalized into `x-indexes` alongside `options.indexes` — [serialize.ts:toJSONSchema].
+- A defined `default` is serialized for every field kind except `json` and `seqId`, and only when its scalar value matches the kind; a mismatched default is ignored and the field keeps the existing `required` rule. The `boolean` arm no longer adds it separately - [serialize.ts:fieldToProperty].
 - `hidden: true` serializes to `x-hidden`; `viewOnly` serializes to `x-view-only` — [serialize.ts:fieldToProperty].
 - `Field.relation` persists only `targetCollection` and `targetField`; the collection definition itself survives only as the compile-time `_target` phantom — [field.ts:Field.relation].
 - `Field.literalText` keeps the allowed values under both `literal` and `_literal` so inference can recover the union — [field.ts:Field.literalText].
