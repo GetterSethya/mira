@@ -3,9 +3,9 @@
 - **Issue:** [#97](https://github.com/GetterSethya/mira/issues/97), a follow-up from [#94](https://github.com/GetterSethya/mira/issues/94)
 - **Author:** GetterSethya
 - **Date:** 2026-12-03
-- **Status:** Implemented and verified on `feat/97-create-defaults`; pending final review
+- **Status:** Accepted; council round 1 mean 93.3 (93 / 94 / 93)
 - **Decision owner:** Author
-- **Reviewers:** Goldfish and council
+- **Reviewers:** Goldfish design 90, Goldfish implementation readiness 95, council 93.3
 - **Supersedes in part:** the #94 non-goal "Do not apply defaults in application code" and #94 Alternative C
 
 --------------------------------------------------------------------------------
@@ -685,6 +685,26 @@ Each spike records the command, the observed output, and the conclusion under
 | Preserve bulk-create behavior and measure cost | Bulk and batched create tests; no extra query in the data flow |
 | Keep hidden-field stripping and rule enforcement unchanged | Hidden, auth, and rule-ordering tests; ordering unchanged in `prepareCreate` |
 | Verify the response on every engine family | SQLite service/HTTP tests, PGlite e2e, and MySQL/MariaDB e2e assertions |
+
+--------------------------------------------------------------------------------
+
+## Review Outcomes
+
+- **Goldfish design:** 90/100 on re-review. No blockers or majors; the remaining
+  nits were the null-default service path, deliberate-vs-invalid skip reporting,
+  and cross-engine date coverage.
+- **Goldfish implementation readiness:** 95/100 on re-review. No blockers or
+  majors; the remaining nits were documentation wording, the startup-warning
+  assertion, and the accepted design-record status.
+- **Council round 1:** architect 93, skeptic 94, operator 93; mean 93.3. All
+  three members voted agree and the run closed `READY` with no holdout.
+- **CI:** PR #98 run `47046617031` passed Browser smoke, Bun smoke,
+  MySQL/MariaDB e2e, PGlite e2e/packaging/Docker lock, PostgreSQL e2e/18 parity,
+  and libSQL.
+- **Accepted limits:** schema-default precedence for service creates, trigger
+  branches on column absence, direct repository callers unchanged, scalar-only
+  matching for date/file/relation, no repair of historical boolean strings, and
+  the `migrateAtStartup: false` ordering note.
 
 --------------------------------------------------------------------------------
 
