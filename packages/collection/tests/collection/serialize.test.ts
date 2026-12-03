@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { Field } from "@/collection/field.js"
 import { Index } from "@/collection/index-builder.js"
 import { toJSONSchema } from "@/collection/serialize.js"
-import type { AnyCollectionDef } from "@/collection/types.js"
+import type { AnyCollectionDef, FieldDef } from "@/collection/types.js"
 
 const ID_PROPERTY = { type: "string", "x-system": true, "x-generated": true }
 const SEQID_PROPERTY = { type: "integer", "x-kind": "seqId", "x-system": true, "x-hidden": true, "x-generated": true }
@@ -52,6 +52,133 @@ describe("serialize", () => {
     )
 
     expect(schema.required).toBeUndefined()
+  })
+
+  it("serializes defaults for every literal-capable field kind", () => {
+    const Users: AnyCollectionDef = {
+      name: "users",
+      fields: {},
+      schema: {
+        "x-collection-kind": "base",
+        type: "object",
+        properties: {}
+      }
+    }
+    const schema = toJSONSchema(
+      "base",
+      "defaults",
+      {
+        title: Field.text({ default: "untitled" }),
+        status: Field.literalText({ literal: ["draft", "published"], default: "draft" }),
+        rating: Field.number({ default: 1.5 }),
+        views: Field.integer({ default: 0 }),
+        published: Field.boolean({ default: false }),
+        author: Field.email({ default: "a@b.co" }),
+        day: Field.date({ default: "2026-01-01" }),
+        cover: Field.file({ default: "cover.png" }),
+        owner: Field.relation(Users, { default: "u1" })
+      },
+      {}
+    )
+
+    expect(schema.properties.title.default).toBe("untitled")
+    expect(schema.properties.status.default).toBe("draft")
+    expect(schema.properties.rating.default).toBe(1.5)
+    expect(schema.properties.views.default).toBe(0)
+    expect(schema.properties.published.default).toBe(false)
+    expect(schema.properties.author.default).toBe("a@b.co")
+    expect(schema.properties.day.default).toBe("2026-01-01")
+    expect(schema.properties.cover.default).toBe("cover.png")
+    expect(schema.properties.owner.default).toBe("u1")
+    expect(schema.required).toBeUndefined()
+  })
+
+  it("keeps falsy and null defaults", () => {
+    const schema = toJSONSchema(
+      "base",
+      "falsy",
+      {
+        empty: Field.text({ default: "" }),
+        count: Field.integer({ default: 0 }),
+        enabled: Field.boolean({ default: false }),
+        cleared: Field.text({ default: null })
+      },
+      {}
+    )
+
+    expect(schema.properties.empty.default).toBe("")
+    expect(schema.properties.count.default).toBe(0)
+    expect(schema.properties.enabled.default).toBe(false)
+    expect(schema.properties.cleared.default).toBeNull()
+  })
+
+  it("does not serialize defaults for json or seqId", () => {
+    const schema = toJSONSchema(
+      "base",
+      "unsupported",
+      {
+        payload: Field.json({ default: { a: 1 } }),
+        ordinal: Field.seqId({ default: 7 })
+      },
+      {}
+    )
+
+    expect(schema.properties.payload).not.toHaveProperty("default")
+    expect(schema.properties.ordinal).not.toHaveProperty("default")
+  })
+
+  it("keeps the boolean 0/1 runtime coercion", () => {
+    const zero: FieldDef = { _tag: "FieldDef", kind: "boolean", default: 0 }
+    const one: FieldDef = { _tag: "FieldDef", kind: "boolean", default: 1 }
+    const schema = toJSONSchema("base", "boolean-coercion", { zero, one }, {})
+
+    expect(schema.properties.zero.default).toBe(0)
+    expect(schema.properties.one.default).toBe(1)
+  })
+
+  it("drops defaults that do not match the field kind", () => {
+    const Users: AnyCollectionDef = {
+      name: "users",
+      fields: {},
+      schema: {
+        "x-collection-kind": "base",
+        type: "object",
+        properties: {}
+      }
+    }
+    const schema = toJSONSchema(
+      "base",
+      "invalid-defaults",
+      {
+        text: Field.text({ default: { a: 1 } }),
+        email: Field.email({ default: 42 }),
+        date: Field.date({ default: 0 }),
+        relation: Field.relation(Users, { default: 42 }),
+        file: Field.file({ default: 42 }),
+        count: Field.integer({ default: 1.5 }),
+        rating: Field.number({ default: "1.5" })
+      },
+      {}
+    )
+
+    for (const name of ["text", "email", "date", "relation", "file", "count", "rating"]) {
+      expect(schema.properties[name]).not.toHaveProperty("default")
+    }
+  })
+
+  it("keeps a default on a view-only property", () => {
+    const schema = toJSONSchema(
+      "view",
+      "v",
+      {
+        id: Field.text().view(),
+        seqId: Field.integer().view(),
+        note: Field.text({ default: "x" }).view()
+      },
+      { viewQuery: "SELECT id, seqId, note FROM items" }
+    )
+
+    expect(schema.properties.note).toMatchObject({ default: "x", "x-view-only": true })
   })
 
   it("field with required:false is not required", () => {

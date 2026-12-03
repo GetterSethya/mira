@@ -24,6 +24,13 @@ const Posts = BaseCollection.define("posts", {
   authorId:  Field.relation(Users)
 })
 
+const Defaults = BaseCollection.define("defaults", {
+  note:      Field.text({ default: "untitled" }),
+  views:     Field.integer({ default: 0 }),
+  rating:    Field.number({ default: 1.5 }),
+  published: Field.boolean({ default: false })
+})
+
 const PublishedPosts = ViewCollection.define(
   "published_posts",
   `SELECT
@@ -101,6 +108,34 @@ describe("integration: .view() with :memory: SQLite", () => {
         expect(typeof rows[0].seqId).toBe("number")
         expect(rows[0].title).toBe("Hello World")
         expect(rows[0].published).toBe(1)
+      }).pipe(Effect.provide(testLayer)))
+  })
+
+  describe("base collection - serialized defaults", () => {
+    it.effect("carries Field defaults into the table and applies them on insert", () =>
+      Effect.gen(function* () {
+        expect(Defaults.schema.properties.note.default).toBe("untitled")
+        expect(Defaults.schema.properties.views.default).toBe(0)
+        expect(Defaults.schema.properties.rating.default).toBe(1.5)
+        expect(Defaults.schema.properties.published.default).toBe(false)
+
+        const migrator = yield* Migrator
+        yield* migrator.migrate([{ name: "defaults", schema: Defaults.schema }])
+
+        const sql = yield* SqlClient.SqlClient
+        const info = yield* sql<{ name: string; dflt_value: string | null }>`
+          PRAGMA table_info(${sql("defaults")})
+        `
+        expect(info.find((column) => column.name === "note")?.dflt_value).toBe("'untitled'")
+        expect(info.find((column) => column.name === "views")?.dflt_value).toBe("0")
+        expect(info.find((column) => column.name === "rating")?.dflt_value).toBe("1.5")
+        expect(info.find((column) => column.name === "published")?.dflt_value).toBe("0")
+
+        yield* sql`INSERT INTO ${sql("defaults")} (id, created, updated) VALUES (${"d1"}, ${"2026-01-01"}, ${"2026-01-01"})`
+        const rows = yield* sql<{ note: string; views: number; rating: number; published: number }>`
+          SELECT note, views, rating, published FROM ${sql("defaults")}
+        `
+        expect(rows).toEqual([{ note: "untitled", views: 0, rating: 1.5, published: 0 }])
       }).pipe(Effect.provide(testLayer)))
   })
 

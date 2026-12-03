@@ -368,6 +368,19 @@ describe("mysqlMigrationDialect alterColumn", () => {
       "ALTER TABLE `t` MODIFY COLUMN `score` INT NOT NULL DEFAULT 0"
     ])
   })
+
+  it("renders a text default-only change", () => {
+    const statements = mysqlMigrationDialect.translate({
+      kind: "alterColumn",
+      table: "t",
+      from: column("label", "text", { nullable: true }),
+      to: column("label", "text", { nullable: true, default: "untitled" })
+    })
+
+    expect(statements).toEqual([
+      "ALTER TABLE `t` MODIFY COLUMN `label` LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin DEFAULT ('untitled'), ALGORITHM=COPY, LOCK=SHARED"
+    ])
+  })
 })
 
 describe("mysqlMigrationDialect createIndex", () => {
@@ -1177,6 +1190,123 @@ describe("mysqlMigrationDialect verifyPlan", () => {
 })
 
 describe("mysqlMigrationDialect normalizeDefault through translatePlan", () => {
+  it.effect("accepts a parenthesized literal default on a keyed text column", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "untitled",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "('untitled')"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const result = yield* plan([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(result.skipped).toEqual([0])
+    })
+  )
+
+  it.effect("accepts a bare VARCHAR literal default reported by MariaDB", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "untitled",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "untitled"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const result = yield* plan([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(result.skipped).toEqual([0])
+    })
+  )
+
+  it.effect("rejects a computed text expression default", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "untitled",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "(uuid())",
+                extra: "DEFAULT_GENERATED"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const detail = yield* failureDetail([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(detail).toContain("expression default")
+    })
+  )
+
+  it.effect("rejects a parenthesized string expression without a marker", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "untitled",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "('x' + 1)"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const detail = yield* failureDetail([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(detail).toContain("expression default")
+    })
+  )
+
   it.effect("treats the engine text default encodings as one value", () =>
     Effect.gen(function* () {
       const charsetEmpty = yield* createTableWithCatalogDefault(column("label", "text", { default: "" }), "_utf8mb4''")

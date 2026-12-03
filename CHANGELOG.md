@@ -148,6 +148,19 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Fixed
 
+- **Field defaults now reach the collection schema (#94).** `Field.text`,
+  `Field.literalText`, `Field.email`, `Field.date`, `Field.relation`,
+  `Field.file`, `Field.number`, and `Field.integer` now serialize their
+  `default`, matching `Field.boolean`. `Field.json` and `Field.seqId` remain
+  unserialized because a JSON value is not a text literal and `seqId` is
+  auto-increment. Only a default whose scalar value matches the field kind is
+  serialized; a scalar mismatch is ignored. Length and range are still checked
+  by PostgreSQL and MySQL at migration time; SQLite accepts them. Adding or
+  changing only a default on an existing field now produces a non-destructive `alterColumn`; the default
+  comparator no longer throws when one side has no default. On upgrade, SQLite
+  rebuilds an affected table once and MySQL/MariaDB copies a text column. A
+  rollback to an older build after the migration needs the comparator patch or a
+  database restore.
 - **MySQL/MariaDB internal stores now boot.** The previous SQL used
   `TEXT PRIMARY KEY`, unquoted `key`, `CREATE INDEX IF NOT EXISTS`, partial
   indexes, `ON CONFLICT`, and `UPDATE ... RETURNING`, all rejected by one or

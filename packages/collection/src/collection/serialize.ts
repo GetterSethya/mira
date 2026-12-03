@@ -1,5 +1,5 @@
 import type { IndexEntry } from "./index-builder.js"
-import type { CollectionSchema, FieldDef, FieldsMap, JsonSchemaProperty } from "./types.js"
+import type { CollectionSchema, FieldDef, FieldKind, FieldsMap, JsonSchemaProperty } from "./types.js"
 
 const ID_PROPERTY: JsonSchemaProperty = {
   type: "string",
@@ -101,6 +101,37 @@ export function toJSONSchema<K extends "base" | "auth" | "view">(
   return result
 }
 
+/** `json` stores arbitrary values and `seqId` is an auto-increment column. */
+const supportsDefault = (kind: FieldKind) => kind !== "json" && kind !== "seqId"
+
+/**
+ * Only emit a default whose value matches the kind's scalar type. Without this,
+ * SQLite stringifies an object through `quoteLiteral` and PostgreSQL/MySQL
+ * reject it at migration time; an invalid default then turns a previously inert
+ * definition into a boot failure.
+ */
+const isRenderableDefault = (field: FieldDef) => {
+  if (!supportsDefault(field.kind)) return false
+  const value = field.default
+  if (value === null) return true
+  switch (field.kind) {
+    case "text":
+    case "email":
+    case "date":
+    case "relation":
+    case "file":
+      return typeof value === "string"
+    case "literalText":
+      return typeof value === "string" && (field.literal ?? []).includes(value)
+    case "number":
+      return typeof value === "number" && Number.isFinite(value)
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value)
+    case "boolean":
+      return typeof value === "boolean" || value === 0 || value === 1
+  }
+}
+
 /** Converts a single `FieldDef` to its JSON Schema property representation. */
 function fieldToProperty(field: FieldDef): JsonSchemaProperty {
   const base: JsonSchemaProperty = (() => {
@@ -130,10 +161,7 @@ function fieldToProperty(field: FieldDef): JsonSchemaProperty {
         ...(field.max !== undefined ? { maximum: field.max } : {})
       }
     case "boolean":
-      return {
-        type: "boolean",
-        ...(field.default !== undefined ? { default: field.default } : {})
-      }
+      return { type: "boolean" }
     case "email":
       return { type: "string", format: "email", maxLength: field.maxLength ?? 320 }
     case "date":
@@ -165,6 +193,7 @@ function fieldToProperty(field: FieldDef): JsonSchemaProperty {
   })()
   return {
     ...base,
+    ...(field.default !== undefined && isRenderableDefault(field) ? { default: field.default } : {}),
     ...(field.hidden === true ? { "x-hidden": true } : {}),
     ...(field.viewOnly ? { "x-view-only": true } : {})
   }

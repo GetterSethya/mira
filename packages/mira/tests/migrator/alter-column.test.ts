@@ -146,6 +146,33 @@ function todosWithoutTitleCategoryRequired(): CollectionSchema {
   return schema
 }
 
+type MetricsOptions = {
+  viewsDefault?: number
+  ratingDefault?: number
+}
+
+/** A second collection used to exercise integer and real defaults. */
+function metricsSchema(opts: MetricsOptions = {}): CollectionSchema {
+  const properties: CollectionSchema["properties"] = {
+    seqId: { type: "integer", "x-kind": "seqId", "x-system": true },
+    id: { type: "string", "x-system": true },
+    label: { type: "string" },
+    views: opts.viewsDefault === undefined
+      ? { type: "integer" }
+      : { type: "integer", default: opts.viewsDefault },
+    rating: opts.ratingDefault === undefined
+      ? { type: "number" }
+      : { type: "number", default: opts.ratingDefault }
+  }
+
+  return {
+    "x-collection-kind": "base",
+    type: "object",
+    properties,
+    required: ["id", "label"]
+  }
+}
+
 const tableInfo = (sql: SqlClient.SqlClient, table: string) =>
   sql<{ name: string; notnull: number }>`PRAGMA table_info(${sql(table)})`
 
@@ -185,6 +212,11 @@ const legacyAlterTable = (sql: SqlClient.SqlClient) =>
 const insertTodo = (
   sql: SqlClient.SqlClient,
   row: { id: string; title: string; category: string | null }
+) => sql`INSERT INTO ${sql("todos")} ${sql.insert(row)}`
+
+const insertTodoWithoutCategory = (
+  sql: SqlClient.SqlClient,
+  row: { id: string; title: string }
 ) => sql`INSERT INTO ${sql("todos")} ${sql.insert(row)}`
 
 const migrateTodos = (schema: CollectionSchema, options?: { allowDestructive?: boolean }) =>
@@ -330,6 +362,114 @@ describe("SQLite column changes (table recreation)", () => {
         { id: "t2", category: "custom" }
       ])
       expect(yield* categoryNotNull(sql)).toBe(1)
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("adds a text default without a destructive rebuild", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrateTodos(todosSchema())
+      yield* insertTodo(sql, { id: "t1", title: "one", category: null })
+      yield* insertTodo(sql, { id: "t2", title: "two", category: "custom" })
+
+      const desired = todosSchema({ categoryDefault: "fallback" })
+      const migrator = yield* Migrator
+      const plan = yield* migrator.plan([{ name: "todos", schema: desired }])
+      expect(plan.destructive).toBe(false)
+      expect(plan.steps.map((step) => step.kind)).toContain("alterColumn")
+
+      yield* migrateTodos(desired)
+
+      const secondPlan = yield* migrator.plan([{ name: "todos", schema: desired }])
+      expect(secondPlan.steps).toEqual([])
+
+      const info = yield* sql<{ name: string; dflt_value: string | null }>`
+        PRAGMA table_info(${sql("todos")})
+      `
+      expect(info.find((column) => column.name === "category")?.dflt_value).toBe("'fallback'")
+
+      const rows = yield* sql<{ id: string; category: string | null }>`
+        SELECT id, category FROM ${sql("todos")} ORDER BY id
+      `
+      expect(rows).toEqual([
+        { id: "t1", category: null },
+        { id: "t2", category: "custom" }
+      ])
+
+      yield* insertTodoWithoutCategory(sql, { id: "t3", title: "three" })
+      const inserted = yield* sql<{ category: string | null }>`
+        SELECT category FROM ${sql("todos")} WHERE id = ${"t3"}
+      `
+      expect(inserted).toEqual([{ category: "fallback" }])
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("changes a text default and converges", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const migrator = yield* Migrator
+      yield* migrateTodos(todosSchema({ categoryDefault: "draft" }))
+      yield* insertTodoWithoutCategory(sql, { id: "t1", title: "one" })
+
+      const next = todosSchema({ categoryDefault: "published" })
+      const plan = yield* migrator.plan([{ name: "todos", schema: next }])
+      expect(plan.destructive).toBe(false)
+      expect(plan.steps.map((step) => step.kind)).toContain("alterColumn")
+
+      yield* migrateTodos(next)
+
+      const info = yield* sql<{ name: string; dflt_value: string | null }>`
+        PRAGMA table_info(${sql("todos")})
+      `
+      expect(info.find((column) => column.name === "category")?.dflt_value).toBe("'published'")
+
+      const before = yield* sql<{ category: string }>`
+        SELECT category FROM ${sql("todos")} WHERE id = ${"t1"}
+      `
+      expect(before).toEqual([{ category: "draft" }])
+
+      yield* insertTodoWithoutCategory(sql, { id: "t2", title: "two" })
+      const after = yield* sql<{ category: string }>`
+        SELECT category FROM ${sql("todos")} WHERE id = ${"t2"}
+      `
+      expect(after).toEqual([{ category: "published" }])
+
+      const secondPlan = yield* migrator.plan([{ name: "todos", schema: next }])
+      expect(secondPlan.steps).toEqual([])
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("adds integer and number defaults without rewriting rows", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const migrator = yield* Migrator
+      yield* migrator.migrate([{ name: "metrics", schema: metricsSchema() }])
+      yield* sql`INSERT INTO ${sql("metrics")} (id, label, views, rating) VALUES (${"m1"}, ${"one"}, ${null}, ${null})`
+      yield* sql`INSERT INTO ${sql("metrics")} (id, label, views, rating) VALUES (${"m2"}, ${"two"}, ${7}, ${2.5})`
+
+      const desired = metricsSchema({ viewsDefault: 0, ratingDefault: 1.5 })
+      const plan = yield* migrator.plan([{ name: "metrics", schema: desired }])
+      expect(plan.destructive).toBe(false)
+      expect(plan.steps.map((step) => step.kind)).toContain("alterColumn")
+
+      yield* migrator.migrate([{ name: "metrics", schema: desired }])
+
+      const info = yield* sql<{ name: string; dflt_value: string | null }>`
+        PRAGMA table_info(${sql("metrics")})
+      `
+      expect(info.find((column) => column.name === "views")?.dflt_value).toBe("0")
+      expect(info.find((column) => column.name === "rating")?.dflt_value).toBe("1.5")
+
+      const rows = yield* sql<{ id: string; views: number | null; rating: number | null }>`
+        SELECT id, views, rating FROM ${sql("metrics")} ORDER BY id
+      `
+      expect(rows).toEqual([
+        { id: "m1", views: null, rating: null },
+        { id: "m2", views: 7, rating: 2.5 }
+      ])
+
+      yield* sql`INSERT INTO ${sql("metrics")} (id, label) VALUES (${"m3"}, ${"three"})`
+      const inserted = yield* sql<{ views: number; rating: number }>`
+        SELECT views, rating FROM ${sql("metrics")} WHERE id = ${"m3"}
+      `
+      expect(inserted).toEqual([{ views: 0, rating: 1.5 }])
     }).pipe(Effect.provide(testLayer)))
 
   it.effect("rolls a failed rebuild back completely and resets connection state", () =>

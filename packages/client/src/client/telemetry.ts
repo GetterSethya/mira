@@ -9,7 +9,7 @@ import { makeClientHandler } from "./handler.js"
 export type ApiFieldSchema = {
   type?: string
   format?: string
-  /** JSON Schema default. Only emitted for boolean fields today. */
+  /** JSON Schema default. Emitted for literal-capable fields when the value matches the kind; mismatched values, `json`, and `seqId` are omitted. */
   default?: unknown
   minLength?: number
   maxLength?: number

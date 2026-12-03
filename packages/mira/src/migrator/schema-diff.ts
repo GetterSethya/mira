@@ -7,6 +7,9 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 function jsonKeysDiffer(a: unknown, b: unknown) {
   if (a === b) return false
+  // `undefined` means "no default". JSON encoding cannot represent it, so the
+  // presence difference is the comparison result before either side is encoded.
+  if (a === undefined || b === undefined) return true
   return encodeJson(a) !== encodeJson(b)
 }
 

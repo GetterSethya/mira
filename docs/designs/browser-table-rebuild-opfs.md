@@ -411,11 +411,12 @@ inside the real migration transaction and exercises the real rollback.
 ## Discovery Outside This Scope
 
 The spike found that `Field.text({ default: "x" })` and `Field.integer({ default: 0 })`
-do not write `default` into the collection schema. Only `Field.boolean` does. The
-docs already promise defaults for text and integer fields. This is a collection
-serializer defect, not an OPFS defect. It is not fixed here because it changes
-schema output for every app that uses those defaults and deserves its own tests
-and release note. The verification uses a column type change instead. Follow-up:
+did not write `default` into the collection schema. At the time, only `Field.boolean`
+did. The docs already promise defaults for text and integer fields. That was a
+collection serializer defect, not an OPFS defect. It was not fixed here because it
+changes schema output for every app that uses those defaults and deserved its own
+tests and release note. The verification uses a column type change instead. The
+serializer defect was fixed in
 [#94](https://github.com/GetterSethya/mira/issues/94).
 
 ## Risks and Limits

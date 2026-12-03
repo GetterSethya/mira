@@ -37,7 +37,7 @@ Keep collection definitions in a module that both the server and the client impo
 | `Field.literalText` | string union | `literal` (required) |
 | `Field.number` | number | `min`, `max` |
 | `Field.integer` | integer | `min`, `max` |
-| `Field.boolean` | boolean | `default` |
+| `Field.boolean` | boolean | none |
 | `Field.date` | string | none. Stored as provided (not parsed as a date) |
 | `Field.email` | email string | none. Format validated |
 | `Field.json` | arbitrary JSON | none. Serialized by the server |
@@ -48,6 +48,12 @@ Keep collection definitions in a module that both the server and the client impo
 The shared options are `name` (override the column name), `required`, `default`, `hidden`, `unique`, `indexed`, and `error` (a callback that maps a constraint kind to your own validation message).
 
 A field is required unless `required: false` or a `default` is set. `hidden: true` keeps the field out of non-admin responses and out of `select` at the type level.
+
+A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create omits the field; it does not rewrite existing rows. Adding or changing only a default on an existing collection produces a non-destructive migration: SQLite rebuilds a table, PostgreSQL changes the default in place, and MySQL/MariaDB modifies the column, using `ALGORITHM=COPY, LOCK=SHARED` for a text column.
+
+`Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value. A default whose value does not match the field kind is ignored in the same way. PostgreSQL and MySQL also reject a text default that exceeds its length or an integer default outside its range; SQLite accepts those. A default on a view field is only an annotation and does not create a column. Removing a default can make the field required again unless you also set `required: false`, which is a destructive change.
+
+A create response returns the fields you submitted plus `id`, `created`, and `updated`; it does not re-read the row. A database-applied default therefore appears in the next view or list, not in that create response.
 
 A complete definition, with a relation to `Users` from the [auth page](../auth/):
 
