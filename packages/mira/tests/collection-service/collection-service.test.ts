@@ -877,12 +877,12 @@ describe("create", () => {
     }).pipe(Effect.provide(testLayer))
   )
 
-  it.effect("returns a database-applied default on view", () =>
+  it.effect("returns a declared default on create and view", () =>
     Effect.gen(function* () {
       yield* setupPostsTable
       const svc = yield* CollectionService
       const created = yield* svc.create(Posts, { title: "Defaulted" }, noCtx)
-      expect(created).not.toHaveProperty("published")
+      expect(created["published"]).toBe(false)
       const id = created["id"]
       if (typeof id !== "string") throw new Error("expected string id")
       const viewed = yield* svc.view(Posts, id, noCtx)

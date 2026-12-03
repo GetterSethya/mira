@@ -25,7 +25,9 @@ import { rateLimitTestLayer } from "@tests/_rate-limit.js"
 
 const postsDef = BaseCollection.define("posts", {
   title: Field.text(),
-  content: Field.text({ required: false })
+  content: Field.text({ required: false }),
+  published: Field.boolean({ default: false }),
+  note: Field.text({ default: "untitled" })
 })
 const postsRules = defineRule(postsDef, (R) => ({
   list: R.public(),
@@ -150,6 +152,8 @@ const setupTables = Effect.gen(function* () {
       "id"      TEXT NOT NULL UNIQUE,
       "title"   TEXT NOT NULL,
       "content" TEXT,
+      "published" INTEGER DEFAULT 0,
+      "note"    TEXT DEFAULT 'untitled',
       "created" TEXT NOT NULL,
       "updated" TEXT NOT NULL
     )
@@ -298,6 +302,7 @@ describe("POST /api/collections/:name/bulk", () => {
         ["one", "two", "three"]
       )
       assert.ok(records.every((r) => typeof r["id"] === "string"))
+      assert.ok(records.every((r) => r["published"] === false && r["note"] === "untitled"))
       assert.strictEqual(yield* countRows("posts"), 3)
     }).pipe(Effect.provide(testLayer))
   )

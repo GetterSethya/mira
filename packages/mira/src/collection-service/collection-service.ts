@@ -19,6 +19,7 @@ import { FileStorage } from "@/storage/storage.js"
 import { withSpanWhenEnabled } from "@/telemetry/span.js"
 
 import type { CursorPage, RequestCtx } from "./context.js"
+import { applyCreateDefaults, collectCreateDefaults } from "./create-defaults.js"
 import { cursorFromSeqId } from "./cursor.js"
 import {
   MutationBatcher,
@@ -522,6 +523,19 @@ function makeCollectionServiceLayerWith(
       const encoderMap = new Map<string, RowEncoder>(
         allCollections.map((c) => [c.name, makeRowEncoder(c.schema, dialect.storesBooleanAsInteger)])
       )
+      // A create writes declared defaults itself so an omitted field is present
+      // in the response without an extra read. Rules and credentials still see
+      // the caller payload because this runs after both.
+      const createDefaultsMap = new Map<string, ReadonlyMap<string, unknown>>()
+      for (const c of allCollections) {
+        const collected = collectCreateDefaults(c.schema)
+        createDefaultsMap.set(c.name, collected.values)
+        if (collected.skipped.length > 0) {
+          yield* Effect.logWarning(
+            `Collection "${c.name}" declares defaults that Mira will not materialize: ${collected.skipped.join(", ")}`
+          )
+        }
+      }
       const buildSchemas = (col: AnyCollectionDef) => {
         const schemas = buildInputSchemas(col)
         registerSchemaJitRoot(schemas.create)
@@ -942,9 +956,10 @@ function makeCollectionServiceLayerWith(
           yield* enforceCreateCredentials(collection, data, cleaned, canManage, ctx)
 
           const hashed = yield* hashAuthPassword(collection, cleaned, false)
+          const withDefaults = applyCreateDefaults(createDefaultsMap.get(collection.name), hashed)
           return {
             collection,
-            row: getEncoder(collection)(hashed),
+            row: getEncoder(collection)(withDefaults),
             admin: ctx.admin === true
           }
         })

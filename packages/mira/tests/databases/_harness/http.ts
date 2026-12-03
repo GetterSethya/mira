@@ -90,6 +90,7 @@ const postFields = {
   title: Field.text({ required: true }),
   published: Field.boolean({ default: false }),
   views: Field.integer({ default: 0 }),
+  due: Field.date({ default: "2026-01-01" }),
   age: Field.integer({ required: false }),
   author: Field.relation(UsersDef, { required: false }),
   secret: Field.text({ required: false, hidden: true })
@@ -170,6 +171,7 @@ const PostItem = Schema.Struct({
   title: Schema.String,
   published: Schema.Boolean,
   views: Schema.Finite,
+  due: Schema.String,
   age: Schema.NullOr(Schema.Finite),
   secret: Schema.optional(Schema.String)
 })
@@ -187,7 +189,17 @@ const MeBody = Schema.Struct({
   collection: Schema.String,
   record: Schema.Struct({ id: Schema.String, email: Schema.String })
 })
-const BulkBody = Schema.Struct({ records: Schema.Array(Schema.Unknown) })
+const BulkBody = Schema.Struct({
+  records: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      published: Schema.Boolean,
+      views: Schema.Finite,
+      due: Schema.String
+    })
+  )
+})
 const ExpandedPost = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -457,6 +469,19 @@ describeE2E("PostgreSQL HTTP behavior", () => {
             expect(bulk.status).toBe(201)
             const bulkBody = yield* json(bulk, BulkBody)
             expect(bulkBody.records).toHaveLength(2)
+            expect(
+              bulkBody.records.every(
+                (record) => record.published === false && record.views === 0 && record.due === "2026-01-01"
+              )
+            ).toBe(true)
+
+            const firstBulk = bulkBody.records[0]
+            if (firstBulk === undefined) return yield* Effect.die("expected a bulk record")
+            const rawSql = yield* SqlClient.SqlClient
+            const rawRows = yield* rawSql<{ published: boolean; views: number; due: string }>`
+              SELECT published, views, due FROM e2e_pg_posts WHERE id = ${firstBulk.id}
+            `
+            expect(rawRows[0]).toEqual({ published: false, views: 0, due: "2026-01-01" })
 
             const denied = yield* HttpClient.execute(
               HttpClientRequest.post("/api/collections/e2e_pg_locked").pipe(
