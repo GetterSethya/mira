@@ -1278,6 +1278,36 @@ describe("mysqlMigrationDialect normalizeDefault through translatePlan", () => {
     })
   )
 
+  it.effect("accepts the driver escaped charset-empty default", () =>
+    Effect.gen(function* () {
+      const keyed = column("label", "text", {
+        maxLength: 200,
+        unique: true,
+        default: "",
+        nullable: true
+      })
+      const { ctx } = makeContext({
+        catalogTables: [
+          {
+            name: "t",
+            columns: [
+              {
+                name: "label",
+                type: "varchar(200)",
+                nullable: true,
+                defaultValue: "_utf8mb4\\'\\'",
+                extra: "DEFAULT_GENERATED"
+              }
+            ],
+            indexes: [{ name: "uniq_label", unique: true, fields: [{ name: "label" }] }]
+          }
+        ]
+      })
+      const result = yield* plan([{ kind: "createTable", table: "t", columns: [keyed] }], ctx)
+      expect(result.skipped).toEqual([0])
+    })
+  )
+
   it.effect("accepts a bare VARCHAR literal starting with an underscore", () =>
     Effect.gen(function* () {
       const keyed = column("label", "text", {

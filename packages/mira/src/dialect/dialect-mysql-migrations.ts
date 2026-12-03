@@ -223,11 +223,15 @@ const normalizeTextDefault = (raw: string) => {
   if (value.length >= 2 && value.startsWith("(") && value.endsWith(")")) {
     value = value.slice(1, -1)
   }
-  // Only strip a leading charset introducer when a quoted string follows it.
-  // A bare literal such as `_draft` is not a charset introducer.
+  // Only strip a leading charset introducer when a quoted string follows it,
+  // including the driver's escaped form `_utf8mb4\'...\'`. A bare literal such
+  // as `_draft` is not a charset introducer.
   const charset = /^_[A-Za-z0-9]+/.exec(value)
-  if (charset !== null && value.charAt(charset[0].length) === "'") {
-    value = value.slice(charset[0].length)
+  if (charset !== null) {
+    const rest = value.slice(charset[0].length)
+    if (rest.startsWith("'") || rest.startsWith("\\'")) {
+      value = rest
+    }
   }
   // Some drivers return an escaped form such as `\'\\'` for an empty literal.
   value = value.replaceAll("\\'", "'").replaceAll("\\\\", "\\")
@@ -1004,8 +1008,12 @@ const isExpressionDefault = (raw: string, extra: string): boolean => {
     return !isQuotedTextLiteral(value)
   }
   const charset = /^_[A-Za-z0-9]+/.exec(value)
-  if (charset !== null && value.charAt(charset[0].length) === "'") {
-    return !isQuotedTextLiteral(value)
+  if (charset !== null) {
+    const rest = value.slice(charset[0].length)
+    if (rest.startsWith("'") || rest.startsWith("\\'")) {
+      const normalized = rest.startsWith("\\'") ? rest.replaceAll("\\'", "'") : rest
+      return !isQuotedTextLiteral(normalized)
+    }
   }
   // A VARCHAR literal can be reported without quotes (MariaDB, and MySQL in
   // some versions). The engine marks a real expression with DEFAULT_GENERATED;
