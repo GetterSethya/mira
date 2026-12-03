@@ -47,13 +47,13 @@ Keep collection definitions in a module that both the server and the client impo
 
 The shared options are `name` (override the column name), `required`, `default`, `hidden`, `unique`, `indexed`, and `error` (a callback that maps a constraint kind to your own validation message).
 
-A field is required unless `required: false` or a `default` is set. `hidden: true` keeps the field out of non-admin responses and out of `select` at the type level.
+A field is required unless `required: false` or a `default` is set. `hidden: true` keeps the field out of non-admin responses and out of `select` at the type level. Do not combine `required: true` with a `default`; the default makes the field optional, so the pair is contradictory.
 
-A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create omits the field; it does not rewrite existing rows. Adding or changing only a default on an existing collection produces a non-destructive migration: SQLite rebuilds a table, PostgreSQL changes the default in place, and MySQL/MariaDB modifies the column, using `ALGORITHM=COPY, LOCK=SHARED` for a text column.
+A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create or bulk-create omits the field, and the response contains the value because the server writes it into the inserted row; an explicit value or `null` is not replaced. A hidden field's default is written but stripped from non-admin responses. A value that a trigger or an external writer changes after insert appears only on a later view. It does not rewrite existing rows. Adding or changing only a default on an existing collection produces a non-destructive migration: SQLite rebuilds a table, PostgreSQL changes the default in place, and MySQL/MariaDB modifies the column, using `ALGORITHM=COPY, LOCK=SHARED` for a text column.
 
 `Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value. A default whose value does not match the field kind is ignored in the same way. MySQL/MariaDB reject a text default longer than the `maxLength` of an indexed text column; PostgreSQL and SQLite do not enforce text length. PostgreSQL and MySQL reject an integer default outside the 32-bit range. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
 
-A create response returns the fields you submitted plus `id`, `created`, and `updated`; it does not re-read the row. A database-applied default therefore appears in the next view or list, not in that create response.
+A create or bulk-create response returns the fields you submitted, the declared defaults that are visible to the caller, `id`, `created`, and `updated`; it does not re-read the row. A value that a trigger or an external writer changes after insert appears on the next view or list.
 
 A complete definition, with a relation to `Users` from the [auth page](../auth/):
 

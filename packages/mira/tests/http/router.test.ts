@@ -33,7 +33,9 @@ import { makeRateLimitTestLayer, rateLimitTestLayer } from "@tests/_rate-limit.j
 
 const postsDef = BaseCollection.define("posts", {
   title: Field.text(),
-  content: Field.text({ required: false })
+  content: Field.text({ required: false }),
+  published: Field.boolean({ default: false }),
+  note: Field.text({ default: "untitled" })
 })
 const postsRules = defineRule(postsDef, (R) => ({
   list: R.public(),
@@ -188,6 +190,8 @@ const setupTables = Effect.gen(function* () {
       "id"      TEXT NOT NULL UNIQUE,
       "title"   TEXT NOT NULL DEFAULT '',
       "content" TEXT,
+      "published" INTEGER DEFAULT 0,
+      "note"    TEXT DEFAULT 'untitled',
       "created" TEXT NOT NULL,
       "updated" TEXT NOT NULL
     )
@@ -433,6 +437,25 @@ describe("makeCollectionRouter", () => {
       assert.strictEqual(body["title"], "Hello World")
       assert.strictEqual(body["content"], "body text")
       assert.ok(typeof body["id"] === "string")
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("POST /api/collections/:name - create returns declared defaults", () =>
+    Effect.gen(function* () {
+      yield* setupTables
+      yield* Effect.flatMap(
+        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
+        HttpServer.serveEffect()
+      )
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/posts").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ title: "Defaults" })
+        )
+      )
+      assert.strictEqual(res.status, 201)
+      const body = yield* jsonRecord(yield* res.json)
+      assert.strictEqual(body["published"], false)
+      assert.strictEqual(body["note"], "untitled")
     }).pipe(Effect.provide(testLayer))
   )
 

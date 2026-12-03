@@ -96,6 +96,7 @@ const adminCtx: RequestCtx = { headers: {}, query: {}, admin: true }
 const postsDef = BaseCollection.define("posts", {
   title: Field.text({ required: true }),
   published: Field.boolean({ default: false }),
+  note: Field.text({ default: "untitled" }),
   // Only used by the deferred-foreign-key commit-failure tests.
   parentId: Field.text({ required: false })
 })
@@ -201,6 +202,7 @@ const setupPostsTable = Effect.gen(function* () {
       "id"        TEXT NOT NULL UNIQUE,
       "title"     TEXT NOT NULL,
       "published" INTEGER NOT NULL DEFAULT 0,
+      "note"      TEXT DEFAULT 'untitled',
       "parentId"  TEXT REFERENCES "parents"("id") DEFERRABLE INITIALLY DEFERRED,
       "created"   TEXT NOT NULL,
       "updated"   TEXT NOT NULL
@@ -583,6 +585,8 @@ describe("create batching", () => {
 
       expect(rows.every((row) => row !== undefined)).toBe(true)
       expect(rows.map((row) => row?.["title"])).toEqual(payloads.map((payload) => payload.title))
+      expect(rows.every((row) => row?.["published"] === false)).toBe(true)
+      expect(rows.every((row) => row?.["note"] === "untitled")).toBe(true)
       expect(new Set(rows.map((row) => row?.["id"])).size).toBe(20)
 
       yield* waitForBatches(1)

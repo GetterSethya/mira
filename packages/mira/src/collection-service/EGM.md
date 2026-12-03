@@ -34,6 +34,7 @@ The business-logic layer between the HTTP router and schema-agnostic `Repository
 - `toPublicRecord(schema, storesBooleanAsInteger, record)` â€” decode + strip for direct-read responses: `[decode.ts:toPublicRecord]`
 - `InputSchemas` (type) â€” `create` and `update` Effect Schema codecs: `[input-schema.ts:InputSchemas]`
 - `buildInputSchemas(colDef)` â€” derives create/update codecs from JSON Schema + field error callbacks: `[input-schema.ts:buildInputSchemas]`
+- `collectCreateDefaults(schema)` / `applyCreateDefaults(defaults, record)` - collects the declared defaults a create should write, reports invalid or unsafe field names, and fills the values into a row; generated, `json`, `seqId`, and `password` properties are skipped: `[create-defaults.ts:collectCreateDefaults]`
 - `parseErrToValidationError(collection)` â€” formats `Schema.SchemaError` into issue strings: `[input-schema.ts:parseErrToValidationError]`
 - `andWhere(a, b)` â€” AND-combines two `WhereClause`s and concatenates params: `[where.ts:andWhere]`
 - `idClause(id, quote)` â€” `t.id = ?`: `[where.ts:idClause]`
@@ -57,6 +58,9 @@ The business-logic layer between the HTTP router and schema-agnostic `Repository
 - Fields annotated `x-generated` may never be supplied by a caller: `[collection-service.ts:rejectSystemFields]`
 - Non-admin calls with no rule for `list`/`view`/`create`/`update`/`delete` fail with `ForbiddenError`; `update`/`delete` check this before loading the row so absence is not leaked: `[collection-service.ts:compileRule]`
 - `create` evaluates the rule against the validated payload (with `body` set) before inserting: `[collection-service.ts:create]`
+- `create` writes declared literal defaults for omitted fields after validation, rule checks, and credential checks, so the response echoes the row Mira wrote without a re-read; explicit values including `null` and `""` win, an explicit `undefined` is treated as absent, and generated, `json`, `seqId`, and `password` properties are excluded: `[collection-service.ts:prepareCreate]`, `[create-defaults.ts:collectCreateDefaults]`
+- The layer logs the field names of declared defaults that cannot be materialized, so a malformed stored schema is visible at startup: `[collection-service.ts:makeCollectionServiceLayer]`
+- A hidden field's default is written and then stripped for non-admin callers; a trigger or external writer that changes the row after insert is visible only on a later view: `[collection-service.ts:stripHidden]`
 - `update` evaluates the rule against `{ ...stored, ...patch }` and requires the row to pass the rule by id; `delete` requires the stored row to pass by id: `[collection-service.ts:update]`
 - `admin: true` bypasses rule compilation entirely (validation still applies): `[collection-service.ts:create]`
 - Input is validated by `Schema.decodeUnknownEffect` using the per-collection create/update codecs; failures become `ValidationError`: `[collection-service.ts:create]`

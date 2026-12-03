@@ -185,7 +185,9 @@ const ViewList = Schema.Struct({
   )
 })
 const BulkBody = Schema.Struct({
-  records: Schema.Array(Schema.Struct({ id: Schema.String }))
+  records: Schema.Array(
+    Schema.Struct({ id: Schema.String, published: Schema.Boolean, views: Schema.Finite })
+  )
 })
 const CursorListBody = Schema.Struct({
   items: Schema.Array(Schema.Struct({ id: Schema.String })),
@@ -455,6 +457,16 @@ for (const engine of engines) {
               expect(bulk.status).toBe(201)
               const bulkBody = yield* json(bulk, BulkBody)
               expect(bulkBody.records).toHaveLength(2)
+              expect(bulkBody.records.every((record) => record.published === false && record.views === 0)).toBe(true)
+
+              const firstBulkId = bulkBody.records[0]?.id
+              if (firstBulkId === undefined) return yield* Effect.die("expected a bulk record")
+              const rawSql = yield* SqlClient.SqlClient
+              const rawRows = yield* rawSql.unsafe<{ published: number; views: number }>(
+                "SELECT `published`, `views` FROM `e2e_mysql_posts` WHERE `id` = ?",
+                [firstBulkId]
+              )
+              expect(rawRows[0]).toEqual({ published: 0, views: 0 })
 
               const bulkIds = bulkBody.records.map((record) => record.id)
               const bulkUpdate = yield* HttpClient.execute(
