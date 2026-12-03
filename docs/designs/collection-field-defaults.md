@@ -188,7 +188,8 @@ default. After the switch it applies one shared rule:
   the kind's scalar type.
 - The scalar guard accepts a string for `text`, `literalText`, `email`, `date`,
   `relation`, and `file`; a finite number for `number`; an integer for `integer`;
-  a boolean or the runtime `0`/`1` form for `boolean`; and a member of `literal`
+  a boolean, the runtime `0`/`1` form, or the dialect-coerced
+  `"true"`/`"false"`/`"0"`/`"1"` strings for `boolean`; and a member of `literal`
   for `literalText`. `null` is allowed because the column is nullable. Anything
   else is left out, which matches the previous inert behavior instead of
   producing unrenderable DDL.
@@ -271,8 +272,10 @@ parenthesized value is a literal only when the whole stripped value is a single
 quoted string (including a charset introducer). `('x')` is a literal;
 `('x' + 1)`, `(uuid())`, and `'x' COLLATE ...` remain expressions. The preflight
 also reads the engine's `DEFAULT_GENERATED` marker and accepts a bare unquoted
-VARCHAR literal that MariaDB reports. `normalizeTextDefault` strips the same
-pair, so comparison and reconciliation stay aligned.
+VARCHAR literal that MariaDB reports, including an empty value and a literal
+that starts with `_`. `normalizeTextDefault` strips a charset introducer only
+when a quote follows it, and strips the same parenthesis pair, so comparison and
+reconciliation stay aligned.
 
 ### Migration behavior by dialect
 
@@ -380,8 +383,8 @@ is left out rather than rendered.
 - **Performance:** There is no per-request cost. The only new work is a one-time
   migration for collections whose definitions already contained a default.
 - **Security and privacy:** No new input surface, route, or secret. Defaults are
-  author-controlled literals, and the dialect validators continue to reject
-  invalid values.
+  author-controlled literals, and the scalar guard drops a value that cannot be
+  rendered for the field kind. No new telemetry is required.
 - **Observability:** The existing migration logs report the `alterColumn` step.
   No new telemetry is required.
 
@@ -398,13 +401,14 @@ is left out rather than rendered.
   optional on create, but it has no physical default; the docs state this.
 - **The serializer validates only the scalar shape.** It does not check a text
   default's length, an email's format, a relation's target, or a file's
-  existence. PostgreSQL and MySQL reject a length or range that does not fit the
-  column; SQLite accepts it. The guard is also stricter than the dialect
-  numeric-string coercion: `Field.integer({ default: "7" })` and
-  `Field.number({ default: "1.5" })` stay unserialized, matching the previous
-  behavior. A mismatched scalar default is ignored; because the definition
-  still declares a default, the field stays optional under the existing
-  `required` rule.
+  existence. MySQL/MariaDB reject a text default longer than the `maxLength` of
+  an indexed text column; PostgreSQL and SQLite do not enforce text length.
+  PostgreSQL and MySQL reject a 32-bit integer default outside range. The guard
+  is also stricter than the dialect numeric-string coercion:
+  `Field.integer({ default: "7" })` and `Field.number({ default: "1.5" })` stay
+  unserialized, matching the previous behavior. A mismatched scalar default is
+  ignored; because the definition still declares a default, the field stays
+  optional under the existing `required` rule.
 - **Removing a default can be destructive.** A default makes a field optional.
   Removing it without `required: false` puts the field back in `required`,
   tightens the column to `NOT NULL`, and can fail on existing `NULL` rows.
@@ -437,8 +441,10 @@ is left out rather than rendered.
   nullable. A hand-written schema that also puts the field in `required` is not
   guarded here; PostgreSQL and MySQL reject the null default, and SQLite may
   accept the DDL while inserts that omit the column fail. Use a nullable column.
-- **CI is the remaining engine evidence.** The local gates pass; the database e2e
-  jobs are the first engine-level proof for MySQL/MariaDB and PostgreSQL.
+- **CI engine evidence:** PR #96 passes Browser smoke, Bun smoke,
+  MySQL/MariaDB e2e, PGlite (e2e, packaging, Docker lock), PostgreSQL (e2e, 18
+  parity), and libSQL. The MySQL `textTableSchema` second migration exercises
+  the escaped empty-default catalog form.
 
 --------------------------------------------------------------------------------
 
