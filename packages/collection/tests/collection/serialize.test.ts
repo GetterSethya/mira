@@ -127,13 +127,24 @@ describe("serialize", () => {
     expect(schema.properties.ordinal).not.toHaveProperty("default")
   })
 
-  it("keeps the boolean 0/1 runtime coercion", () => {
+  it("keeps the boolean 0/1 and recognized string runtime forms", () => {
     const zero: FieldDef = { _tag: "FieldDef", kind: "boolean", default: 0 }
     const one: FieldDef = { _tag: "FieldDef", kind: "boolean", default: 1 }
-    const schema = toJSONSchema("base", "boolean-coercion", { zero, one }, {})
+    const stringTrue: FieldDef = { _tag: "FieldDef", kind: "boolean", default: "true" }
+    const stringZero: FieldDef = { _tag: "FieldDef", kind: "boolean", default: "0" }
+    const invalid: FieldDef = { _tag: "FieldDef", kind: "boolean", default: "yes" }
+    const schema = toJSONSchema(
+      "base",
+      "boolean-coercion",
+      { zero, one, stringTrue, stringZero, invalid },
+      {}
+    )
 
     expect(schema.properties.zero.default).toBe(0)
     expect(schema.properties.one.default).toBe(1)
+    expect(schema.properties.stringTrue.default).toBe("true")
+    expect(schema.properties.stringZero.default).toBe("0")
+    expect(schema.properties.invalid).not.toHaveProperty("default")
   })
 
   it("drops defaults that do not match the field kind", () => {

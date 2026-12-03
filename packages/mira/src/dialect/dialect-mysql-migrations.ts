@@ -223,7 +223,12 @@ const normalizeTextDefault = (raw: string) => {
   if (value.length >= 2 && value.startsWith("(") && value.endsWith(")")) {
     value = value.slice(1, -1)
   }
-  value = value.replace(/^_[A-Za-z0-9]+/, "")
+  // Only strip a leading charset introducer when a quoted string follows it.
+  // A bare literal such as `_draft` is not a charset introducer.
+  const charset = /^_[A-Za-z0-9]+/.exec(value)
+  if (charset !== null && value.charAt(charset[0].length) === "'") {
+    value = value.slice(charset[0].length)
+  }
   // Some drivers return an escaped form such as `\'\\'` for an empty literal.
   value = value.replaceAll("\\'", "'").replaceAll("\\\\", "\\")
   if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
@@ -990,14 +995,22 @@ const isExpressionDefault = (raw: string, extra: string): boolean => {
   if (parenthesized) value = value.slice(1, -1).trim()
 
   if (value.toUpperCase() === "NULL") return false
-  if (value.startsWith("'") || value.startsWith('"') || value.startsWith("_")) {
+  // MySQL can report `DEFAULT ''` as an empty COLUMN_DEFAULT with
+  // DEFAULT_GENERATED in EXTRA. An empty value is a literal, not an expression.
+  if (value === "") return false
+  if (value.startsWith("'") || value.startsWith('"')) {
     // A quoted value is a literal only when the whole value is one string.
     // `('x' + 1)` and `'x' COLLATE ...` are expressions.
+    return !isQuotedTextLiteral(value)
+  }
+  const charset = /^_[A-Za-z0-9]+/.exec(value)
+  if (charset !== null && value.charAt(charset[0].length) === "'") {
     return !isQuotedTextLiteral(value)
   }
   // A VARCHAR literal can be reported without quotes (MariaDB, and MySQL in
   // some versions). The engine marks a real expression with DEFAULT_GENERATED;
   // any other parenthesized value, a call, or a time keyword is an expression.
+  // A bare value that starts with `_` falls through here and stays a literal.
   if (extra.toLowerCase().includes("default_generated")) return true
   if (parenthesized) return true
   if (/[()]/.test(value)) return true

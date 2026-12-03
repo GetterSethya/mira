@@ -154,8 +154,8 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   `default`, matching `Field.boolean`. `Field.json` and `Field.seqId` remain
   unserialized because a JSON value is not a text literal and `seqId` is
   auto-increment. Only a default whose scalar value matches the field kind is
-  serialized; a scalar mismatch is ignored. Length and range are still checked
-  by PostgreSQL and MySQL at migration time; SQLite accepts them. Adding or
+  serialized; a scalar mismatch is ignored. MySQL/MariaDB still check text
+  length; PostgreSQL and MySQL still check the integer range. Adding or
   changing only a default on an existing field now produces a non-destructive `alterColumn`; the default
   comparator no longer throws when one side has no default. On upgrade, SQLite
   rebuilds an affected table once and MySQL/MariaDB copies a text column. A

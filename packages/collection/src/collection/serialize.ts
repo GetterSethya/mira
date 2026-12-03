@@ -128,7 +128,10 @@ const isRenderableDefault = (field: FieldDef) => {
     case "integer":
       return typeof value === "number" && Number.isInteger(value)
     case "boolean":
-      return typeof value === "boolean" || value === 0 || value === 1
+      return typeof value === "boolean" ||
+        value === 0 ||
+        value === 1 ||
+        (typeof value === "string" && ["true", "false", "0", "1"].includes(value.toLowerCase()))
   }
 }
 
