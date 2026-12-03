@@ -67,6 +67,7 @@ desired schema passed by the app is "what should exist". The migrator only write
 - In transactional mode, the `_collections` upsert happens inside the transaction, after the `_migrations` insert, and only for a plan that was not skipped. Statement mode writes both with `upsertStatement` in one parameterized transaction [migrator.ts:migrateTransactional] [migrator.ts:writeStatementMetadata]
 - Steps are ordered globally by `STEP_PRIORITY` — `dropView` → `dropIndex` → table changes → `createIndex` → `createView` — so plan ordering never depends on collection declaration order [schema-diff.ts:STEP_PRIORITY]
 - A column is considered changed when its `type`, `nullable`, or `default` differs; when `compareTextLength` is on, a keyed-status change or a keyed `maxLength` change also emits a single `alterColumn` carrying both `from` and `to` [schema-diff.ts:diffSchemas]
+- A default's absence (`undefined`) is compared before JSON encoding, so a stored schema without a default and a desired schema with one produce `alterColumn` instead of a JSON encoding error [schema-diff.ts:jsonKeysDiffer]
 - `x-system` columns present in stored but absent from desired are never dropped [schema-diff.ts:diffSchemas]
 - `seqId` (`x-kind: "seqId"`) is always `integer` and becomes the primary key with auto-increment; `id` is marked `unique` [schema-diff.ts:schemaToColumns]
 - Properties flagged `x-view-only` never produce physical columns [schema-diff.ts:schemaToColumns]

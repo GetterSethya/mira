@@ -216,7 +216,7 @@ describe("diffSchemas", () => {
     expect(plan.steps.map((step) => step.kind)).toContain("alterColumn")
   })
 
-  it("removes a text default with a non-destructive alterColumn", () => {
+  it("removes a text default while the field stays optional", () => {
     const stored: CollectionSchema = {
       "x-collection-kind": "base",
       type: "object",

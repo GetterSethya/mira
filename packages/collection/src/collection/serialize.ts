@@ -132,6 +132,8 @@ const isRenderableDefault = (field: FieldDef) => {
         value === 0 ||
         value === 1 ||
         (typeof value === "string" && ["true", "false", "0", "1"].includes(value.toLowerCase()))
+    default:
+      return false
   }
 }
 

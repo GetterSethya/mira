@@ -381,6 +381,17 @@ describe("mysqlMigrationDialect alterColumn", () => {
       "ALTER TABLE `t` MODIFY COLUMN `label` LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin DEFAULT ('untitled'), ALGORITHM=COPY, LOCK=SHARED"
     ])
   })
+
+  it("renders a real default-only change", () => {
+    const statements = mysqlMigrationDialect.translate({
+      kind: "alterColumn",
+      table: "t",
+      from: column("rating", "real", { nullable: true }),
+      to: column("rating", "real", { nullable: true, default: 1.5 })
+    })
+
+    expect(statements).toEqual(["ALTER TABLE `t` MODIFY COLUMN `rating` DOUBLE DEFAULT 1.5"])
+  })
 })
 
 describe("mysqlMigrationDialect createIndex", () => {

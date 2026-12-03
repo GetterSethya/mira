@@ -3,8 +3,8 @@
 - **Issue:** [#94](https://github.com/GetterSethya/mira/issues/94), a follow-up from [#89](https://github.com/GetterSethya/mira/issues/89)
 - **Author:** GetterSethya
 - **Date:** 2026-12-03
-- **Status:** Proposed; review fixes applied
-- **Reviewers:** Goldfish (design), Goldfish (implementation readiness), council (score)
+- **Status:** Accepted; council round 3 mean 90.7 (91 / 90 / 91)
+- **Reviewers:** Goldfish design 94, Goldfish implementation readiness 93, council 90.7
 
 --------------------------------------------------------------------------------
 
@@ -602,6 +602,25 @@ is left out rather than rendered.
   default-only migration, S4 PostgreSQL and MySQL renderers, S5 MySQL keyed text
   default on a second plan.
 - **CI:** The workspace test matrix, including the database e2e jobs.
+
+--------------------------------------------------------------------------------
+
+## Review Outcomes
+
+- **Goldfish design:** 94/100. No blocker or major after the classifier was
+  tightened to accept only whole quoted literals and to handle the empty,
+  escaped charset, leading-underscore, and `COLLATE` catalog forms.
+- **Goldfish implementation readiness:** 93/100. No blocker or major. The
+  typecheck, design-record, MySQL expression-default, and overclaim findings
+  were resolved.
+- **Council round 3:** architect 91, skeptic 90, operator 91; mean 90.7. All
+  members at or above the target, no holdout.
+- **CI:** PR #96 passes Browser smoke, Bun smoke, MySQL/MariaDB e2e, PGlite
+  (e2e, packaging, Docker lock), PostgreSQL (e2e, 18 parity), and libSQL.
+- **Accepted follow-ups:** create responses that omit database-applied defaults,
+  boolean string normalization on SQLite, and the remaining narrow classifier
+  edges (`now`/parenthesized literals). Full length/range/format validation
+  remains a future improvement.
 
 --------------------------------------------------------------------------------
 

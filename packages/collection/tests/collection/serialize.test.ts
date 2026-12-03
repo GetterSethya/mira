@@ -113,6 +113,7 @@ describe("serialize", () => {
   })
 
   it("does not serialize defaults for json or seqId", () => {
+    // Serializer-only fixtures; this schema is never migrated.
     const schema = toJSONSchema(
       "base",
       "unsupported",
