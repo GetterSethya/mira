@@ -5,6 +5,7 @@
 - **Date:** 2026-12-03
 - **Status:** Accepted; council round 3 mean 90.7 (91 / 90 / 91)
 - **Reviewers:** Goldfish design 94, Goldfish implementation readiness 93, council 90.7
+- **Superseded in part:** [#97](https://github.com/GetterSethya/mira/issues/97) supersedes the non-goal "Do not apply defaults in application code", Alternative C, the create-response limitation, and the auth-system non-goal. The serializer and migrator design below still applies.
 
 --------------------------------------------------------------------------------
 
@@ -96,7 +97,10 @@ journey cannot complete without it.
 ## Non-Goals
 
 - Do not apply defaults in application code. The database default remains the
-  single mechanism, as it already is for boolean fields.
+  single mechanism, as it already is for boolean fields. **Superseded by #97:**
+  the collection service now writes declared defaults into the insert so the
+  create response can carry them without a re-read. The database default remains
+  for raw SQL and for callers that go straight to the repository.
 - Do not validate the default's length, range, format, relation target, or file
   existence. The serializer does apply one narrow guard: it emits a default only
   when the value matches the kind's scalar type, so an unrenderable value does
@@ -106,7 +110,10 @@ journey cannot complete without it.
 - Do not change `required`, nullability, or input-schema semantics. A default
   already makes a field optional; this design only makes the physical column
   agree with that.
-- Do not change auth system fields or any system-managed property.
+- Do not change auth system fields or any system-managed property. **Superseded
+  in part by #97:** an omitted `emailVerified` now appears in the create
+  response as `false`, because the service materializes the declared system
+  default. Passwords and other generated fields are still never materialized.
 - Do not add a public API, a route, or a diagnostics surface.
 
 ## Open Questions
@@ -343,6 +350,10 @@ is left out rather than rendered.
 - **Reason for Rejection:** Rejected by author: the database default is the
   existing contract; application code should not become a second source of
   truth.
+- **Superseded by #97:** after #97 the serializer carries the default, so
+  applying the same value at insert time does not create a second source of
+  truth. #97 chooses this alternative to keep the create response aligned
+  without a re-read. Rule and credential checks still run before defaults.
 
 ### Alternative D: Emit defaults only for new tables
 
@@ -430,8 +441,10 @@ is left out rather than rendered.
 - **A create response does not re-read the row.** `Repository.create` returns the
   input record plus `id`, `created`, and `updated`, so a field omitted by the
   caller is absent from the create response even when the database applied a
-  default. This matches the existing boolean behavior. A follow-up can re-read
-  or merge the applied values; it is not a storage correctness issue.
+  default. This matches the existing boolean behavior. **Superseded by #97:**
+  the service now writes the declared defaults into the insert, so they appear
+  in the create response. The response still does not read the row; trigger or
+  external changes remain visible only on a later view.
 - **The MariaDB keyed-text catalog shape is now covered by the preflight tests.**
   The tests accept both `('untitled')` and a bare `untitled`, and still reject a
   `DEFAULT_GENERATED` expression. The engine behavior itself is still checked by
@@ -617,10 +630,11 @@ is left out rather than rendered.
   members at or above the target, no holdout.
 - **CI:** PR #96 passes Browser smoke, Bun smoke, MySQL/MariaDB e2e, PGlite
   (e2e, packaging, Docker lock), PostgreSQL (e2e, 18 parity), and libSQL.
-- **Accepted follow-ups:** create responses that omit database-applied defaults,
-  boolean string normalization on SQLite, and the remaining narrow classifier
-  edges (`now`/parenthesized literals). Full length/range/format validation
-  remains a future improvement.
+- **Accepted follow-ups:** boolean string normalization on SQLite (new creates
+  are handled by #97; historical rows and raw SQL inserts are not repaired), and
+  the remaining narrow classifier edges (`now`/parenthesized literals). Full
+  length/range/format validation remains a future improvement. The
+  create-response omission is resolved by #97.
 
 --------------------------------------------------------------------------------
 

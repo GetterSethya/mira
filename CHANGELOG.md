@@ -162,6 +162,16 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   rebuilds an affected table once and MySQL/MariaDB copies a text column. A
   rollback to an older build after the migration needs the comparator patch or a
   database restore.
+- **Create and bulk-create responses include declared defaults (#97).** After
+  validation, rule checks, and credential checks, the service writes a field's
+  declared `default` into the inserted row when the caller omits it. The
+  response echoes the values Mira writes, so an omitted field is present without
+  an extra read. Explicit values and `null` still win, an explicit `undefined`
+  is treated as absent, hidden defaults are still stripped for non-admin
+  callers, and `json`/`seqId` defaults remain unsupported. Password defaults are
+  never materialized. A value changed by a trigger or an external writer still
+  appears only after a view. With `migrateAtStartup: false`, apply the migration
+  that adds a new defaulted column before serving creates that write it.
 - **MySQL/MariaDB internal stores now boot.** The previous SQL used
   `TEXT PRIMARY KEY`, unquoted `key`, `CREATE INDEX IF NOT EXISTS`, partial
   indexes, `ON CONFLICT`, and `UPDATE ... RETURNING`, all rejected by one or

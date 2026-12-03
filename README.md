@@ -658,7 +658,7 @@ All field builders except `Field.seqId` return a `FieldDef` with a `.view()` met
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `required` | `boolean` | `true` (unless `default` is set) | Whether the field must be present when creating a record |
-| `default` | `any` | — | Default value used when the field is omitted on create |
+| `default` | `any` | - | Default value written and returned when the field is omitted on create or bulk-create |
 | `unique` | `boolean` | `false` | Creates a unique index on this field |
 | `indexed` | `boolean` | `false` | Creates a non-unique index on this field |
 | `name` | `string` | key name | Alternative column name in the database |

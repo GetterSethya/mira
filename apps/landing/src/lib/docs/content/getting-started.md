@@ -89,7 +89,7 @@ curl -X POST http://localhost:8080/api/collections/posts \
   -d '{"title":"Hello"}'
 ```
 
-You should see the post you sent plus the server-managed `id`, `created`, and `updated`. The create response echoes what it wrote and does not re-read the row, so the `published` default shows up on the next read.
+You should see the post you sent plus `published: false` and the server-managed `id`, `created`, and `updated`. The create response echoes what it wrote and does not re-read the row; a value that a trigger or an external writer changes after insert shows up on the next read.
 
 List again:
 
