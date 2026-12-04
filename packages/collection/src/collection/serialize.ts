@@ -1,5 +1,5 @@
 import type { IndexEntry } from "./index-builder.js"
-import type { CollectionSchema, FieldDef, FieldKind, FieldsMap, JsonSchemaProperty } from "./types.js"
+import type { CollectionSchema, FieldDef, FieldsMap, JsonSchemaProperty } from "./types.js"
 
 const ID_PROPERTY: JsonSchemaProperty = {
   type: "string",
@@ -102,16 +102,8 @@ export function toJSONSchema<K extends "base" | "auth" | "view">(
 }
 
 /** `json` stores arbitrary values and `seqId` is an auto-increment column. */
-const supportsDefault = (kind: FieldKind) => kind !== "json" && kind !== "seqId"
-
-/**
- * Only emit a default whose value matches the kind's scalar type. Without this,
- * SQLite stringifies an object through `quoteLiteral` and PostgreSQL/MySQL
- * reject it at migration time; an invalid default then turns a previously inert
- * definition into a boot failure.
- */
 const isRenderableDefault = (field: FieldDef) => {
-  if (!supportsDefault(field.kind)) return false
+  if (field.kind === "json" || field.kind === "seqId") return false
   const value = field.default
   if (value === null) return true
   switch (field.kind) {
@@ -132,8 +124,6 @@ const isRenderableDefault = (field: FieldDef) => {
         value === 0 ||
         value === 1 ||
         (typeof value === "string" && ["true", "false", "0", "1"].includes(value.toLowerCase()))
-    default:
-      return false
   }
 }
 

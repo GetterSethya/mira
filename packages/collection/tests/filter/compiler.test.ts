@@ -361,6 +361,16 @@ describe("type-aware filter compilation", () => {
       expect(result.params).toEqual(["9007199254740993"])
     }).pipe(Effect.runPromise))
 
+  it("accepts a real bigint on a seqId field", () =>
+    Effect.gen(function* () {
+      const node: FilterNode = { op: "eq", field: "seqId", value: 9007199254740993n }
+      const result = yield* filterNodeToWhereClause(node, testSchema, "testCollection", {
+        castValue
+      })
+      expect(result.sql).toBe('t."seqId" = ?::bigint')
+      expect(result.params).toEqual([9007199254740993n])
+    }).pipe(Effect.runPromise))
+
   it("leaves a null comparison placeholder uncast", () =>
     Effect.gen(function* () {
       const node: FilterNode = { op: "eq", field: "age", value: null }
@@ -428,7 +438,7 @@ describe("type-aware filter compilation", () => {
       )
       expectIssue(
         result,
-        'Filter value for "title" must be a string, number, boolean, or null'
+        'Filter value for "title" must be a string, number, boolean, bigint, or null'
       )
     }).pipe(Effect.runPromise))
 })

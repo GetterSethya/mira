@@ -16,7 +16,8 @@ import { join } from "node:path"
 
 import { NodeHttpServer } from "@effect/platform-node"
 import { describe, it } from "@effect/vitest"
-import { AuthCollection, BaseCollection, type CollectionSchema, Field } from "@gettersethya/mira-client"
+import { AuthCollection, BaseCollection, type CollectionSchema, Field, FilterNodeSchema } from "@gettersethya/mira-client"
+import type { FilterNode } from "@gettersethya/mira-client"
 import { Effect, Exit, Layer, Schedule, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -63,6 +64,11 @@ const json = <S extends Schema.ConstraintCodec<unknown>, E>(
 const encodeFilter = Schema.encodeSync(
   Schema.fromJsonString(Schema.Struct({ op: Schema.String, field: Schema.String, value: Schema.Unknown }))
 )
+
+const encodeFilterTree = Schema.encodeSync(Schema.fromJsonString(FilterNodeSchema))
+
+const filterTreeQuery = (tree: FilterNode) =>
+  `/api/collections/e2e_posts?filter=${encodeURIComponent(encodeFilterTree(tree))}`
 
 const PostsDef = BaseCollection.define("e2e_posts", {
   title: Field.text({ required: true }),
@@ -216,6 +222,26 @@ describeE2E("libSQL remote sqld", () => {
           expect(filtered.status).toBe(200)
           const filteredBody = yield* json(filtered, TitleItemsSchema)
           expect(filteredBody.items.map((row) => row.title)).toEqual(["two"])
+
+          const caseFold = yield* HttpClient.get(filterTreeQuery({ op: "like", field: "title", value: "TWO" }))
+          expect(caseFold.status).toBe(200)
+          const caseFoldBody = yield* json(caseFold, TitleItemsSchema)
+          expect(caseFoldBody.items.map((row) => row.title)).toEqual(["two"])
+
+          const emptyIn = yield* HttpClient.get(filterTreeQuery({ op: "in", field: "title", values: [] }))
+          expect(emptyIn.status).toBe(200)
+          const emptyInBody = yield* json(emptyIn, TitleItemsSchema)
+          expect(emptyInBody.items).toEqual([])
+
+          const nestedTree: FilterNode = {
+            op: "and",
+            left: { op: "neq", field: "title", value: "one" },
+            right: { op: "eq", field: "title", value: "two" }
+          }
+          const nested = yield* HttpClient.get(filterTreeQuery(nestedTree))
+          expect(nested.status).toBe(200)
+          const nestedBody = yield* json(nested, TitleItemsSchema)
+          expect(nestedBody.items.map((row) => row.title)).toEqual(["two"])
 
           const sorted = yield* HttpClient.get("/api/collections/e2e_posts?sort=title&order=asc")
           expect(sorted.status).toBe(200)

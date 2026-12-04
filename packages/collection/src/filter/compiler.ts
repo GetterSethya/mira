@@ -49,8 +49,7 @@ function fieldValueType(
   schema: CollectionSchema,
   field: string
 ): FilterValueType | undefined {
-  const prop = schema.properties[field]
-  if (prop === undefined) return undefined
+  const prop = schema.properties[field] ?? {}
   if (prop["x-kind"] === "seqId") return "bigint"
   switch (prop.type) {
     case "string":
@@ -68,32 +67,31 @@ function fieldValueType(
 
 function isValidInteger(value: unknown) {
   if (typeof value === "number") return Number.isInteger(value)
-  if (typeof value !== "string") return false
-  return INTEGER_PATTERN.test(value.trim())
+  return typeof value === "string" && INTEGER_PATTERN.test(value.trim())
 }
 
 function isValidNumber(value: unknown) {
   if (typeof value === "number") return Number.isFinite(value)
-  if (typeof value !== "string") return false
-  const text = value.trim()
-  return NUMBER_PATTERN.test(text) && Number.isFinite(Number(text))
+  const text = typeof value === "string" ? value.trim() : null
+  return text !== null && NUMBER_PATTERN.test(text) && Number.isFinite(Number(text))
 }
 
 function isValidBoolean(value: unknown) {
   if (typeof value === "boolean") return true
   if (typeof value === "number") return value === 0 || value === 1
-  if (typeof value !== "string") return false
   return value === "true" || value === "false" || value === "1" || value === "0"
 }
 
 function isValidBigint(value: unknown) {
   if (typeof value === "bigint") return value >= INT64_MIN && value <= INT64_MAX
   if (typeof value === "number") return Number.isSafeInteger(value)
-  if (typeof value !== "string") return false
-  const text = value.trim()
-  if (!INTEGER_PATTERN.test(text)) return false
-  const parsed = BigInt(text)
-  return parsed >= INT64_MIN && parsed <= INT64_MAX
+  const text = typeof value === "string" ? value.trim() : null
+  return (
+    text !== null &&
+    INTEGER_PATTERN.test(text) &&
+    BigInt(text) >= INT64_MIN &&
+    BigInt(text) <= INT64_MAX
+  )
 }
 
 function typedValueIssue(
@@ -139,12 +137,12 @@ function encodeValue(options: FilterCompileOptions, field: string, value: unknow
  * `toString`) and, unless `options.allowHiddenFields` is set, `x-hidden` fields
  * produce a `ValidationError` in the Effect error channel. Non-scalar comparison
  * values (arrays and objects) are likewise rejected; only
- * `string | number | boolean | null` is accepted.
+ * `string | number | boolean | bigint | null` is accepted.
  *
  * A comparison against an `integer`, `number`, `boolean`, or `bigint` field
  * validates the value before execution and rejects a malformed string. A
- * `bigint` (or `seqId`) field rejects an unsafe JavaScript number; supply a
- * decimal string above 2^53.
+ * `bigint` (or `seqId`) field accepts a real bigint in the signed 64-bit range
+ * and rejects an unsafe JavaScript number; supply a decimal string above 2^53.
  *
  * Field names are SQL-identifier-quoted. The default is `t."fieldName"`; a
  * caller can pass `quoteIdentifier` for PostgreSQL/MySQL quoting. Values use
@@ -208,7 +206,8 @@ function isScalar(value: unknown) {
     value === null ||
     typeof value === "string" ||
     typeof value === "number" ||
-    typeof value === "boolean"
+    typeof value === "boolean" ||
+    typeof value === "bigint"
   )
 }
 
@@ -283,7 +282,7 @@ function validateScalar(
   return Effect.fail(
     new ValidationError({
       collection,
-      issues: [`Filter value for "${field}" must be a string, number, boolean, or null`]
+      issues: [`Filter value for "${field}" must be a string, number, boolean, bigint, or null`]
     })
   )
 }

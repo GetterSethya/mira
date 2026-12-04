@@ -8,10 +8,10 @@ export const MAX_SEQ_ID_DIGITS = 19
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
 
-const isCanonicalCursorString = (value: string): boolean => {
-  if (value.length > MAX_SEQ_ID_DIGITS || !CANONICAL_DECIMAL.test(value)) return false
-  return BigInt(value) <= MAX_SEQ_ID
-}
+const isCanonicalCursorString = (value: string) =>
+  value.length <= MAX_SEQ_ID_DIGITS &&
+  CANONICAL_DECIMAL.test(value) &&
+  BigInt(value) <= MAX_SEQ_ID
 
 /**
  * Converts a driver `seqId` value into a JSON-safe cursor.
@@ -49,7 +49,7 @@ export function parseCursor(raw: string | null): Cursor | null {
   if (raw === null) return null
 
   const asNumber = Number(raw)
-  if (!Number.isNaN(asNumber) && asNumber >= 0) {
+  if (asNumber >= 0) {
     const floored = Math.floor(asNumber)
     if (Number.isSafeInteger(floored)) return floored
   }

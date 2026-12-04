@@ -4,7 +4,8 @@ import { join } from "node:path"
 
 import { NodeHttpServer } from "@effect/platform-node"
 import { describe, it } from "@effect/vitest"
-import { AuthCollection, BaseCollection, Field, ViewCollection } from "@gettersethya/mira-client"
+import { AuthCollection, BaseCollection, Field, FilterNodeSchema, ViewCollection } from "@gettersethya/mira-client"
+import type { FilterNode } from "@gettersethya/mira-client"
 import { Effect, Layer, Option, Redacted, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -205,6 +206,11 @@ const encodeFilter = Schema.encodeSync(
 
 const filterQuery = (op: string, field: string, value: unknown) =>
   `/api/collections/e2e_mysql_posts?filter=${encodeURIComponent(encodeFilter({ op, field, value }))}`
+
+const encodeFilterTree = Schema.encodeSync(Schema.fromJsonString(FilterNodeSchema))
+
+const filterTreeQuery = (tree: FilterNode) =>
+  `/api/collections/e2e_mysql_posts?filter=${encodeURIComponent(encodeFilterTree(tree))}`
 
 const serveRouter = Effect.flatMap(
   HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(collections))),
@@ -417,6 +423,24 @@ for (const engine of engines) {
               expect(filtered.status).toBe(200)
               const filteredPage = yield* json(filtered, ListBody)
               expect(filteredPage.items.some((item) => item.id === post.id)).toBe(true)
+
+              const emptyIn = yield* HttpClient.execute(
+                HttpClientRequest.get(filterTreeQuery({ op: "in", field: "title", values: [] }))
+              )
+              expect(emptyIn.status).toBe(200)
+              const emptyInPage = yield* json(emptyIn, ListBody)
+              expect(emptyInPage.items).toEqual([])
+
+              const nestedTree: FilterNode = {
+                op: "and",
+                left: { op: "gt", field: "age", value: 18 },
+                right: { op: "eq", field: "title", value: "Beta" }
+              }
+              const nested = yield* HttpClient.execute(HttpClientRequest.get(filterTreeQuery(nestedTree)))
+              expect(nested.status).toBe(200)
+              const nestedPage = yield* json(nested, ListBody)
+              expect(nestedPage.items.some((item) => item.id === post.id)).toBe(true)
+              expect(nestedPage.items.every((item) => item.title === "Beta")).toBe(true)
 
               const sorted = yield* HttpClient.execute(
                 HttpClientRequest.get("/api/collections/e2e_mysql_posts?sort=title&order=asc")
