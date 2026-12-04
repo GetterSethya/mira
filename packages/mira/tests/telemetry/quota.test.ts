@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
 
-import { isQuotaError } from "@/telemetry/quota.js"
+import { isQuotaError } from "@/storage/quota.js"
 import { mapStoreError } from "@/telemetry/sql-store.js"
 
 describe("telemetry quota detection", () => {

@@ -26,7 +26,9 @@ import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import {
   CONTENT_OVERHEAD_BYTES,
-  GLOBAL_MAX_UPLOAD_BYTES
+  GLOBAL_MAX_UPLOAD_BYTES,
+  makeFileKey,
+  uploadBudget
 } from "@/http/files.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { rateLimitTestLayer } from "@tests/_rate-limit.js"
@@ -138,6 +140,19 @@ const setupTables = Effect.gen(function* () {
 
 const serveRouter = Effect.flatMap(
   HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
+  HttpServer.serveEffect()
+)
+
+/** The same routes with a 4 KiB transport ceiling for the upload-budget tests. */
+const LIMITED_MAX_UPLOAD_BYTES = Bytes.fromKB(4)
+const serveLimitedRouter = Effect.flatMap(
+  HttpRouter.toHttpEffect(
+    HttpRouter.addAll(
+      makeCollectionRouter(ALL_COLLECTIONS, [], undefined, {
+        maxUploadBytes: LIMITED_MAX_UPLOAD_BYTES
+      })
+    )
+  ),
   HttpServer.serveEffect()
 )
 
@@ -265,5 +280,111 @@ describe("multipart upload limits", () => {
       assert.ok(text.includes("exceeds maximum size"), `unexpected body: ${text}`)
       assert.strictEqual(yield* storageFileCount, 0)
     }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("uses maxUploadBytes as the effective request budget and writes no key over it", () =>
+    Effect.gen(function* () {
+      yield* resetTmp
+      yield* setupTables
+      yield* serveLimitedRouter
+
+      assert.strictEqual(uploadBudget(Docs.schema, LIMITED_MAX_UPLOAD_BYTES), Bytes.fromKB(4))
+
+      const overBytes = new Uint8Array(Bytes.fromKB(8))
+      const over = new FormData()
+      over.append("title", "over")
+      over.append("attachment", new Blob([overBytes], { type: "application/octet-stream" }), "over.bin")
+
+      const overRes = yield* HttpClient.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/collections/docs"), over)
+      )
+      const overText = yield* responseText(overRes)
+      assert.strictEqual(overRes.status, 413)
+      assert.ok(overText.includes("upload budget"), `unexpected body: ${overText}`)
+      assert.strictEqual(yield* storageFileCount, 0)
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("accepts a body under maxUploadBytes", () =>
+    Effect.gen(function* () {
+      yield* resetTmp
+      yield* setupTables
+      yield* serveLimitedRouter
+
+      const under = new FormData()
+      under.append("title", "small")
+      under.append(
+        "attachment",
+        new Blob([new Uint8Array(256)], { type: "application/octet-stream" }),
+        "small.bin"
+      )
+
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/collections/docs"), under)
+      )
+      assert.strictEqual(res.status, 201)
+      assert.strictEqual(yield* storageFileCount, 1)
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("rejects a duplicate file part for one field with 422 and removes the key", () =>
+    Effect.gen(function* () {
+      yield* resetTmp
+      yield* setupTables
+      yield* serveRouter
+
+      const fd = new FormData()
+      fd.append("title", "duplicate")
+      fd.append(
+        "attachment",
+        new Blob([new Uint8Array(16)], { type: "application/octet-stream" }),
+        "first.bin"
+      )
+      fd.append(
+        "attachment",
+        new Blob([new Uint8Array(16)], { type: "application/octet-stream" }),
+        "second.bin"
+      )
+
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/collections/docs"), fd)
+      )
+      const text = yield* responseText(res)
+      assert.strictEqual(res.status, 422)
+      assert.ok(text.includes("Duplicate file part"), `unexpected body: ${text}`)
+      assert.strictEqual(yield* storageFileCount, 0)
+    }).pipe(Effect.provide(testLayer))
+  )
+})
+
+describe("makeFileKey", () => {
+  it.effect("keeps a sanitized server extension", () =>
+    Effect.gen(function* () {
+      const mp4 = yield* makeFileKey("clip.mp4")
+      assert.ok(mp4.endsWith(".mp4"), `unexpected key: ${mp4}`)
+      assert.ok(!mp4.includes("/"))
+      assert.ok(!mp4.includes("\\"))
+
+      const withoutExtension = yield* makeFileKey("README")
+      assert.ok(withoutExtension.endsWith(".bin"), `unexpected key: ${withoutExtension}`)
+    }).pipe(Effect.provide(NodeCryptoLayer))
+  )
+
+  it.effect("turns a separator in the suffix into one segment ending in .bin", () =>
+    Effect.gen(function* () {
+      const key = yield* makeFileKey("x.a/b")
+      assert.ok(key.endsWith(".bin"), `unexpected key: ${key}`)
+      assert.ok(!key.includes("/"), `expected one segment, got: ${key}`)
+    }).pipe(Effect.provide(NodeCryptoLayer))
+  )
+
+  it.effect("derives the browser extension from the MIME type, not the filename", () =>
+    Effect.gen(function* () {
+      const png = yield* makeFileKey("x.html", "image/png", { safeExtension: true })
+      assert.ok(png.endsWith(".png"), `unexpected key: ${png}`)
+
+      const unknown = yield* makeFileKey("x.html", "text/html", { safeExtension: true })
+      assert.ok(unknown.endsWith(".bin"), `unexpected key: ${unknown}`)
+    }).pipe(Effect.provide(NodeCryptoLayer))
   )
 })

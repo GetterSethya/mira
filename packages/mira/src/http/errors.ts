@@ -24,6 +24,7 @@ import type { FileStorageError } from "@/storage/storage.js"
  * | `BatchMutationTimeoutError` | 503 |
  * | `BatchMutationConflictError` | 409 |
  * | `BatchMutationNestedTransactionError` | 500 |
+ * | `FileStorageError { quota: true }` | 507 |
  * | `FileStorageError` | 502 |
  * | `SqlError` | 500 |
  *
@@ -131,12 +132,19 @@ export const catchCollectionErrors = <A, R>(
         )
       ),
     FileStorageError: (e) =>
-      Effect.fail(
-        HttpServerResponse.jsonUnsafe(
-          { error: "storage_error", reason: e.reason },
-          { status: 502 as const }
-        )
-      ),
+      e.quota === true
+        ? Effect.fail(
+            HttpServerResponse.jsonUnsafe(
+              { error: "insufficient_storage", reason: e.reason },
+              { status: 507 as const }
+            )
+          )
+        : Effect.fail(
+            HttpServerResponse.jsonUnsafe(
+              { error: "storage_error", reason: e.reason },
+              { status: 502 as const }
+            )
+          ),
     SqlError: () =>
       Effect.fail(
         HttpServerResponse.jsonUnsafe({ error: "internal_error" }, { status: 500 as const })

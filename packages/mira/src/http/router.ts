@@ -16,7 +16,7 @@ import type { RateLimitKeySecret, RateLimiter } from "@/rate-limit/index.js"
 import { Repository } from "@/repository/repository.js"
 import type { RepoRecord } from "@/repository/types.js"
 import { registerSchemaJitRoot } from "@/schema-compiler/index.js"
-import type { FileStorage } from "@/storage/storage.js"
+import { FileStorage } from "@/storage/storage.js"
 import type { ThumbnailService } from "@/thumbnail/types.js"
 
 import {
@@ -98,6 +98,24 @@ export const defaultRouterFeatures: RouterFeatures = {
   emailAuth: true,
   adminRoutes: true,
   telemetryRoutes: true
+}
+
+/**
+ * Runtime limits the host may impose on file handling, separate from the
+ * boolean route-mount switches in {@link RouterFeatures}.
+ *
+ * The server leaves every limit unset and keeps its permissive behavior. The
+ * in-tab browser backend sets the small request ceiling, derives key extensions
+ * from the validated MIME type, and rejects file fields supplied as JSON or
+ * multipart text values.
+ */
+export interface RouterLimits {
+  /** Request-body ceiling for a multipart upload, capped by the schema budget. */
+  readonly maxUploadBytes?: number
+  /** Derive the stored key extension from the MIME type and serve active types as octet-stream. */
+  readonly safeFileTypes?: boolean
+  /** Reject a JSON or multipart text value for a file field with 422. */
+  readonly rejectFileStrings?: boolean
 }
 
 const resolveRouterFeatures = (features: Partial<RouterFeatures> | undefined): RouterFeatures => ({
@@ -349,10 +367,43 @@ function readJsonBody(req: HttpServerRequest.HttpServerRequest, collection: AnyC
   )
 }
 
-function getBody(req: HttpServerRequest.HttpServerRequest, collection: AnyCollectionDef) {
+/**
+ * First non-empty string value bound to a file field in `record`, or `null`.
+ * A JSON or multipart text value must never become a file key when the host
+ * sets `rejectFileStrings`; only a multipart file part may set the field.
+ */
+function firstFileFieldString(collection: AnyCollectionDef, record: RepoRecord): string | null {
+  for (const [key, value] of Object.entries(record)) {
+    const prop = collection.schema.properties[key]
+    if (prop !== undefined && prop["x-kind"] === "file" && typeof value === "string" && value.length > 0) {
+      return key
+    }
+  }
+  return null
+}
+
+function rejectFileFieldStrings(
+  collection: AnyCollectionDef,
+  record: RepoRecord
+): Effect.Effect<void, ValidationError> {
+  const field = firstFileFieldString(collection, record)
+  if (field === null) return Effect.void
+  return Effect.fail(
+    new ValidationError({
+      collection: collection.name,
+      issues: [`Field "${field}" is a file field; send it as a multipart file part`]
+    })
+  )
+}
+
+function getBody(
+  req: HttpServerRequest.HttpServerRequest,
+  collection: AnyCollectionDef,
+  limits: RouterLimits | undefined
+) {
   const ct = req.headers["content-type"] ?? ""
   if (ct.includes("multipart/form-data")) {
-    return processMultipartUpload(req, collection.schema, collection.name).pipe(
+    return processMultipartUpload(req, collection.schema, collection.name, limits).pipe(
       withSpanWhenEnabled(
         "http.body.parse",
         { kind: "internal", attributes: { content_type: "multipart" } },
@@ -360,13 +411,64 @@ function getBody(req: HttpServerRequest.HttpServerRequest, collection: AnyCollec
       )
     )
   }
-  return readJsonBody(req, collection)
+  return Effect.gen(function* () {
+    const body = yield* readJsonBody(req, collection)
+    if (limits?.rejectFileStrings === true) {
+      yield* rejectFileFieldStrings(collection, body)
+    }
+    const uploadedKeys: ReadonlyArray<string> = []
+    return { body, uploadedKeys }
+  })
 }
+
+/**
+ * Delete every key a successful parse created and did not consume. Best-effort:
+ * a failed delete leaves an orphan, never a live record pointing at missing
+ * bytes.
+ */
+const deleteUploadedKeys = (keys: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    if (keys.length === 0) return
+    const storage = yield* FileStorage
+    yield* Effect.forEach(
+      keys,
+      (key) => Effect.ignore(storage.delete(key)),
+      { concurrency: "unbounded" }
+    )
+  })
+
+/**
+ * The tags a service raises before it writes the row. Only these mean the
+ * uploaded keys have no owner. A batcher timeout/conflict/closed error, a SQL
+ * error, a defect, or an interruption can all happen after the row committed,
+ * so they must never trigger a delete.
+ */
+const PRE_WRITE_REJECTION_TAGS: ReadonlySet<string> = new Set([
+  "ForbiddenError",
+  "ValidationError",
+  "NotFoundError",
+  "AuthError",
+  "ReadOnlyError"
+])
+
+const isPreWriteRejection = (error: { readonly _tag: string }) =>
+  PRE_WRITE_REJECTION_TAGS.has(error._tag)
+
+/** Delete the parsed upload's keys only when the service rejected it pre-write. */
+const cleanupOnPreWriteRejection =
+  (keys: ReadonlyArray<string>) =>
+  <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.tapError((error) =>
+        isPreWriteRejection(error) ? deleteUploadedKeys(keys) : Effect.void
+      )
+    )
 
 export function makeCollectionRouter(
   collections: ReadonlyArray<AnyCollectionDef>,
   adminCollections: ReadonlyArray<string> = [],
-  features?: Partial<RouterFeatures>
+  features?: Partial<RouterFeatures>,
+  limits?: RouterLimits
 ) {
   const enabled = resolveRouterFeatures(features)
   const collectionMap = new Map(collections.map((c) => [c.name, c]))
@@ -480,9 +582,11 @@ export function makeCollectionRouter(
 
   const createRoute = collectionRoute("create", (col, ctx, req) =>
     Effect.gen(function* () {
-      const body = yield* getBody(req, col).pipe(catchCollectionErrors)
+      const { body, uploadedKeys } = yield* getBody(req, col, limits).pipe(catchCollectionErrors)
       const svc = yield* CollectionService
-      const record = yield* svc.create(col, body, ctx).pipe(catchCollectionErrors)
+      const record = yield* svc
+        .create(col, body, ctx)
+        .pipe(cleanupOnPreWriteRejection(uploadedKeys), catchCollectionErrors)
       if (col.schema["x-collection-kind"] === "auth" && ctx.admin !== true && emailOptionsOf(col).verification) {
         const email = yield* EmailService
         const address = record["email"]
@@ -563,6 +667,12 @@ export function makeCollectionRouter(
           issues: [`Batch size ${body.records.length} exceeds the ${MAX_BULK_RECORDS} record limit`]
         }).pipe(catchCollectionErrors)
       }
+      if (limits?.rejectFileStrings === true) {
+        yield* Effect.forEach(body.records, (record) => rejectFileFieldStrings(col, record)).pipe(
+          Effect.asVoid,
+          catchCollectionErrors
+        )
+      }
       const svc = yield* CollectionService
       const records = yield* svc.createMany(col, body.records, ctx).pipe(catchCollectionErrors)
       return HttpServerResponse.jsonUnsafe({ records }, { status: 201 })
@@ -595,6 +705,12 @@ export function makeCollectionRouter(
         "records",
         body.records.map((record) => record.id)
       ).pipe(catchCollectionErrors)
+      if (limits?.rejectFileStrings === true) {
+        yield* Effect.forEach(body.records, (record) => rejectFileFieldStrings(col, record.data)).pipe(
+          Effect.asVoid,
+          catchCollectionErrors
+        )
+      }
       const svc = yield* CollectionService
       const records = yield* svc.updateMany(col, body.records, ctx).pipe(catchCollectionErrors)
       return HttpServerResponse.jsonUnsafe({ records }, { status: 200 })
@@ -653,9 +769,11 @@ export function makeCollectionRouter(
       )
     }
     return Effect.gen(function* () {
-      const body = yield* getBody(req, col).pipe(catchCollectionErrors)
+      const { body, uploadedKeys } = yield* getBody(req, col, limits).pipe(catchCollectionErrors)
       const svc = yield* CollectionService
-      const record = yield* svc.update(col, id, body, ctx).pipe(catchCollectionErrors)
+      const record = yield* svc
+        .update(col, id, body, ctx)
+        .pipe(cleanupOnPreWriteRejection(uploadedKeys), catchCollectionErrors)
       return HttpServerResponse.jsonUnsafe(record, { status: 200 })
     })
   })
@@ -1004,7 +1122,7 @@ export function makeCollectionRouter(
     )
   )
 
-  const fileServeRoute = makeFileServeRoute(collections, adminCollections)
+  const fileServeRoute = makeFileServeRoute(collections, adminCollections, limits)
   const fileTokenRoute = makeFileTokenRoute(collections)
   const schemaRoute = requireApiAuth("schema", makeSchemaRoute(collections))
 

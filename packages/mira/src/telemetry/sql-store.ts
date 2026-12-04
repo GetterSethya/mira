@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql"
 import { Dialect, rewritePlaceholders, type DialectType } from "@/dialect/dialect.js"
 import { Migrator, MigratorLive } from "@/migrator/migrator.js"
 import { registerSchemaJitRoot } from "@/schema-compiler/index.js"
+import { isQuotaError } from "@/storage/quota.js"
 
 import { LogsCollection, SpansCollection } from "./collections.js"
 import {
@@ -23,7 +24,7 @@ import {
   TelemetryStoreError,
   type TelemetryStoreShape
 } from "./store.js"
-import { isQuotaError, TelemetryQuotaExceededError } from "./quota.js"
+import { TelemetryQuotaExceededError } from "./quota.js"
 
 const RETENTION_BATCH_SIZE = 1_000
 const MAX_RETENTION_BATCHES = 1_000
