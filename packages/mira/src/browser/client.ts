@@ -7,10 +7,13 @@ import {
   telemetryClientError
 } from "./telemetry.js"
 
+import { buildFileUrl } from "@gettersethya/mira-client"
+
 import {
   BrowserBootError,
   BrowserDisposedError,
   BrowserLockUnavailableError,
+  BrowserOriginError,
   BrowserRequestAbortedError,
   BrowserRequestTimeoutError,
   BridgeMessageError,
@@ -21,6 +24,13 @@ import {
 } from "@/http/bridge.js"
 import type { BridgeOutbound, BridgeResponse } from "@/http/bridge.js"
 import { Effect } from "effect"
+
+export {
+  DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
+  DEFAULT_BROWSER_MAX_FILE_BYTES,
+  DEFAULT_BROWSER_MAX_STORE_BYTES,
+  DEFAULT_BROWSER_MAX_UPLOAD_BYTES
+} from "./config.js"
 
 import { assertBrowserHost } from "./host.js"
 
@@ -36,6 +46,21 @@ export interface BrowserClientConfig {
   readonly requestTimeoutMs?: number
   /** Allow a non-loopback hostname. Accident guard only, not a boundary. */
   readonly allowPublicOrigin?: boolean
+  /** Request-body ceiling for multipart uploads; the worker uses the same value. */
+  readonly maxUploadBytes?: number
+  /** Per-app file budget; the worker uses the same value. */
+  readonly maxStoreBytes?: number
+}
+
+/** Options for `BrowserClient.fetchFile`. */
+export interface BrowserFileFetchOptions {
+  readonly token?: string
+  readonly thumb?: string
+}
+
+/** Result of `BrowserClient.clearFiles`. */
+export interface ClearFilesResult {
+  readonly deleted: number
 }
 
 /** Page-side handle for the in-tab backend. */
@@ -43,6 +68,21 @@ export interface BrowserClient {
   /** Resolves after the worker has migrated and is serving. */
   readonly ready: Promise<void>
   fetch(request: Request): Promise<Response>
+  /**
+   * Resolve a record-addressed file route against the page origin and fetch it
+   * through the bridge. Stateless: it neither mints nor caches tokens.
+   */
+  fetchFile(
+    collection: string,
+    id: string,
+    filename: string,
+    opts?: BrowserFileFetchOptions
+  ): Promise<Response>
+  /**
+   * Delete every file under the app namespace on the worker's serial queue.
+   * Destructive: surviving records that reference a file then return 404.
+   */
+  clearFiles(): Promise<ClearFilesResult>
   dispose(): Promise<void>
   readonly telemetry: BrowserTelemetry
 }
@@ -263,12 +303,20 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     failBoot(new BridgeWorkerError({ tag: "WorkerError", message: event.message }))
   })
 
+  const workerLimits = {
+    ...(config.maxUploadBytes === undefined ? {} : { maxUploadBytes: config.maxUploadBytes }),
+    ...(config.maxStoreBytes === undefined ? {} : { maxStoreBytes: config.maxStoreBytes })
+  }
+
   if (sqliteWorker !== undefined) {
     const channel = new MessageChannel()
     sqliteWorker.postMessage({ type: "init", port: channel.port2 }, [channel.port2])
-    requestWorker.postMessage({ type: "init", appId: config.appId, port: channel.port1 }, [channel.port1])
+    requestWorker.postMessage(
+      { type: "init", appId: config.appId, ...workerLimits, port: channel.port1 },
+      [channel.port1]
+    )
   } else {
-    requestWorker.postMessage({ type: "init", appId: config.appId })
+    requestWorker.postMessage({ type: "init", appId: config.appId, ...workerLimits })
   }
 
   const timeoutMs = config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -375,6 +423,62 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     return outcome
   }
 
+  const sendClearFiles = async (): Promise<ClearFilesResult> => {
+    if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
+    await ready
+    if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
+
+    const id = nextId
+    nextId += 1
+
+    const outcome = new Promise<ClearFilesResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        reject(
+          new BrowserRequestTimeoutError({
+            message: `clearFiles exceeded ${timeoutMs} ms.`
+          })
+        )
+      }, timeoutMs)
+      pending.set(id, {
+        resolve: (message) => {
+          if (message.type !== "clear-files-result") {
+            reject(new BridgeMessageError({ message: `Expected clear-files-result, got ${message.type}.` }))
+            return
+          }
+          resolve(message.result)
+        },
+        reject,
+        cleanup: () => clearTimeout(timer)
+      })
+    })
+
+    requestWorker.postMessage({ type: "clear-files", id })
+    return outcome
+  }
+
+  const pageOrigin = (): string => {
+    const locationValue: unknown = Reflect.get(globalThis, "location")
+    if (typeof locationValue !== "object" || locationValue === null) {
+      throw new BrowserOriginError({ message: "fetchFile needs a page origin" })
+    }
+    const origin: unknown = Reflect.get(locationValue, "origin")
+    if (typeof origin !== "string" || origin.length === 0) {
+      throw new BrowserOriginError({ message: "fetchFile needs a page origin" })
+    }
+    return origin
+  }
+
+  const fetchFile = async (
+    collection: string,
+    id: string,
+    filename: string,
+    opts?: BrowserFileFetchOptions
+  ): Promise<Response> => {
+    const route = buildFileUrl("", collection, id, filename, opts)
+    return fetchThroughBridge(new Request(`${pageOrigin()}${route}`))
+  }
+
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
@@ -411,6 +515,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   return {
     ready,
     fetch: fetchThroughBridge,
+    fetchFile,
+    clearFiles: sendClearFiles,
     dispose,
     telemetry: {
       logs: (query) =>

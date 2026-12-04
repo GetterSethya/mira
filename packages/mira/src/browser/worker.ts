@@ -22,7 +22,12 @@ export interface WorkerScope {
 
 export interface RequestWorkerOptions {
   /** Build the app after the page has transferred the SQLite port, if any. */
-  createApp(init: { appId: string; port?: MessagePort }): BrowserApp | Promise<BrowserApp>
+  createApp(init: {
+    appId: string
+    port?: MessagePort
+    maxUploadBytes?: number
+    maxStoreBytes?: number
+  }): BrowserApp | Promise<BrowserApp>
 }
 
 const readString = (value: unknown, key: string): string | undefined => {
@@ -86,13 +91,21 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
   let queue: Promise<void> = Promise.resolve()
   let draining = false
 
-  const boot = (appId: string, port: MessagePort | undefined): Promise<BrowserApp> => {
+  const boot = (
+    appId: string,
+    port: MessagePort | undefined,
+    maxUploadBytes: number | undefined,
+    maxStoreBytes: number | undefined
+  ): Promise<BrowserApp> => {
     if (booting !== undefined) return booting
     booting = Promise.resolve()
       .then(() =>
-        port === undefined
-          ? options.createApp({ appId })
-          : options.createApp({ appId, port })
+        options.createApp({
+          appId,
+          ...(port === undefined ? {} : { port }),
+          ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
+          ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
+        })
       )
       .then((created) => created.ready.then(() => created))
       .then((created) => {
@@ -198,7 +211,9 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         scope.postMessage({ type: "error", error: { tag: "BrowserBootError", message: "Missing appId" } })
         return
       }
-      void boot(appId, readPort(data)).catch(() => undefined)
+      void boot(appId, readPort(data), readNumber(data, "maxUploadBytes"), readNumber(data, "maxStoreBytes")).catch(
+        () => undefined
+      )
       return
     }
 
@@ -235,6 +250,33 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         .then(() => handleTelemetry(data))
         .catch((error: unknown) => {
           const id = readNumber(data, "id")
+          if (id !== undefined) scope.postMessage(toBridgeError(id, error))
+        })
+      return
+    }
+
+    if (type === "clear-files") {
+      const id = readNumber(data, "id")
+      queue = queue
+        .then(async () => {
+          if (id === undefined) return
+          const current = app ?? (await booting)
+          if (current === undefined) {
+            scope.postMessage({
+              type: "error",
+              id,
+              error: { tag: "BrowserBootError", message: "The request worker is not ready." }
+            })
+            return
+          }
+          try {
+            const result = await current.clearFiles()
+            scope.postMessage({ type: "clear-files-result", id, result })
+          } catch (error) {
+            scope.postMessage(toBridgeError(id, error))
+          }
+        })
+        .catch((error: unknown) => {
           if (id !== undefined) scope.postMessage(toBridgeError(id, error))
         })
       return

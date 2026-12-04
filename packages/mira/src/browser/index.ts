@@ -48,8 +48,16 @@ export {
 } from "./host.js"
 export type { RuleBinding } from "@/app/define-rule.js"
 export { defineRule } from "@/app/define-rule.js"
-export type { BrowserClient, BrowserClientConfig } from "./client.js"
+export type { BrowserClient, BrowserClientConfig, BrowserFileFetchOptions, ClearFilesResult } from "./client.js"
 export { createBrowserClient } from "./client.js"
+export {
+  DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
+  DEFAULT_BROWSER_MAX_FILE_BYTES,
+  DEFAULT_BROWSER_MAX_STORE_BYTES,
+  DEFAULT_BROWSER_MAX_UPLOAD_BYTES
+} from "./config.js"
+export type { BrowserStorageOptions } from "./storage.js"
+export { BrowserStorage, makeBrowserStorage } from "./storage.js"
 export type { RequestWorkerOptions, SqliteWorkerOptions, WorkerScope } from "./worker.js"
 export { startRequestWorker, startSqliteWorker } from "./worker.js"
 
@@ -65,7 +73,6 @@ export {
   BrowserPlatformLayer,
   BrowserServeUnsupportedError
 } from "@/platforms/browser.js"
-export { BrowserStorage } from "@/storage/browser.js"
 export { TelemetryQuotaExceededError } from "@/telemetry/quota.js"
 
 export {
