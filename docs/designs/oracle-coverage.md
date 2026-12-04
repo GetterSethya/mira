@@ -178,12 +178,19 @@ oracle calls both exported functions directly.
   would answer for any SQL emitter with the same documented semantics. This is
   the strongest independence in the design.
 - **Filter, A3.** The model restates the documented accept/reject rule table and
-  the issue text; it is a specification, not an independent derivation. The 47
-  surviving mutants measure histories the grammar does not separate, not the
-  model's provenance. The design states this as a limit.
-- **Serializer.** The model is a specification table for the field kinds and
-  flags. Zero gaps mean it matches the output on the generated domain, not that
-  the table was derived independently. The design states this as a limit.
+  the issue text; it is a specification, not an independent derivation. Zero
+  gaps mean the generated inputs cover the table, not that the model was
+  derived independently. The design states this as a limit.
+- **Filter, A5.** The model applies the cast semantics directly (`String` for
+  text, `Number` for numeric, normalized `0`/`1` for boolean) and the driver
+  executes the cast SQL against SQLite. It is independent of the compiler's
+  option calls.
+- **Serializer.** The model is relational: it computes the property keys and
+  order, the required set, the index list, the default presence, and the
+  collection-kind fields from the field specs. It does not compare the exact
+  property shapes, which are a stated limit covered by the existing serializer
+  tests. Zero gaps means the relational model matches the output on the
+  generated domain, not that it was derived independently.
 - **Cursor.** C1 to C3 restate the documented conversion, because the contract
   there is an algorithm rather than a relation; C4 checks the independent value
   relation. The model functions call neither production function, and the
@@ -244,9 +251,11 @@ cast placeholders, and encode values before binding.
   hidden field without `allowHiddenFields`, or carries a non-scalar value, or a
   value the field's type cannot accept (a boolean on a text field, a malformed
   numeric or boolean string, or an unsafe `seqId` number), compilation fails
-  with `ValidationError` and produces no SQL. A number on a text field and a
-  numeric string on an integer field are accepted and cast, not rejected.
-  Authority: `compiler.ts:137-147` and `compiler.ts:206-301`.
+  with `ValidationError` and produces no SQL. A real bigint in the signed
+  64-bit range is accepted for a `seqId` field; the scalar message names
+  bigint. A number on a text field and a numeric string on an integer field are
+  accepted and cast, not rejected. Authority: `compiler.ts:137-147` and
+  `compiler.ts:206-301`.
 - **A4. Dialect profiles.** For every compile with the SQLite, PostgreSQL, or
   MySQL option profile, every field reference is quoted by the profile's
   identifier function and the pattern is rendered by the profile's pattern
@@ -259,6 +268,12 @@ cast placeholders, and encode values before binding.
   `compiler.ts:124-131, 322-373` (null branches at 322 and 345, `like` at
   362-372), and the dialect option implementations at
   `dialect-postgres.ts:30, 63-65` and `dialect-mysql-core.ts:68-75`.
+- **A5. Cross-type casts.** For every accepted cross-type value, the SQL
+  compiled with a cast profile selects exactly the rows where the cast value
+  matches: a number on a text field compares as its text, a numeric string on
+  an integer or number field compares as its number, and a boolean string on a
+  boolean field compares as a normalized `0`/`1`. Authority:
+  `compiler.ts:303-328` and the dialect cast implementations.
 
 **How the oracle knows.** The model is a three-valued evaluator over the same
 tree. It has one rule per operator: comparison, `in`, `like`, `null` checks,
@@ -309,15 +324,11 @@ execution on MySQL. `json` fields are compared as text. The model does not test
 storage-class ordering across different SQL types, because the grammar keeps
 each comparison's value in the column's own type. A comparison value of `null`
 is the open question below and is not generated. A2 keeps each comparison value
-in the column's own type, so the accepted cross-type casts, a number on a text
-field or a numeric string on an integer field, are not executed by the row-set
-model; the profile oracle checks that the compiler asks for those casts, and
-the dialect tests execute them. The rejection grammar now covers the numeric,
-bigint, and boolean string edges and the check observes the validation issue
-text. 47 mutants still survive in the validation helpers, mostly message and
-branch differences the generated values do not separate. Those survivors
-measure missing histories, not the model's provenance; the A3 model is a
-specification of the documented rules, and the design states that as a limit.
+in the column's own type; A5 covers the accepted cross-type casts with the cast
+profile. The rejection grammar covers the numeric, bigint, and boolean
+string edges, the check observes the validation issue text, and a real bigint
+is now an accepted scalar for a `seqId` field. The gap check is 0 after that
+fix and the validator simplification.
 
 ### Oracle B: collection serializer
 
@@ -355,11 +366,10 @@ collection-level indexes are appended after the field-level ones.
 - **B1. Property map.** For every kind and field map, `properties` contains
   `id` and `seqId` for base and auth collections but not views, the system
   fields for the collection kind, every user field under `name ?? key`, and
-  `created` and `updated` for non-view collections, in that order. Each
-  property's type, `x-kind`, constraints, relation target, file options,
-  `x-hidden`, and `x-view-only` match the kind table. Authority:
-  `serialize.ts:30-40, 86-99, 140-205` and the `AGENTS.md` design
-  conventions.
+  `created` and `updated` for non-view collections, in that order. The exact
+  property shapes (types, constraints, relation target, file options) are a
+  stated limit: the existing serializer tests cover them. Authority:
+  `serialize.ts:30-40, 86-99, 140-205` and the `AGENTS.md` design conventions.
 - **B2. Required list.** For every schema, `required` is the
   `options.systemFields` entries without a default, which for auth means email
   and password, followed by every field in the map in declaration order that is
@@ -687,6 +697,14 @@ author chose:
   MySQL option profiles, comparing identifier quoting, pattern operator, cast
   style, and parameter count.
 
+#### 11a. `packages/collection/tests/filter/compiler.cross-type.oracle.ts` (Create, untracked)
+
+- **Type / Scope:** Cross-type cast oracle.
+- **Proposed Changes:** Generated accepted cross-type filters with the SQLite
+  cast profile, executed against an in-memory table, compared to an independent
+  cast-value model. Covers a number on text, a numeric string on integer and
+  number, and a boolean string on boolean.
+
 #### 12. `packages/mira/src/collection-service/decode.ts` (Modify, committed)
 
 - **Type / Scope:** Production fix, found by the filter oracle's model.
@@ -801,20 +819,20 @@ inventive catalyst. Their blockers and majors are resolved as follows:
   emits an `x-indexes` entry, contradicting `ViewCollection.define`'s "No
   indexes are supported." The oracle strips the flag from view histories and
   records the question instead of pinning either reading.
-- **Cursor gap check:** 63 tests, 0 gaps. The check found a missing null
+- **Cursor gap check:** 66 tests, 0 gaps. The check found a missing null
   history, a missing bigint zero, two redundant production guards, and driver
   crashes that were not recorded as observations; all are closed.
-- **Serializer gap check:** 63 tests, 0 gaps. The check found driver crashes
-  not recorded as observations, the `x-auth` pass-through, the `seqId` property
-  arm, and an always-false `undefined` guard; all are closed.
-- **Filter gap check:** 153 collection tests across the four files. The
-  row-selection and dialect laws closed the compiler core. 47 mutants remain
-  open, all in the validation helpers (`isValidInteger`, `isValidNumber`,
-  `isValidBigint`, `isValidBoolean`, `validateField`, `validateTypedValue`,
-  `validateScalar`). The rejection grammar gained the numeric, bigint, and
-  boolean string edges and the law now compares the validation issue text,
-  which cut the count from 74 to 47. The rest are branch differences the
-  generated values still do not separate. Those are the next histories to add.
+- **Serializer gap check:** 66 tests, 0 gaps. B1 now checks the property keys
+  and order; the exact shapes are a stated limit covered by the existing
+  serializer tests. The check found driver crashes not recorded as
+  observations, the `x-auth` pass-through, the `seqId` property arm, and an
+  always-false `undefined` guard; all are closed.
+- **Filter gap check:** 240 collection tests across the five files. The
+  row-selection, dialect, cross-type, and rejection laws closed the compiler,
+  and 0 mutants remain open. The check found an unreachable bigint branch:
+  `isValidBigint` accepted a real bigint, but `isScalar` rejected it first and
+  the error message asked for a bigint. A real bigint in the signed 64-bit
+  range is now accepted for a `seqId` field, with a test.
 - **Reports:** the check writes its report under the OS temp directory; the last
   filter report is
   `oracle-gaps-f95074adefba/out/2026-12-04T04-10-05-170Z-ebaf99f2/summary.md`.
