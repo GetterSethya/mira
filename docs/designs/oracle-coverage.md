@@ -1,7 +1,7 @@
 # Oracle coverage for the filter compiler, the collection serializer, and cursors
 
 - **Author:** GetterSethya
-- **Status:** Implemented and validated; council final 89 / 90 / 91, mean 90.0, READY
+- **Status:** Tracked and set up; council final 89 / 90 / 91, mean 90.0, READY
 - **Date:** 2026-12-04
 
 --------------------------------------------------------------------------------
@@ -23,15 +23,10 @@ sequences, computes the expected result with an independent model, and calls
 the real code. It also runs a gap check, which changes the owned code in small
 ways and reports every change that no law notices.
 
-The oracle files stay untracked on this branch for now. They are available to
-this session and its subagents, and they hold the three contracts in place for
-every change made on this branch. They are not a regression gate for other
-branches until the author adopts them: no clone and no CI run will contain them.
-That is a delivery limit the author chose, not a property of the design, and
-the adoption path in "Delivery limit" below turns them into a gate without
-rewriting them. The dependency edits in `package.json` and `pnpm-lock.yaml` are
-changes to tracked files that stay uncommitted, so the working tree is dirty by
-design until the author adopts or discards the work.
+The oracle files are tracked and run in CI. They are linted with the oracles
+ESLint preset, listed in the `AGENTS.md` oracle block, and pointed to from
+`.agents/skills`. The dependency edits in `package.json` and `pnpm-lock.yaml`
+are committed with them.
 
 ## The Problem
 
@@ -538,14 +533,12 @@ the oracle config explicitly because the package's default config selects only
 - `pnpm exec oracle-gaps --package packages/collection --source src/filter/compiler.ts,src/collection/serialize.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`
 - `pnpm exec oracle-gaps --package packages/mira --source src/collection-service/cursor.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`
 
-The oracle files and configs stay untracked. `package.json` and
-`pnpm-lock.yaml` changes that add `@tanstack/oracles` and `fast-check` stay
-uncommitted with them. The untracked files are still inside the packages' lint
-and typecheck globs, because `oxlint` walks the workspace and each package
-tsconfig includes `tests`, so they must pass both locally; they are skipped
-only by `pnpm test`, whose include is `*.test.ts`. If the author later adopts
-the oracles, the same files become the starting point for the full repository
-setup.
+The oracle files and configs are tracked. `package.json` and
+`pnpm-lock.yaml` include `@tanstack/oracles`, `fast-check`,
+`@electric-sql/pglite`, `eslint`, `@tanstack/eslint-plugin-oracles`, and
+`@typescript-eslint/parser`. The files are inside the packages' lint and
+typecheck globs; `pnpm lint:oracles` runs the oracles ESLint preset, and
+`pnpm test:oracles` runs both configs. The CI `Oracles` job runs both.
 
 A failed law prints the history as the framework's data encoding, which for
 the filter oracle is the filter tree and the rows, and for the other two is the
@@ -562,16 +555,19 @@ record and the pull request list each bug with the before and after run. No
 oracle is weakened to make a run pass. A gap that needs a rule no approved law
 states becomes a design question for the author.
 
-### Delivery limit
+### Repository setup
 
-The oracle files, the two configs, and the dependency changes stay untracked.
-They protect this branch and this session, and they give the author the
-evidence to decide adoption. They do not protect any other branch or any CI run
-until they are committed and wired into CI. The adoption path is the standard
-oracle setup: move the files into the tracked test directories, keep the
-configs, install the lint preset, add the agent instruction block, and put the
-gap check in CI. No oracle content changes on that path. Until then, the
-production fixes are the only part of this work that a fresh clone receives.
+The oracles are tracked and set up:
+
+- The two Vitest configs and the `test:oracles` script.
+- The oracles ESLint preset (`eslint.oracle.config.mjs`) and the
+  `lint:oracles` script.
+- The `AGENTS.md` oracle block, which records the laws, the workflow, the lint
+  and typecheck rules, the oracle glob, and the gap-check commands.
+- Five `.agents/skills/oracles-*` pointers. The `.claude` directory is
+  gitignored, so no pointer was written there.
+- The CI `Oracles` job: it installs, builds collection and client, runs
+  `pnpm test:oracles`, and runs `pnpm lint:oracles`.
 
 ## Alternatives Considered
 
@@ -618,9 +614,8 @@ author chose:
 - **Isolation.** The oracle configs select only `*.oracle.ts`, so
   `pnpm -r test` and the lint gate keep their current behavior. The existing
   Vitest configs are not edited.
-- **Rollback.** The oracle files and configs are untracked, so removing them is
-  a file deletion with no repository history to unwind. Production fixes are
-  ordinary commits.
+- **Rollback.** The oracle files and configs are tracked, so rollback is a
+  normal revert. Production fixes are ordinary commits.
 - **Security.** The filter oracle executes only generated SQL from the
   compiler under test, against an in-memory database with fixture data. It does
   not open a network port or touch a file.
@@ -629,49 +624,48 @@ author chose:
 
 ### Target Files to Create/Modify
 
-#### 1. `packages/collection/tests/filter/compiler.oracle.ts` (Create, untracked)
+#### 1. `packages/collection/tests/filter/compiler.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** Oracle file for the filter compiler.
 - **Proposed Changes:** Law block, three-valued model, history grammar over
   rows and trees, SQLite driver, check, and calibrations. Owns
   `src/filter/compiler.ts#filterNodeToWhereClause`.
 
-#### 2. `packages/collection/tests/collection/serialize.oracle.ts` (Create, untracked)
+#### 2. `packages/collection/tests/collection/serialize.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** Oracle file for the collection serializer.
 - **Proposed Changes:** Law block, field-spec model, generated collections,
   direct `toJSONSchema` driver, check, and calibrations. Owns
   `src/collection/serialize.ts#toJSONSchema`.
 
-#### 3. `packages/collection/vitest.oracle.config.ts` (Create, untracked)
+#### 3. `packages/collection/vitest.oracle.config.ts` (Create, tracked)
 
 - **Type / Scope:** Vitest config for the collection oracles.
 - **Proposed Changes:** `include: ["tests/**/*.oracle.ts"]` and the `@` alias,
   mirroring `vitest.config.ts`.
 
-#### 4. `packages/mira/tests/collection-service/cursor.oracle.ts` (Create, untracked)
+#### 4. `packages/mira/tests/collection-service/cursor.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** Oracle file for cursor creation and parsing.
 - **Proposed Changes:** Law block, bigint model, generated inputs, direct
   driver, check, and calibrations. Owns
   `src/collection-service/cursor.ts#cursorFromSeqId` and `#parseCursor`.
 
-#### 5. `packages/mira/vitest.oracle.config.ts` (Create, untracked)
+#### 5. `packages/mira/vitest.oracle.config.ts` (Create, tracked)
 
 - **Type / Scope:** Vitest config for the Mira oracle.
 - **Proposed Changes:** `include: ["tests/collection-service/*.oracle.ts"]` and
   the `@` alias, mirroring `vitest.config.ts`.
 
-#### 6. `package.json`, `pnpm-lock.yaml` (Modify, uncommitted)
+#### 6. `package.json`, `pnpm-lock.yaml` (Modify, committed)
 
-- **Type / Scope:** Test dependencies.
-- **Proposed Changes:** Add `@tanstack/oracles`, `fast-check`, and
-  `@electric-sql/pglite` as dev dependencies at the workspace root. The package
-  manifests are not modified; the root install resolves for both packages. The
-  PGlite package is the in-process PostgreSQL engine the PostgreSQL oracle
-  runs; it is already installed for the Mira e2e suite. The versions are
-  recorded in the lockfile. These changes stay uncommitted with the oracle
-  files.
+- **Type / Scope:** Test dependencies and scripts.
+- **Proposed Changes:** Add `@tanstack/oracles`, `fast-check`,
+  `@electric-sql/pglite`, `eslint`, `@tanstack/eslint-plugin-oracles`, and
+  `@typescript-eslint/parser` as dev dependencies at the workspace root, and
+  add `test:oracles` and `lint:oracles`. The package manifests are not modified;
+  the root install resolves for both packages. The versions are in the
+  lockfile.
 
 #### 7. `docs/designs/oracle-coverage.md` (Create, committed)
 
@@ -694,21 +688,21 @@ author chose:
   This is a documentation bug found while reading, not a behavior change, and
   no law covers it.
 
-#### 10. `packages/collection/tests/filter/compiler.pglite.oracle.ts` (Create, untracked)
+#### 10. `packages/collection/tests/filter/compiler.pglite.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** PostgreSQL execution oracle.
 - **Proposed Changes:** The same three-valued row-set law over the five typed
   columns, run against in-process PGlite with the PostgreSQL options and a
   `?` to `$n` rewrite.
 
-#### 11. `packages/collection/tests/filter/compiler.dialects.oracle.ts` (Create, untracked)
+#### 11. `packages/collection/tests/filter/compiler.dialects.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** Dialect-profile oracle.
 - **Proposed Changes:** Generated filters across the SQLite, PostgreSQL, and
   MySQL option profiles, comparing identifier quoting, pattern operator, cast
   style, and parameter count.
 
-#### 11a. `packages/collection/tests/filter/compiler.cross-type.oracle.ts` (Create, untracked)
+#### 11a. `packages/collection/tests/filter/compiler.cross-type.oracle.ts` (Create, tracked)
 
 - **Type / Scope:** Cross-type cast oracle.
 - **Proposed Changes:** Generated accepted cross-type filters with the SQLite
@@ -751,6 +745,33 @@ author chose:
   and a nested `and`/`not` filter with exact expected titles, through the HTTP
   filter parameter, for PGlite/PostgreSQL, MySQL/MariaDB, and libSQL.
 
+#### 16. `eslint.oracle.config.mjs` (Create, committed)
+
+- **Type / Scope:** Oracles lint config.
+- **Proposed Changes:** The oracles plugin's recommended and production presets
+  with the TypeScript parser, scoped to the repository. `pnpm lint:oracles` runs
+  it.
+
+#### 17. `AGENTS.md` (Modify, committed)
+
+- **Type / Scope:** Agent instructions.
+- **Proposed Changes:** The `@tanstack/oracles` block: laws and code ownership,
+  probe-first and red-first workflow, the lint and typecheck rules, the oracle
+  glob, and the gap-check commands.
+
+#### 18. `.agents/skills/oracles-*` (Create, committed)
+
+- **Type / Scope:** Repository skill pointers.
+- **Proposed Changes:** Five pointers (`explore`, `design`, `review`,
+  `evaluate-review`, `setup`) that read the installed package skills. `.claude`
+  is gitignored, so no pointer is written there.
+
+#### 19. `.github/workflows/ci.yml` (Modify, committed)
+
+- **Type / Scope:** CI.
+- **Proposed Changes:** The `Oracles` job: install, build collection and client,
+  run `pnpm test:oracles`, and run `pnpm lint:oracles`.
+
 ### Verification Plan
 
 - **Compilation/Build:** build the collection and client packages first, because
@@ -765,7 +786,7 @@ author chose:
   `pnpm --filter @gettersethya/mira-collection test` and
   `pnpm --filter @gettersethya/mira test`.
 - **Static analysis and lint:** `pnpm lint` for any committed production file.
-  The untracked oracle files are typechecked with the package `tsc --noEmit`.
+  The oracle files are typechecked with the package `tsc --noEmit`.
 - **End-to-end:** not applicable. The oracles call library code directly and do
   not start a server.
 - **Test coverage requirement:** every property has at least one calibration,
