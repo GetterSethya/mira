@@ -62,8 +62,28 @@ published by CI.
   `TelemetryQuotaExceededError`, drop the batch, and leave the worker serving; a
   failed shared-store boot degrades to console telemetry instead of failing the
   app. The example adds Read telemetry and Run retention controls, and the
-  Chrome smoke covers telemetry persistence across reload. OPFS eviction
-  marking and Reset stay in #92.
+  Chrome smoke covers telemetry persistence across reload. The OPFS eviction
+  marker, warning, Reset, and telemetry gate ship in #92 below.
+- **Browser OPFS eviction detection and Reset (#92).** The page client writes
+  `mira:opfs-initialized:<appId>` to `localStorage` and `sessionStorage` after
+  the first successful OPFS boot, with the configured `databaseName` as the
+  value. `databaseName` defaults to `appId` and a mismatch fails closed, so one
+  logical database per app is enforced. Boot combines the marker with a presence
+  probe of `opfs/` and `files/<appId>/` into a five-row decision: existing,
+  evicted, adopt, evicted from surviving files, or first boot. An evicted origin
+  starts no worker and `createBrowserClient` rejects with a typed
+  `BrowserEvictionDetectedError` that carries `reset()`;
+  `BrowserEvictionCheckError` covers an unreadable marker with no database, a
+  marker that names a different database, and a failed probe. The example page
+  shows the warning, disables every data control and telemetry action, and offers
+  Reset, which reacquires the Web Lock, re-probes, and deletes `opfs/`,
+  `files/<appId>/`, and the marker in that order before reloading. File namespaces
+  for other apps survive. A `BrowserStorageResetError` reports the failing Reset
+  step. A marker write failure, or a marker read failure with a
+  present database, serves with a visible `storageWarning`; an unreadable marker
+  with no database and a failed probe offer Reload instead of Reset. The example
+  adds a dedicated Chrome eviction smoke,
+  `pnpm --filter mira-example-browser eviction`.
 - **MySQL 8.4 and MariaDB 11.4 support (#30).** `mysqlDialect` composes the
   merged migration, text, and transaction capabilities with the remaining
   `DialectType` surface. `MysqlDatabase` backs the preset with

@@ -413,11 +413,14 @@ still usable and only eviction is more likely.
 S12 found that `navigator.storage.estimate()` does not reflect a DevTools quota override,
 so it is not a quota gate. Writes are the source of truth.
 
-The parent scope's "eviction warning and Reset" behavior is not implemented in the base
-slice. Today a post-eviction boot starts from an empty database and the normal migrator
-recreates the schema; the app never falls back to memory. This design records that as
-follow-up [#92](https://github.com/GetterSethya/mira/issues/92) for both app data and
-telemetry rather than claiming a marker that does not exist.
+The marker, warning, and Reset ship in
+[#92](https://github.com/GetterSethya/mira/issues/92); see
+`docs/designs/browser-opfs-eviction.md`. An evicted origin starts no worker, so telemetry
+reads and writes have no client to run through. The page shows the warning, disables the
+telemetry controls with the other data controls, and offers Reset. Reset deletes `opfs/`,
+`files/<appId>/`, and the marker, reloads, and creates a fresh schema that includes the
+shared telemetry tables. Telemetry keeps its own write caps; a quota-limited write is still
+a dropped batch, not an eviction.
 
 ## Terms
 
@@ -718,8 +721,8 @@ telemetry handle. The SQLite driver, migrator, and SQL store stay in the worker.
 - **Non-SQLite cap trim.** The trim statement is covered on SQLite only. Its shape uses the
   same derived-table form as the existing retention delete, but MySQL, MariaDB, and
   PostgreSQL cap coverage remains a follow-up.
-- **Eviction marker and Reset.** Deferred to #92; the docs now say the marker/warning is
-  not in this slice instead of promising it.
+- **Eviction marker and Reset.** Ship in #92; see `docs/designs/browser-opfs-eviction.md`.
+  Usage display remains a follow-up.
 - **Boot-degradation integration test.** The recovery test uses a synthetic dying layer;
   a full failing-migration test is a follow-up. The `Layer.catchCause` primitive is
   exercised.
