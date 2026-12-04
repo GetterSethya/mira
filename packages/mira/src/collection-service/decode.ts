@@ -262,7 +262,15 @@ export function makeRowEncoder(colSchema: CollectionSchema, storesBooleanAsInteg
     const result = { ...record }
     for (const key of boolKeys) {
       const v = result[key]
-      if (typeof v === "boolean") result[key] = v ? 1 : 0
+      if (typeof v === "boolean") {
+        result[key] = v ? 1 : 0
+      } else if (typeof v === "string") {
+        // The filter compiler accepts these string forms for a boolean field,
+        // so the same encoder must store and bind them as 0/1.
+        const normalized = v.toLowerCase()
+        if (normalized === "true" || normalized === "1") result[key] = 1
+        else if (normalized === "false" || normalized === "0") result[key] = 0
+      }
     }
     return result
   }

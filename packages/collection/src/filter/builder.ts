@@ -126,7 +126,7 @@ export type FilterBuilder<F extends FieldsMap = FieldsMap> = {
  *   Filter.field("published").eq(true),
  *   Filter.or(
  *     Filter.field("category").eq("tech"),
- *     Filter.field("tags").contains("effect")
+ *     Filter.field("tags").like("%effect%")
  *   )
  * )
  *

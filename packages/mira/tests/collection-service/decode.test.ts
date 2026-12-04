@@ -342,6 +342,15 @@ describe("makeRowEncoder", () => {
     expect(result["published"]).toBe(1)
   })
 
+  it("normalizes the boolean string forms the filter compiler accepts", () => {
+    const encode = makeRowEncoder(Posts.schema, true)
+    expect(encode({ title: "X", published: "true" })["published"]).toBe(1)
+    expect(encode({ title: "X", published: "false" })["published"]).toBe(0)
+    expect(encode({ title: "X", published: "1" })["published"]).toBe(1)
+    expect(encode({ title: "X", published: "0" })["published"]).toBe(0)
+    expect(encode({ title: "X", published: "TRUE" })["published"]).toBe(1)
+  })
+
   it("storesBooleanAsInteger: false - passes the record through unchanged (future-Postgres path)", () => {
     const encode = makeRowEncoder(Posts.schema, false)
     const record = { title: "X", published: true }

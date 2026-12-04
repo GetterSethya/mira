@@ -148,6 +148,13 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Fixed
 
+- **Boolean string filter and write values now match on integer boolean
+  columns.** The filter compiler accepts `"true"`, `"false"`, `"0"`, and `"1"`
+  for a boolean field, but the row encoder only converted real booleans, so
+  those values were stored as text or matched nothing on SQLite and
+  MySQL/MariaDB. The encoder now normalizes all four forms, case-insensitively,
+  to `0`/`1` for boolean columns. Found by the filter oracle's SQLite row-set
+  check.
 - **Field defaults now reach the collection schema (#94).** `Field.text`,
   `Field.literalText`, `Field.email`, `Field.date`, `Field.relation`,
   `Field.file`, `Field.number`, and `Field.integer` now serialize their

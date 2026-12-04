@@ -4,7 +4,8 @@ import { join } from "node:path"
 
 import { NodeHttpServer } from "@effect/platform-node"
 import { describe, it } from "@effect/vitest"
-import { AuthCollection, BaseCollection, Field, Rule, ViewCollection } from "@gettersethya/mira-client"
+import { AuthCollection, BaseCollection, Field, FilterNodeSchema, Rule, ViewCollection } from "@gettersethya/mira-client"
+import type { FilterNode } from "@gettersethya/mira-client"
 import { Effect, Layer, Schema, Schedule } from "effect"
 import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -233,6 +234,11 @@ const encodeFilter = Schema.encodeSync(
 const filterQuery = (op: string, field: string, value: unknown, extra = "") =>
   `/api/collections/e2e_pg_posts?filter=${encodeURIComponent(encodeFilter({ op, field, value }))}${extra}`
 
+const encodeFilterTree = Schema.encodeSync(Schema.fromJsonString(FilterNodeSchema))
+
+const filterTreeQuery = (tree: FilterNode) =>
+  `/api/collections/e2e_pg_posts?filter=${encodeURIComponent(encodeFilterTree(tree))}`
+
 const json = <S extends Schema.ConstraintCodec<unknown>, E>(
   res: HttpIncomingMessage.HttpIncomingMessage<E>,
   schema: S
@@ -429,6 +435,26 @@ describeE2E("PostgreSQL HTTP behavior", () => {
             expect(booleanFilter.status).toBe(200)
             const booleanBody = yield* json(booleanFilter, PostList)
             expect(booleanBody.items.map((item) => item.title)).toEqual(["one"])
+
+            const emptyIn = yield* HttpClient.get(filterTreeQuery({ op: "in", field: "title", values: [] }))
+            expect(emptyIn.status).toBe(200)
+            const emptyInBody = yield* json(emptyIn, PostList)
+            expect(emptyInBody.items).toEqual([])
+
+            const caseFold = yield* HttpClient.get(filterQuery("like", "title", "O%"))
+            expect(caseFold.status).toBe(200)
+            const caseFoldBody = yield* json(caseFold, PostList)
+            expect(caseFoldBody.items.map((item) => item.title)).toEqual(["one"])
+
+            const nestedTree: FilterNode = {
+              op: "and",
+              left: { op: "gt", field: "age", value: 10 },
+              right: { op: "not", node: { op: "eq", field: "title", value: "5" } }
+            }
+            const nested = yield* HttpClient.get(filterTreeQuery(nestedTree))
+            expect(nested.status).toBe(200)
+            const nestedBody = yield* json(nested, PostList)
+            expect(nestedBody.items.map((item) => item.title)).toEqual(["one"])
 
             const sorted = yield* HttpClient.get("/api/collections/e2e_pg_posts?sort=title&order=asc")
             expect(sorted.status).toBe(200)
