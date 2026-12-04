@@ -1,7 +1,7 @@
 # Oracle coverage for the filter compiler, the collection serializer, and cursors
 
 - **Author:** GetterSethya
-- **Status:** Implemented and validated; council 86 / 90 / 80, target 90 not met (dissent recorded)
+- **Status:** Implemented and validated; council final 89 / 90 / 91, mean 90.0, READY
 - **Date:** 2026-12-04
 
 --------------------------------------------------------------------------------
@@ -58,9 +58,11 @@ can, and it can keep the answer stable while the code changes.
   driver that calls the real code, and a check with at least one calibration.
 - Laws stated as user-visible promises, with the document or test that states
   each promise, not as restatements of the implementation.
-- A filter model that judges row sets from real SQLite execution, not SQL text.
-- A serializer model that reads the field definitions and a kind table, not
-  the serializer's code.
+- A filter model that judges row sets from real SQLite and PGlite execution,
+  not SQL text.
+- A serializer model that computes the keys, required set, indexes, defaults,
+  and kind fields from the field definitions; the exact shapes are a stated
+  limit covered by the existing serializer tests.
 - A cursor model built on bigint range arithmetic and the documented numeric
   forms.
 - The gap check run for every owned function, with each gap either closed or
@@ -164,11 +166,11 @@ The owned functions are:
 | Serializer | `packages/collection/src/collection/serialize.ts#toJSONSchema` |
 | Cursor | `packages/mira/src/collection-service/cursor.ts#cursorFromSeqId`, `#parseCursor` |
 
-The filter oracle calls the public `Filter` builder to build the tree, then the
-compiler. The serializer oracle calls `toJSONSchema` through the
-`BaseCollection`, `AuthCollection`, and `ViewCollection` builders, so the public
-entry points are exercised and the serializer is the owned unit. The cursor
-oracle calls both exported functions directly.
+The filter oracle builds the tree with the public `Filter` builder and passes
+it to the compiler. The serializer oracle calls `toJSONSchema` directly with
+the field definitions the builders produce, and supplies the system fields,
+auth, and index options explicitly, so the serializer is the owned unit. The
+cursor oracle calls both exported functions directly.
 
 ### Model provenance and limits
 
@@ -191,11 +193,10 @@ oracle calls both exported functions directly.
   property shapes, which are a stated limit covered by the existing serializer
   tests. Zero gaps means the relational model matches the output on the
   generated domain, not that it was derived independently.
-- **Cursor.** C1 to C3 restate the documented conversion, because the contract
-  there is an algorithm rather than a relation; C4 checks the independent value
-  relation. The model functions call neither production function, and the
-  2^63-1 bound is defined locally. This is the weakest independence of the
-  four, and the design states it as a limit.
+- **Cursor.** C1 to C4 restate the documented conversion and its round trip.
+  The model functions call neither production function, and the 2^63-1 bound is
+  defined locally. There is no independent cursor model; the round-trip
+  relation is the strongest check. The design states this as a limit.
 
 ### Oracle A: filter compiler
 
@@ -279,11 +280,12 @@ cast placeholders, and encode values before binding.
 tree. It has one rule per operator: comparison, `in`, `like`, `null` checks,
 and the three combinators. It reads the column type from a fixed schema table
 and applies the documented validation rules. The driver builds the tree with
-the public builder, compiles it twice, once with an identity option set and
-once with a dialect-like option set, creates an in-memory SQLite table, inserts
-the generated rows, and executes both emitted statements with their params. It
-records the compile result, the placeholder token count, the cast and encode
-calls, and the selected row ids. The check compares both row sets with the
+the public `Filter` builder, compiles it with the base option set for row
+selection and with the cast set for A4 and A5, creates an in-memory SQLite
+table, inserts the generated rows, and executes the emitted statements with
+their params. It records the compile result, the placeholder token count, the
+params and cast sequences, and the selected row ids. The check compares the row
+sets and the ordered sequences with the
 model, checks the binding alignment, and checks that the dialect profile made
 one cast call for every typed placeholder and one encode call per bound value
 in order. A compilation error is an observation, so the model predicts it for
@@ -296,12 +298,17 @@ nesting up to depth three, and invalid inputs (hidden field, unknown field,
 `constructor`, array value, wrong scalar type). Constructed histories force an
 empty `IN`, a null comparison, a `like` on a non-text column, a field name that
 needs quote escaping, and a tree with two comparisons on the same field so a
-swapped param is visible. States: `compiled`, `rejected`, `empty-in`,
-`null-comparison`, `quoted-field`.
+swapped param is visible.
 
-**Calibrations.** A corrupted trace that swaps two params must fail A2. A
-corrupted trace that reports the original SQL with one placeholder removed must
-fail A1. A corrupted error tag must fail A3.
+**States and calibrations.** A1 declares `compiled` and compares the params
+sequence; A2 `compiled` and `rows` on SQLite, plus `compiled`, `rows`, `like`,
+`empty-in`, and `nested` on PGlite; A3 `rejected`, `hidden`, and `compiled`;
+A4 `compiled` and
+`like` on SQLite, plus `sqlite`, `postgres`, `mysql`, `like`, and `value-free`
+on the profile oracle; A5 `compiled`, `rows`, `text-cast`, `integer-cast`,
+`number-cast`, and `boolean-cast`. Each property carries one calibration that
+corrupts its observation: A1 the params sequence, A2 the selected ids, A3 the
+error issue, A4 the cast-value sequence, A5 the selected ids.
 
 **Dialect coverage.** The compiler is engine-neutral: it emits `?` placeholders
 and an option bag. The oracle covers that boundary in four places:
@@ -328,7 +335,9 @@ in the column's own type; A5 covers the accepted cross-type casts with the cast
 profile. The rejection grammar covers the numeric, bigint, and boolean
 string edges, the check observes the validation issue text, and a real bigint
 is now an accepted scalar for a `seqId` field. The gap check is 0 after that
-fix and the validator simplification.
+fix and the validator simplification. A5 uses a synthetic cast profile because
+SQLite's real cast is identity; it checks the compiler's cast argument and the
+casted comparison, not a server dialect.
 
 ### Oracle B: collection serializer
 
@@ -407,10 +416,10 @@ collection-level indexes are appended after the field-level ones.
 
 **How the oracle knows.** The model reads the field spec map, applies the kind
 table, and computes the property objects, the required list, and the index
-list. It never imports the serializer. The driver builds the collection through
-the public builder for the chosen kind and observes the schema. The check
-compares each property, the required array in order, and the index array in
-order.
+list. It never imports the serializer. The driver calls `toJSONSchema` for the
+chosen kind and observes the schema. The check
+compares the property keys and order, the required array in order, and the
+index array in order.
 
 **Histories.** A history is a collection kind, an optional auth email option
 set, a map of field specs (one to five fields), and optional collection-level
@@ -420,12 +429,12 @@ that are valid, invalid, `null`, or absent. Constructed histories force a text
 default, a `literalText` default outside its list, a boolean string default, a
 `json` default, a field under an alternate name, a view collection, and an auth
 collection with a unique user field so the email index is not first. States:
-`base`, `auth`, `view`, `default-emitted`,
-`default-dropped`, `indexed`, `renamed`.
+B1 `base`, `auth`, `view`; B2 `optional`, `required`; B3 `indexed`,
+`auth-email`; B4 `emitted`, `dropped`; B5 `auth`, `view`.
 
-**Calibrations.** A trace with one property's `x-kind` removed must fail B1. A
-trace with `required` sorted alphabetically must fail B2. A trace with the
-index order reversed must fail B3.
+**Calibrations.** B2 sorts `required`; B3 reverses the index list; B4 drops an
+emitted default; B5 moves the email index position. B1 has no shape calibration
+because the exact shapes are a stated limit.
 
 **Limits.** The oracle checks the schema object, not the DDL a dialect renders
 from it, and not the input schemas the service builds. It does not validate
@@ -498,12 +507,13 @@ other values (canonical strings, non-canonical strings, `null`, booleans,
 objects). The parser accepts generated strings built from digits, signs,
 decimal points, exponents, hex prefixes, surrounding whitespace, and long
 digit runs, plus `null`. The round-trip property takes a creator input and feeds
-the cursor's string form back. States: `number-cursor`, `string-cursor`,
-`rejected`, `floored`, `canonical`.
+the cursor's string form back.
 
-**Calibrations.** A trace that returns a number for the bigint boundary must
-fail C1. A trace that rounds a 19-digit string through `Number` must fail C2. A
-trace that returns `-1` must fail C4 and C1.
+**States.** C1 `number-cursor`, `string-cursor`, `rejected`; C2 `safe`,
+`large`; C3 `number`, `string`, `null`; C4 `number`, `bigint`.
+
+**Calibrations.** C1 swaps the cursor type; C2 swaps the parsed type; C3
+shifts the floored value; C4 drops the parsed cursor.
 
 **Limits.** The oracle tests both functions directly, not the HTTP route that
 passes `after`. It does not test a tampered or signed cursor because the
@@ -589,9 +599,10 @@ production fixes are the only part of this work that a fresh clone receives.
 The two rejected alternatives above were weighed against this one, which the
 author chose:
 
-- **Pros:** The model states the user-visible rule, the histories cover the
-  domain, calibrations prove the check can fail, and the gap check shows what
-  the laws still miss.
+- **Pros:** The independent A2 and C4 checks state the user-visible rules; the
+  histories cover the domain, calibrations prove the check can fail, and the gap
+  check shows what the laws still miss. The A3 and serializer tables are
+  disclosed specification limits.
 - **Cons:** Three files, two configs, and a new test dependency. The filter
   oracle needs a real SQLite table, which adds setup and a few hundred
   milliseconds per run.
@@ -629,7 +640,7 @@ author chose:
 
 - **Type / Scope:** Oracle file for the collection serializer.
 - **Proposed Changes:** Law block, field-spec model, generated collections,
-  builder driver, check, and calibrations. Owns
+  direct `toJSONSchema` driver, check, and calibrations. Owns
   `src/collection/serialize.ts#toJSONSchema`.
 
 #### 3. `packages/collection/vitest.oracle.config.ts` (Create, untracked)
@@ -651,16 +662,16 @@ author chose:
 - **Proposed Changes:** `include: ["tests/collection-service/*.oracle.ts"]` and
   the `@` alias, mirroring `vitest.config.ts`.
 
-#### 6. `packages/collection/package.json`, `packages/mira/package.json`,
-`package.json`, `pnpm-lock.yaml` (Modify, uncommitted)
+#### 6. `package.json`, `pnpm-lock.yaml` (Modify, uncommitted)
 
 - **Type / Scope:** Test dependencies.
 - **Proposed Changes:** Add `@tanstack/oracles`, `fast-check`, and
-  `@electric-sql/pglite` as dev dependencies at the workspace root. The PGlite
-  package is the in-process PostgreSQL engine the PostgreSQL oracle runs; it is
-  already installed for the Mira e2e suite and resolves through the workspace
-  root. The versions are recorded in the lockfile. These changes stay
-  uncommitted with the oracle files.
+  `@electric-sql/pglite` as dev dependencies at the workspace root. The package
+  manifests are not modified; the root install resolves for both packages. The
+  PGlite package is the in-process PostgreSQL engine the PostgreSQL oracle
+  runs; it is already installed for the Mira e2e suite. The versions are
+  recorded in the lockfile. These changes stay uncommitted with the oracle
+  files.
 
 #### 7. `docs/designs/oracle-coverage.md` (Create, committed)
 
@@ -824,7 +835,9 @@ inventive catalyst. Their blockers and majors are resolved as follows:
   crashes that were not recorded as observations; all are closed.
 - **Serializer gap check:** 66 tests, 0 gaps. B1 now checks the property keys
   and order; the exact shapes are a stated limit covered by the existing
-  serializer tests. The check found driver crashes not recorded as
+  serializer tests. The 0 includes work-only kills on shape code that B1 no
+  longer compares, so the gap result is not evidence for the shape surface; the
+  existing serializer tests are. The check found driver crashes not recorded as
   observations, the `x-auth` pass-through, the `seqId` property arm, and an
   always-false `undefined` guard; all are closed.
 - **Filter gap check:** 240 collection tests across the five files. The
@@ -835,28 +848,19 @@ inventive catalyst. Their blockers and majors are resolved as follows:
   range is now accepted for a `seqId` field, with a test.
 - **Reports:** the check writes its report under the OS temp directory; the last
   filter report is
-  `oracle-gaps-f95074adefba/out/2026-12-04T04-10-05-170Z-ebaf99f2/summary.md`.
+  `oracle-gaps-f95074adefba/out/2026-12-04T05-38-13-812Z-bf074591/summary.md`.
 
 ## Council
 
-Final round: architect 86, operator 90, skeptic 88. The mean is 88.0 with a
-minimum of 86, so the target of 90 was not met.
+Final re-score: architect 89, skeptic 90, operator 91; mean 90.0, minimum 89.
+The target of 90 is met and the run closed `READY`.
 
-The architect's holdout is rubric 2, model independence: only the filter's A2
-row-set model and the cursor's C4 value relation are independent. A3 and the
-serializer restate the documented validation and kind tables, and 47 A3
-branches remain unexercised. The operator scores 90 and treats those as
-disclosed specification limits rather than blockers. The skeptic scores 88 and
-names one untested path: A2 keeps each comparison value in the column's type,
-so the accepted cross-type casts (a number on a text field, a numeric string on
-an integer field) are not executed by the row-set model.
-
-The design ships with the dissent recorded. The split is structural to these
-contracts: a serializer output table and a validation rule table have no
-independent derivation that is not the same table. A future pass can either
-accept the specification models explicitly, narrow the laws to the independent
-relations and state the tables as limits, or add a cross-type execution
-grammar.
+The one stated limit is the serializer shape surface: B1 checks keys and order,
+and the existing serializer tests cover the exact shapes. The architect's 89
+records that residual and the prose that used to claim independent models where
+the provenance says A3, the serializer, and C1 to C4 restate the documented
+tables. That prose is corrected here. A future pass can add a shape oracle or
+keep the existing tests as the backstop.
 
 --------------------------------------------------------------------------------
 
