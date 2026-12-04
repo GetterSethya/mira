@@ -1,10 +1,17 @@
-import type { BrowserClient } from "@gettersethya/mira/browser/client"
+import type {
+  BrowserClient,
+  BrowserEvictionDetectedError
+} from "@gettersethya/mira/browser/client"
 import {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
   DEFAULT_BROWSER_MAX_FILE_BYTES,
-  createBrowserClient
+  createBrowserClient,
+  isBrowserEvictionCheckError,
+  isBrowserEvictionDetectedError
 } from "@gettersethya/mira/browser/client"
 import { Option, Schema } from "effect"
+
+import { DEMO_DATABASE_NAME, resolveDatabaseName } from "./database-name.js"
 
 const PostSchema = Schema.Struct({
   id: Schema.String,
@@ -37,7 +44,8 @@ const SessionSchema = Schema.Struct({
 const ErrorSchema = Schema.Struct({
   error: Schema.String,
   issues: Schema.optional(Schema.Array(Schema.String)),
-  message: Schema.optional(Schema.String)
+  message: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String)
 })
 
 const decodePostList = Schema.decodeUnknownSync(Schema.fromJsonString(PostListSchema))
@@ -76,6 +84,19 @@ const postsElement = byId("posts")
 const telemetryElement = byId("telemetry")
 const fileStatusElement = byId("file-status")
 const fileContentElement = byId("file-content")
+const storageStateElement = byId("storage-state")
+const storageMessageElement = byId("storage-message")
+const storageWarningElement = byId("storage-warning")
+const resetStorageButton = (() => {
+  const element = document.getElementById("reset-storage")
+  if (element instanceof HTMLButtonElement) return element
+  throw new Error("Missing button #reset-storage")
+})()
+const reloadStorageButton = (() => {
+  const element = document.getElementById("reload-storage")
+  if (element instanceof HTMLButtonElement) return element
+  throw new Error("Missing button #reload-storage")
+})()
 const emailInput = byTextControl("email")
 const passwordInput = byTextControl("password")
 const titleInput = byTextControl("post-title")
@@ -118,6 +139,7 @@ interface VerifyHandle {
 declare global {
   interface Window {
     __miraVerify?: VerifyHandle
+    __miraDispose?: () => Promise<void>
   }
 }
 
@@ -128,6 +150,10 @@ let client: BrowserClient | undefined
 /** The newest post with an attachment, used by read and delete. */
 let lastPostId: string | undefined
 let lastAttachmentKey: string | undefined
+/** The page is in the evicted or check-failed state. */
+let evictionActive = false
+let pendingEviction: BrowserEvictionDetectedError | undefined
+let resetting = false
 
 const setResult = (message: string) => {
   resultElement.textContent = message
@@ -135,15 +161,112 @@ const setResult = (message: string) => {
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+const setControlsEnabled = (enabled: boolean) => {
+  for (const element of document.querySelectorAll("button, input, textarea, select")) {
+    if (
+      element instanceof HTMLButtonElement ||
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement
+    ) {
+      if (element.id === "reset-storage" || element.id === "reload-storage") continue
+      element.disabled = !enabled
+    }
+  }
+}
+
+const hideStorageState = () => {
+  storageStateElement.hidden = true
+  resetStorageButton.hidden = true
+  reloadStorageButton.hidden = true
+}
+
+const showStorageWarning = (message: string) => {
+  storageWarningElement.textContent = `Storage warning: ${message}`
+  storageWarningElement.hidden = false
+}
+
+const hideStorageWarning = () => {
+  storageWarningElement.textContent = ""
+  storageWarningElement.hidden = true
+}
+
+const showEviction = (error: BrowserEvictionDetectedError) => {
+  evictionActive = true
+  pendingEviction = error
+  client = undefined
+  statusElement.textContent = "Storage evicted."
+  storageMessageElement.textContent =
+    `${error.message} Click Reset to delete the database directory, files under files/${error.appId}, ` +
+    "and the marker, then reload."
+  storageStateElement.hidden = false
+  resetStorageButton.hidden = false
+  resetStorageButton.disabled = false
+  reloadStorageButton.hidden = true
+  setControlsEnabled(false)
+  telemetryElement.textContent = "Telemetry is disabled until Reset."
+  setResult("Reset to create a fresh database.")
+  token = undefined
+  accountId = undefined
+  sessionElement.textContent = "Signed out. Storage was evicted."
+  lastPostId = undefined
+  lastAttachmentKey = undefined
+  clearFileContent()
+}
+
+const showCheckError = (error: { readonly message: string }) => {
+  evictionActive = true
+  pendingEviction = undefined
+  client = undefined
+  statusElement.textContent = "Storage check failed."
+  storageMessageElement.textContent = `${error.message} Reload to try again.`
+  storageStateElement.hidden = false
+  resetStorageButton.hidden = true
+  reloadStorageButton.hidden = false
+  reloadStorageButton.disabled = false
+  setControlsEnabled(false)
+  telemetryElement.textContent = "Telemetry is unavailable until the check succeeds."
+  setResult("Reload to retry the storage check.")
+}
+
+const resetStorage = async () => {
+  const error = pendingEviction
+  if (error === undefined || resetting) return
+  resetting = true
+  resetStorageButton.disabled = true
+  storageMessageElement.textContent = "Resetting..."
+  try {
+    await error.reset()
+    window.location.reload()
+  } catch (failure) {
+    storageMessageElement.textContent = `Reset failed: ${errorMessage(failure)}`
+    resetStorageButton.disabled = false
+  } finally {
+    resetting = false
+  }
+}
+
+const reloadStorage = () => {
+  window.location.reload()
+}
+
 const readError = (text: string) => {
   const decoded = decodeErrorOption(text)
   if (Option.isNone(decoded)) return "request failed"
-  const { error, issues, message } = decoded.value
-  const detail = issues !== undefined && issues.length > 0 ? issues.join("; ") : message
+  const { error, issues, message, reason } = decoded.value
+  const detail =
+    issues !== undefined && issues.length > 0
+      ? issues.join("; ")
+      : message !== undefined
+        ? message
+        : reason
   return detail === undefined ? error : `${error}: ${detail}`
 }
 
 const apiFetch = async (path: string, init: RequestInit = {}, authenticated = true) => {
+  if (evictionActive) {
+    throw new Error("Storage was evicted or could not be checked. Reload or Reset first.")
+  }
   const active = client
   if (active === undefined) throw new Error("The browser client is not ready yet.")
 
@@ -205,6 +328,10 @@ const restoreAttachment = (items: ReadonlyArray<Post>) => {
 }
 
 const readTelemetry = async () => {
+  if (evictionActive) {
+    telemetryElement.textContent = "Telemetry is disabled until Reset or Reload."
+    return
+  }
   const active = client
   if (active === undefined) {
     telemetryElement.textContent = "The browser client is not ready yet."
@@ -226,6 +353,10 @@ const readTelemetry = async () => {
 }
 
 const runRetention = async () => {
+  if (evictionActive) {
+    telemetryElement.textContent = "Telemetry is disabled until Reset or Reload."
+    return
+  }
   const active = client
   if (active === undefined) {
     telemetryElement.textContent = "The browser client is not ready yet."
@@ -408,6 +539,10 @@ const mintFileToken = async (): Promise<string> => {
 }
 
 const readAttachment = async (withToken: boolean) => {
+  if (evictionActive) {
+    setFileStatus("Storage was evicted. Reset or Reload first.")
+    return
+  }
   const active = client
   if (active === undefined) {
     setFileStatus("The browser client is not ready yet.")
@@ -447,6 +582,10 @@ const readAttachment = async (withToken: boolean) => {
 }
 
 const uploadFile = async () => {
+  if (evictionActive) {
+    setFileStatus("Storage was evicted. Reset or Reload first.")
+    return
+  }
   if (token === undefined || accountId === undefined) {
     setFileStatus("Log in before uploading an attachment.")
     return
@@ -484,6 +623,10 @@ const uploadFile = async () => {
 }
 
 const deleteLastPost = async () => {
+  if (evictionActive) {
+    setFileStatus("Storage was evicted. Reset or Reload first.")
+    return
+  }
   if (token === undefined) {
     setFileStatus("Log in before deleting a post.")
     return
@@ -511,6 +654,10 @@ const deleteLastPost = async () => {
 }
 
 const clearFiles = async () => {
+  if (evictionActive) {
+    setFileStatus("Storage was evicted. Reset or Reload first.")
+    return
+  }
   const active = client
   if (active === undefined) {
     setFileStatus("The browser client is not ready yet.")
@@ -539,6 +686,12 @@ const run = async (action: () => Promise<unknown>) => {
 
 const boot = async () => {
   performance.mark("mira-boot-start")
+  setControlsEnabled(false)
+  evictionActive = false
+  pendingEviction = undefined
+  client = undefined
+  hideStorageState()
+  hideStorageWarning()
   modeElement.textContent =
     dataMode === "opfs"
       ? "Mode: OPFS. Rows persist across reloads; one tab owns the database."
@@ -551,38 +704,58 @@ const boot = async () => {
     requestWorkerUrl.searchParams.set("verify", "1")
     if (schemaParam !== null) requestWorkerUrl.searchParams.set("schema", schemaParam)
   }
+  if (search.get("failBoot") === "1") requestWorkerUrl.searchParams.set("failBoot", "1")
 
   // A verification boot must never open the demo database. A manual
   // `?verify=1&schema=v2` without `db` gets its own file, a malformed name gets a
   // safe verification file, and the default demo name is ignored when verification
   // is on.
   const verificationDb = verifyMode
-    ? safeDbParam === null || safeDbParam === "example-browser.sqlite3"
+    ? safeDbParam === null || safeDbParam === DEMO_DATABASE_NAME
       ? `verify-${safeSchema}`
       : safeDbParam
     : dbParam
+  const databaseName = resolveDatabaseName(verificationDb)
   const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
-  if (verificationDb !== null) sqliteWorkerUrl.searchParams.set("db", verificationDb)
+  if (dataMode === "opfs") sqliteWorkerUrl.searchParams.set("db", databaseName)
 
-  const created = await createBrowserClient({
-    appId: "example-browser",
-    requestWorkerUrl,
-    ...(dataMode === "opfs" ? { sqliteWorkerUrl } : {}),
-    ...(verifyMode && verificationDb !== null
-      ? { lockName: `mira-browser-db-${verificationDb}` }
-      : {}),
-    ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
-    ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
-  })
-  client = created
-  await created.ready
+  try {
+    const created = await createBrowserClient({
+      appId: "example-browser",
+      databaseName,
+      evictionDetection: verifyMode ? "off" : "on",
+      requestWorkerUrl,
+      ...(dataMode === "opfs" ? { sqliteWorkerUrl } : {}),
+      ...(verifyMode && verificationDb !== null
+        ? { lockName: `mira-browser-db-${verificationDb}` }
+        : {}),
+      ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
+      ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
+    })
+    client = created
+    await created.ready
+    if (created.storageWarning !== undefined) showStorageWarning(created.storageWarning)
+    else hideStorageWarning()
 
-  statusElement.textContent = dataMode === "opfs" ? "Ready (OPFS)." : "Ready (memory)."
-  if (!verifyMode) {
-    const items = await listPosts(true)
-    if (items !== undefined) restoreAttachment(items)
+    statusElement.textContent = dataMode === "opfs" ? "Ready (OPFS)." : "Ready (memory)."
+    hideStorageState()
+    setControlsEnabled(true)
+    if (!verifyMode) {
+      const items = await listPosts(true)
+      if (items !== undefined) restoreAttachment(items)
+    }
+    performance.mark("mira-ready")
+  } catch (error) {
+    if (isBrowserEvictionDetectedError(error)) {
+      showEviction(error)
+      return
+    }
+    if (isBrowserEvictionCheckError(error)) {
+      showCheckError(error)
+      return
+    }
+    throw error
   }
-  performance.mark("mira-ready")
 }
 
 byId("list-posts").addEventListener("click", () => {
@@ -621,6 +794,14 @@ byId("delete-post").addEventListener("click", () => {
 byId("clear-files").addEventListener("click", () => {
   void run(clearFiles)
 })
+resetStorageButton.addEventListener("click", () => {
+  void resetStorage()
+})
+reloadStorageButton.addEventListener("click", reloadStorage)
+
+window.__miraDispose = async () => {
+  await client?.dispose()
+}
 
 window.addEventListener("pagehide", () => {
   void client?.dispose()

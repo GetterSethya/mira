@@ -6,6 +6,7 @@
     "build": "node scripts/build.ts",
     "serve": "node scripts/serve.ts",
     "smoke": "node scripts/smoke.ts",
+    "eviction": "node scripts/eviction.ts",
     "file-quota": "node scripts/file-quota.ts",
     "verify:rebuild": "node scripts/verify-rebuild.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"

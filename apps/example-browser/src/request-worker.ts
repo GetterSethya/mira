@@ -2,6 +2,7 @@ import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import type { RuleBinding } from "@gettersethya/mira/browser"
 import type { WorkerScope } from "@gettersethya/mira/browser"
 import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+import { Data } from "effect"
 
 import {
   ColumnProbe,
@@ -85,9 +86,16 @@ const selected = verifyMode ? verificationSchema(params.get("schema") ?? "") : u
 const collections = selected?.collections ?? [Users, Posts]
 const rules = selected?.rules ?? [userRules, postRules]
 
+class TestBootError extends Data.TaggedError("TestBootError")<{
+  readonly message: string
+}> {}
+
 startRequestWorker(self, {
-  createApp: ({ appId, port, maxUploadBytes, maxStoreBytes }) =>
-    createBrowserApp({
+  createApp: ({ appId, port, maxUploadBytes, maxStoreBytes }) => {
+    if (params.get("failBoot") === "1") {
+      throw new TestBootError({ message: "Forced boot failure for the eviction smoke." })
+    }
+    return createBrowserApp({
       appId,
       auth: selected === undefined ? "bearer" : "off",
       database:
@@ -101,4 +109,5 @@ startRequestWorker(self, {
       ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
       ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
     })
+  }
 })
