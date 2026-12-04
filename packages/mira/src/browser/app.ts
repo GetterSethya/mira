@@ -1,11 +1,19 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import type { RuleBinding } from "@/app/define-rule.js"
 
 import { applyRulesToCollections, Mira } from "@/app/index.js"
 import type { MigrateOptions } from "@/migrator/types.js"
 import { BrowserPlatform } from "@/platforms/browser.js"
-import { BrowserStorage } from "@/storage/browser.js"
+import {
+  assertAppId,
+  DEFAULT_BROWSER_MAX_STORE_BYTES,
+  DEFAULT_BROWSER_MAX_UPLOAD_BYTES
+} from "@/browser/config.js"
+import { assertBrowserFileCollections } from "@/browser/guards.js"
+import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
+import { makeBrowserStorage } from "@/browser/storage.js"
+import { makeMemoryFileTree } from "@/storage/memory-tree.js"
 import { makeDegradedTelemetryLayerWithWarning } from "@/telemetry/degraded.js"
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
 import type {
@@ -17,6 +25,7 @@ import type { SqliteWasmDatabaseConfig } from "@/databases/sqlite-wasm.js"
 import { SqliteWasmDatabase } from "@/databases/sqlite-wasm.js"
 import { emailOptionsOf } from "@/http/auth-email.js"
 import { BrowserBootError } from "@/http/bridge.js"
+import { MAX_BRIDGE_BODY_BYTES } from "@/http/bridge.js"
 import {
   assertBrowserHost,
   BrowserTelemetryUnavailableError,
@@ -35,8 +44,6 @@ import {
   toMaintainResult,
   toSpanPage
 } from "@/browser/telemetry.js"
-
-const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
 
 const MAX_LOG_ROWS = 10_000
 const MAX_SPAN_ROWS = 5_000
@@ -85,6 +92,16 @@ export interface CreateBrowserAppConfig {
   readonly auth?: "off" | "bearer"
   /** Console by default. `"shared"` persists telemetry in the app database. */
   readonly telemetry?: BrowserTelemetryOptions
+  /**
+   * Request-body ceiling for multipart uploads. Defaults to 9 MiB; must be
+   * greater than 0 and no larger than the 10 MiB bridge cap.
+   */
+  readonly maxUploadBytes?: number
+  /**
+   * Per-app file budget, measured by walking `files/<appId>/` before each
+   * upload. Defaults to 32 MiB.
+   */
+  readonly maxStoreBytes?: number
 }
 
 /**
@@ -101,14 +118,12 @@ export interface BrowserApp {
   fetch(request: Request): Promise<Response>
   dispose(): Promise<void>
   readonly telemetry: BrowserTelemetry
-}
-
-const assertAppId = (appId: string): void => {
-  if (!APP_ID_PATTERN.test(appId)) {
-    throw new BrowserBootError({
-      message: `appId "${appId}" must match [a-z0-9-]{1,32}`
-    })
-  }
+  /**
+   * Delete every file under `files/<appId>/`, including files referenced by
+   * surviving records, and return the deleted count. Recovery action for a
+   * full file budget; it does not clear the database.
+   */
+  clearFiles(): Promise<{ readonly deleted: number }>
 }
 
 const assertSupportedCollections = (
@@ -131,14 +146,6 @@ const assertSupportedCollections = (
           `Collection "${collection.name}" is an auth collection but auth is "off". ` +
           'Pass auth: "bearer" to mount password login.'
       })
-    }
-    for (const [field, property] of Object.entries(collection.schema.properties)) {
-      if (property["x-kind"] === "file") {
-        throw new BrowserUnsupportedFeatureError({
-          feature: "file-field",
-          message: `Field "${collection.name}.${field}" is a file field. File uploads are not supported in the browser slice.`
-        })
-      }
     }
     if (kind === "auth") {
       const options = emailOptionsOf(collection)
@@ -165,6 +172,24 @@ const unsupportedTelemetry = () =>
     message:
       'Persisted telemetry is not enabled. Pass telemetry: { mode: "shared" } to createBrowserApp().'
   })
+
+const collectionsHaveFileFields = (collections: ReadonlyArray<AnyCollectionDef>): boolean => {
+  for (const collection of collections) {
+    for (const property of Object.values(collection.schema.properties)) {
+      if (property["x-kind"] === "file") return true
+    }
+  }
+  return false
+}
+
+/** The host exposes OPFS: a worker navigator with a `storage.getDirectory`. */
+const hasOpfsCapability = (): boolean => {
+  const navigatorValue: unknown = Reflect.get(globalThis, "navigator")
+  if (typeof navigatorValue !== "object" || navigatorValue === null) return false
+  const storage: unknown = Reflect.get(navigatorValue, "storage")
+  if (typeof storage !== "object" || storage === null) return false
+  return typeof Reflect.get(storage, "getDirectory") === "function"
+}
 
 /**
  * Build a Mira app for the in-tab browser backend.
@@ -194,10 +219,39 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
   const rules = config.rules ?? []
   const collections = applyRulesToCollections(config.collections, rules)
 
+  const maxUploadBytes = config.maxUploadBytes ?? DEFAULT_BROWSER_MAX_UPLOAD_BYTES
+  if (
+    !Number.isFinite(maxUploadBytes) ||
+    maxUploadBytes <= 0 ||
+    maxUploadBytes > MAX_BRIDGE_BODY_BYTES
+  ) {
+    throw new BrowserUnsupportedFeatureError({
+      feature: "upload-ceiling",
+      message:
+        `maxUploadBytes must be greater than 0 and no larger than the ${MAX_BRIDGE_BODY_BYTES}-byte bridge cap ` +
+        `(received ${maxUploadBytes}).`
+    })
+  }
+  const maxStoreBytes = config.maxStoreBytes ?? DEFAULT_BROWSER_MAX_STORE_BYTES
+  const hasFileFields = collectionsHaveFileFields(collections)
+  const storageAvailable = config.database.mode === "memory" || hasOpfsCapability()
+  assertBrowserFileCollections({
+    collections,
+    auth,
+    hasFileFields,
+    maxUploadBytes,
+    storageAvailable
+  })
+
+  // The OPFS tree opens nothing until the first file operation; the memory
+  // tree matches the memory database's lifetime.
+  const tree = config.database.mode === "opfs" ? makeOpfsFileTree() : makeMemoryFileTree()
+  const { storage, store } = makeBrowserStorage({ appId: config.appId, tree, maxStoreBytes })
+
   const builder = Mira.builder()
     .platform(BrowserPlatform)
     .database(SqliteWasmDatabase(config.database))
-    .storage(BrowserStorage)
+    .storage(storage)
     .collections(collections)
     .rules(rules)
 
@@ -222,11 +276,14 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
     disableLogger: true,
     routerFeatures: {
       auth: auth === "bearer",
-      files: false,
+      files: hasFileFields,
       emailAuth: false,
       adminRoutes: false,
       telemetryRoutes: false
     },
+    ...(hasFileFields
+      ? { routerLimits: { maxUploadBytes, safeFileTypes: true, rejectFileStrings: true } }
+      : {}),
     ...(internalTelemetryToken === undefined ? {} : { internalTelemetryToken })
   })
 
@@ -264,6 +321,7 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
     ready,
     fetch: (request) => webHandler.handler(request),
     dispose: () => webHandler.dispose(),
+    clearFiles: async () => ({ deleted: await Effect.runPromise(store.clear()) }),
     telemetry:
       telemetryMode === "shared" && telemetryToken !== undefined
         ? {

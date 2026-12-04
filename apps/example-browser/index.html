@@ -50,6 +50,26 @@
     </section>
 
     <section>
+      <h2>Files</h2>
+      <p>
+        <label for="file-input">Attachment</label>
+        <input
+          id="file-input"
+          name="file-input"
+          type="file"
+          accept="image/png,image/jpeg,image/webp,text/plain"
+        />
+      </p>
+      <button id="upload-file" type="button">Upload attachment to a new post</button>
+      <button id="read-file" type="button">Read attachment with protected token</button>
+      <button id="read-file-without-token" type="button">Read attachment without token</button>
+      <button id="delete-post" type="button">Delete last post and read it</button>
+      <button id="clear-files" type="button">Clear all files</button>
+      <p id="file-status" role="status">No file request has run yet.</p>
+      <div id="file-content"></div>
+    </section>
+
+    <section>
       <h2>Posts</h2>
       <p id="result" role="status">No request has run yet.</p>
       <ul id="posts"></ul>

@@ -474,6 +474,8 @@ optimization project.
   `pnpm exec oracle-gaps --package packages/collection --source src/filter/compiler.ts,src/collection/serialize.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`
   and, for the cursor,
   `pnpm exec oracle-gaps --package packages/mira --source src/collection-service/cursor.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`.
+  For the file store,
+  `pnpm exec oracle-gaps --package packages/mira --source src/storage/file-store.ts,src/http/bridge.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`.
   The tests run with `pnpm test:oracles`.
 
 <!-- END @tanstack/oracles -->

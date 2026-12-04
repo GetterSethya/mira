@@ -4,11 +4,18 @@ import { Context, Data, Effect, Layer, Result, Stream } from "effect"
 /**
  * Error raised when a file storage operation fails (disk I/O, permission issues, etc.).
  *
+ * Set `quota: true` when the backend ran out of storage (an origin quota, a
+ * per-app file budget, or a full disk) so the HTTP layer can answer 507 instead
+ * of 502. Backends that cannot tell the two apart omit the marker and keep the
+ * generic 502 mapping.
+ *
  * @example
- * new FileStorageError({ reason: "ENOSPC: no space left on device" })
+ * new FileStorageError({ reason: "ENOSPC: no space left on device", quota: true })
  */
 export class FileStorageError extends Data.TaggedError("FileStorageError")<{
   reason: string
+  /** `true` when the write failed because storage is exhausted. */
+  quota?: boolean
 }> {}
 
 /**
@@ -46,7 +53,7 @@ const isPlatformError = (
  * Effect.gen(function* () {
  *   const storage = yield* FileStorage
  *   const key = yield* storage.upload("path/to/file", stream, "image/jpeg")
- *   const url = storage.url(key)  // synchronous — returns the URL string
+ *   const identifier = storage.url(key)  // synchronous — backend-specific, not fetchable
  *   const data = yield* storage.read(key)
  *   const exists = yield* storage.exists(key)
  *   const files = yield* storage.list("uploads/")
@@ -76,6 +83,11 @@ export class FileStorage extends Context.Service<
       mimeType: string
     ): Effect.Effect<string, E | FileStorageError>
     delete(key: string): Effect.Effect<void, FileStorageError>
+    /**
+     * Return a backend-specific identifier for a key. It is not a fetchable
+     * URL: the local preset returns `/files/<key>`, the browser preset returns
+     * the bare key. Resolve downloads through the record-addressed file route.
+     */
     url(key: string): string
     read(key: string): Effect.Effect<Uint8Array, FileStorageError | FileStorageNotFound>
     exists(key: string): Effect.Effect<boolean, FileStorageError>

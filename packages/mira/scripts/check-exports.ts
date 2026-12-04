@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Schema } from "effect"
 
@@ -77,7 +77,44 @@ const browserLeaks = runtimeEntries.flatMap((entry) => {
   return browserTokens.filter((token) => text.includes(token)).map((token) => `${entry}: ${token}`)
 })
 
-if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingBins.length > 0 || browserLeaks.length > 0) {
+// The browser source graph must not reach the Photon thumbnail module, a
+// server-side file SDK, the Node mail transport, or any `node:` built-in.
+// Scan import specifiers only, so prose in a doc comment cannot trip the guard.
+const browserSourceTokens = ["thumbnail/lazy", "@cf-wasm/photon", "files-sdk", "nodemailer", "node:"]
+
+const collectSourceFiles = (dir: string): ReadonlyArray<string> => {
+  if (!existsSync(dir)) return []
+  const entries = readdirSync(dir, { withFileTypes: true })
+  const files: Array<string> = []
+  for (const entry of entries) {
+    const abs = resolve(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...collectSourceFiles(abs))
+    } else if (entry.isFile() && entry.name.endsWith(".ts")) {
+      files.push(abs)
+    }
+  }
+  return files
+}
+
+const importSpecifierPattern = /(?:import|from|require)\s*\(?\s*["']([^"']+)["']/g
+
+const browserSourceLeaks = collectSourceFiles(resolve(pkgDir, "src", "browser")).flatMap((file) => {
+  const text = readFileSync(file, "utf8")
+  const specifiers = Array.from(text.matchAll(importSpecifierPattern), (match) => match[1] ?? "")
+  return browserSourceTokens
+    .filter((token) => specifiers.some((specifier) => specifier.includes(token)))
+    .map((token) => `${relative(pkgDir, file)}: ${token}`)
+})
+
+if (
+  missing.length > 0 ||
+  stale.length > 0 ||
+  exportDrift.length > 0 ||
+  missingBins.length > 0 ||
+  browserLeaks.length > 0 ||
+  browserSourceLeaks.length > 0
+) {
   if (missing.length > 0) {
     console.error("pack-exports guard failed - missing built files:")
     for (const m of missing) console.error(`  - ${m}`)
@@ -98,6 +135,10 @@ if (missing.length > 0 || stale.length > 0 || exportDrift.length > 0 || missingB
   if (browserLeaks.length > 0) {
     console.error("pack-exports guard failed - browser-only imports leaked into a server entry:")
     for (const item of browserLeaks) console.error(`  - ${item}`)
+  }
+  if (browserSourceLeaks.length > 0) {
+    console.error("pack-exports guard failed - browser source imports a server-only module:")
+    for (const item of browserSourceLeaks) console.error(`  - ${item}`)
   }
   const label = typeof pkg.name === "string" ? pkg.name : "this package"
   console.error(`hint: run "pnpm --filter ${label} build" first`)

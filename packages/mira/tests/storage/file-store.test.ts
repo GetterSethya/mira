@@ -1,0 +1,374 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Result, Stream } from "effect"
+
+import { DEFAULT_BROWSER_MAX_STORE_BYTES } from "@/browser/config.js"
+import { CONTENT_OVERHEAD_BYTES, DEFAULT_MAX_FILE_SIZE } from "@/http/files.js"
+import type { DirectoryNode, FileNode, FileTree, FileWriter } from "@/storage/file-store.js"
+import { makeBrowserFileStore } from "@/storage/file-store.js"
+import { FileStorageError, FileStorageNotFound } from "@/storage/storage.js"
+import { makeMemoryFileTree } from "@/storage/memory-tree.js"
+
+const bytes = (...values: Array<number>) => new Uint8Array(values)
+
+const upload = (store: ReturnType<typeof makeBrowserFileStore>, key: string, data: Uint8Array) =>
+  store.upload(key, Stream.fromArray([data]), "application/octet-stream")
+
+const readAll = <A, E>(effect: Effect.Effect<A, E>) => Effect.result(effect)
+
+const quotaError = () => ({ name: "QuotaExceededError", message: "quota exceeded", code: 22 })
+
+const ioError = () => new Error("tree io failure")
+
+type FailOperation = "root" | "directory" | "file" | "size" | "read" | "write" | "delete" | "entries" | "remove"
+
+interface RecordingTree {
+  readonly tree: FileTree
+  readonly created: ReadonlyArray<string>
+  setFail(operation: FailOperation | undefined): void
+  setQuota(value: number | undefined): void
+}
+
+/**
+ * Wrap the memory tree so a test can see `create: true` directory calls and
+ * inject one adapter failure at a time.
+ */
+const makeRecordingTree = (): RecordingTree => {
+  const inner = makeMemoryFileTree()
+  const created: Array<string> = []
+  let fail: FailOperation | undefined
+  let quota: number | undefined
+
+  const childPath = (base: string, name: string) => (base === "" ? name : `${base}/${name}`)
+
+  const wrapFile = (node: FileNode): FileNode => ({
+    size: () => (fail === "size" ? Promise.reject(ioError()) : node.size()),
+    read: () => (fail === "read" ? Promise.reject(ioError()) : node.read()),
+    openWriter: async (): Promise<FileWriter> => {
+      const writer = await node.openWriter()
+      return {
+        write: (chunk) => (fail === "write" ? Promise.reject(quotaError()) : writer.write(chunk)),
+        close: () => writer.close(),
+        abort: () => writer.abort()
+      }
+    },
+    delete: () => (fail === "delete" ? Promise.reject(ioError()) : node.delete())
+  })
+
+  const wrapDirectory = (node: DirectoryNode, path: string): DirectoryNode => ({
+    directory: async (name, create) => {
+      if (fail === "directory") throw ioError()
+      const child = childPath(path, name)
+      if (create) created.push(child)
+      return wrapDirectory(await node.directory(name, create), child)
+    },
+    file: async (name, create) => {
+      if (fail === "file") throw ioError()
+      return wrapFile(await node.file(name, create))
+    },
+    remove: async (name, recursive) => {
+      if (fail === "remove") throw ioError()
+      return node.remove(name, recursive)
+    },
+    async *entries() {
+      if (fail === "entries") throw ioError()
+      for await (const entry of node.entries()) yield entry
+    }
+  })
+
+  const tree: FileTree = {
+    root: async () => {
+      if (fail === "root") throw ioError()
+      return wrapDirectory(await inner.root(), "")
+    },
+    quota: async () => quota
+  }
+
+  return {
+    tree,
+    created,
+    setFail: (operation) => {
+      fail = operation
+    },
+    setQuota: (value) => {
+      quota = value
+    }
+  }
+}
+
+const failureTag = (result: Result.Result<unknown, unknown>): string => {
+  if (Result.isFailure(result)) {
+    if (typeof result.failure === "object" && result.failure !== null) {
+      const tag = Reflect.get(result.failure, "_tag")
+      if (typeof tag === "string") return tag
+    }
+    return "unknown"
+  }
+  return "success"
+}
+
+const failureQuota = (result: Result.Result<unknown, unknown>): boolean => {
+  if (Result.isFailure(result) && typeof result.failure === "object" && result.failure !== null) {
+    return Reflect.get(result.failure, "quota") === true
+  }
+  return false
+}
+
+describe("browser file store", () => {
+  it.effect("upload, read, exists, list, delete round trip", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+      const data = bytes(1, 2, 3)
+      yield* upload(store, "a/one.png", data)
+      yield* upload(store, "root.png", bytes(4))
+
+      assert.deepStrictEqual(yield* store.read("a/one.png"), data)
+      assert.strictEqual(yield* store.exists("a/one.png"), true)
+      assert.deepStrictEqual(yield* store.list("a/"), ["a/one.png"])
+      assert.deepStrictEqual(yield* store.list(""), ["a/one.png", "root.png"])
+
+      yield* store.delete("a/one.png")
+      assert.strictEqual(yield* store.exists("a/one.png"), false)
+      const after = yield* readAll(store.read("a/one.png"))
+      assert.strictEqual(failureTag(after), "FileStorageNotFound")
+    })
+  )
+
+  it.effect("delete is idempotent", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+      yield* store.delete("missing-key.bin")
+      yield* store.delete("missing-key.bin")
+    })
+  )
+
+  it("url is the bare key", () => {
+    const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+    assert.strictEqual(store.url("4f1c.png"), "4f1c.png")
+  })
+
+  it.effect("list of a missing prefix creates no directory", () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingTree()
+      const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree })
+      yield* upload(store, "root.png", bytes(1))
+      const before = recording.created.length
+      assert.deepStrictEqual(yield* store.list("missing/"), [])
+      assert.deepStrictEqual(yield* store.list("_thumbs/root.png/"), [])
+      assert.deepStrictEqual(yield* store.list("root.png/"), [])
+      assert.strictEqual(recording.created.length, before)
+    })
+  )
+
+  it.effect("unsafe keys fail before any tree call", () =>
+    Effect.gen(function* () {
+      const unsafeKeys = ["", ".", "..", "a/../b", "../a", "a\\b", "a\u0000b", "/a", "a/", "a..b", "a//b"]
+      for (const key of unsafeKeys) {
+        const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+        const uploadResult = yield* readAll(upload(store, key, bytes(1)))
+        const readResult = yield* readAll(store.read(key))
+        const existsResult = yield* readAll(store.exists(key))
+        const deleteResult = yield* readAll(store.delete(key))
+        const listResult = yield* readAll(store.list(`${key}/`))
+        assert.strictEqual(failureTag(uploadResult), "FileStorageError")
+        assert.strictEqual(failureTag(readResult), "FileStorageError")
+        assert.strictEqual(failureTag(existsResult), "FileStorageError")
+        assert.strictEqual(failureTag(deleteResult), "FileStorageError")
+        assert.strictEqual(failureTag(listResult), "FileStorageError")
+      }
+    })
+  )
+
+  it.effect("a writer quota error is a quota-marked storage error with no key", () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingTree()
+      const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree })
+      recording.setFail("write")
+      const result = yield* readAll(upload(store, "quota.png", bytes(1)))
+      assert.strictEqual(failureTag(result), "FileStorageError")
+      assert.strictEqual(failureQuota(result), true)
+      recording.setFail(undefined)
+      assert.strictEqual(yield* store.exists("quota.png"), false)
+    })
+  )
+
+  it.effect("budget walk rejects a new key over the cap and keeps existing bytes", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({
+        appId: "app-a",
+        tree: makeMemoryFileTree(),
+        maxStoreBytes: 10
+      })
+      yield* upload(store, "a.bin", new Uint8Array(5))
+      const result = yield* readAll(upload(store, "b.bin", new Uint8Array(6)))
+      assert.strictEqual(failureTag(result), "FileStorageError")
+      assert.strictEqual(failureQuota(result), true)
+      assert.strictEqual(yield* store.exists("a.bin"), true)
+      assert.strictEqual(yield* store.exists("b.bin"), false)
+    })
+  )
+
+  it.effect("same-key overwrite subtracts the old node", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({
+        appId: "app-a",
+        tree: makeMemoryFileTree(),
+        maxStoreBytes: 10
+      })
+      yield* upload(store, "a.bin", new Uint8Array(5))
+      yield* upload(store, "a.bin", new Uint8Array(6))
+      assert.strictEqual((yield* store.read("a.bin")).byteLength, 6)
+    })
+  )
+
+  it.effect("new-key replacement beside the old file returns 507 until delete", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({
+        appId: "app-a",
+        tree: makeMemoryFileTree(),
+        maxStoreBytes: 10
+      })
+      yield* upload(store, "a.bin", new Uint8Array(5))
+      yield* upload(store, "b.bin", new Uint8Array(5))
+      const replacement = yield* readAll(upload(store, "c.bin", new Uint8Array(1)))
+      assert.strictEqual(failureTag(replacement), "FileStorageError")
+      assert.strictEqual(failureQuota(replacement), true)
+      yield* store.delete("a.bin")
+      yield* upload(store, "c.bin", new Uint8Array(1))
+      assert.strictEqual(yield* store.exists("c.bin"), true)
+    })
+  )
+
+  it.effect("a reported quota caps at one quarter", () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingTree()
+      recording.setQuota(20)
+      const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree, maxStoreBytes: 100 })
+      const result = yield* readAll(upload(store, "big.bin", new Uint8Array(6)))
+      assert.strictEqual(failureTag(result), "FileStorageError")
+      assert.strictEqual(failureQuota(result), true)
+    })
+  )
+
+  it.effect("an effective cap of zero rejects every upload", () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingTree()
+      recording.setQuota(0)
+      const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree, maxStoreBytes: 100 })
+      const result = yield* readAll(upload(store, "tiny.bin", new Uint8Array(1)))
+      assert.strictEqual(failureTag(result), "FileStorageError")
+      assert.strictEqual(failureQuota(result), true)
+    })
+  )
+
+  it.effect("clear returns the file count and leaves the tree empty", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+      yield* upload(store, "a/one.bin", bytes(1))
+      yield* upload(store, "two.bin", bytes(2))
+      assert.strictEqual(yield* store.clear(), 2)
+      assert.deepStrictEqual(yield* store.list(""), [])
+    })
+  )
+
+  it.effect("clear reclaims the budget", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({
+        appId: "app-a",
+        tree: makeMemoryFileTree(),
+        maxStoreBytes: 10
+      })
+      yield* upload(store, "a.bin", new Uint8Array(5))
+      yield* upload(store, "b.bin", new Uint8Array(5))
+      const blocked = yield* readAll(upload(store, "c.bin", new Uint8Array(1)))
+      assert.strictEqual(failureQuota(blocked), true)
+      assert.strictEqual(yield* store.clear(), 2)
+      const after = yield* readAll(upload(store, "c.bin", new Uint8Array(1)))
+      assert.strictEqual(failureTag(after), "success")
+    })
+  )
+
+  it.effect("generic tree I/O failures map to FileStorageError", () =>
+    Effect.gen(function* () {
+      const scenarios: ReadonlyArray<{
+        readonly operation: FailOperation
+        readonly run: (store: ReturnType<typeof makeBrowserFileStore>) => Effect.Effect<unknown, FileStorageError | FileStorageNotFound>
+      }> = [
+        {
+          operation: "file",
+          run: (store) => upload(store, "x.bin", bytes(1))
+        },
+        {
+          operation: "read",
+          run: (store) => store.read("x.bin")
+        },
+        {
+          operation: "file",
+          run: (store) => store.exists("x.bin")
+        },
+        {
+          operation: "delete",
+          run: (store) => store.delete("x.bin")
+        },
+        {
+          operation: "entries",
+          run: (store) => store.list("")
+        }
+      ]
+
+      for (const scenario of scenarios) {
+        const recording = makeRecordingTree()
+        const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree })
+        yield* upload(store, "x.bin", bytes(1))
+        recording.setFail(scenario.operation)
+        const result = yield* readAll(scenario.run(store))
+        assert.strictEqual(failureTag(result), "FileStorageError")
+        recording.setFail(undefined)
+      }
+    })
+  )
+
+  it.effect("a missing app namespace is empty without creating a directory", () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingTree()
+      const store = makeBrowserFileStore({ appId: "app-a", tree: recording.tree })
+      assert.strictEqual(recording.created.length, 0)
+      assert.strictEqual(yield* store.exists("x.bin"), false)
+      assert.deepStrictEqual(yield* store.list(""), [])
+      yield* store.delete("x.bin")
+      assert.strictEqual(recording.created.length, 0)
+    })
+  )
+
+  it.effect("missing read stays NotFound, missing exists false, missing list empty, delete succeeds", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
+      const readResult = yield* readAll(store.read("missing.bin"))
+      assert.strictEqual(failureTag(readResult), "FileStorageNotFound")
+      assert.ok(Result.isFailure(readResult))
+      const failure = readResult.failure
+      if (typeof failure === "object" && failure !== null) {
+        assert.strictEqual(Reflect.get(failure, "key"), "missing.bin")
+      }
+      assert.strictEqual(yield* store.exists("missing.bin"), false)
+      assert.deepStrictEqual(yield* store.list("missing/"), [])
+      yield* store.delete("missing.bin")
+    })
+  )
+})
+
+describe("browser file store constants", () => {
+  it("the browser defaults match the shared server limits", () => {
+    assert.strictEqual(DEFAULT_BROWSER_MAX_STORE_BYTES, 32 * 1024 * 1024)
+    assert.strictEqual(CONTENT_OVERHEAD_BYTES, 1024 * 1024)
+    assert.strictEqual(DEFAULT_MAX_FILE_SIZE, 8 * 1024 * 1024)
+  })
+})
+
+describe("FileStorageError quota marker", () => {
+  it("keeps the quota marker on the typed error", () => {
+    const error = new FileStorageError({ reason: "full", quota: true })
+    assert.strictEqual(error.quota, true)
+    const missing = new FileStorageNotFound({ key: "a" })
+    assert.strictEqual(missing._tag, "FileStorageNotFound")
+  })
+})

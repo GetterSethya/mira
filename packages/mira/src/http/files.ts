@@ -36,17 +36,42 @@ export const MAX_FIELD_SIZE = 64 * 1024
 const utf8 = new TextEncoder()
 
 /**
- * Request-level byte budget for a collection: the smaller of the global ceiling
- * and the content overhead plus the sum of every file field's own limit.
+ * Browser-safe key extensions. The browser backend derives the extension from
+ * the validated upload MIME type, never from the client filename, so a field
+ * that allows `image/png` cannot end up serving as HTML because the upload was
+ * named `x.html`. Unknown types fall back to `bin`.
  */
-export function uploadBudget(schema: CollectionSchema) {
+const BROWSER_MIME_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "application/pdf": "pdf",
+  "text/plain": "txt",
+  "application/json": "json"
+}
+
+/** A single alphanumeric extension is the only server suffix kept as-is. */
+const SAFE_SERVER_EXTENSION = /^[A-Za-z0-9]+$/
+
+/**
+ * Request-level byte budget for a collection: the smaller of the global ceiling,
+ * the optional transport ceiling, and the content overhead plus the sum of
+ * every file field's own limit.
+ */
+export function uploadBudget(schema: CollectionSchema, maxUploadBytes?: number) {
   let filesBudget = 0
   for (const prop of Object.values(schema.properties)) {
     if (prop["x-kind"] === "file") {
       filesBudget += prop["x-maxSize"] ?? DEFAULT_MAX_FILE_SIZE
     }
   }
-  return Math.min(GLOBAL_MAX_UPLOAD_BYTES, CONTENT_OVERHEAD_BYTES + filesBudget)
+  return Math.min(
+    GLOBAL_MAX_UPLOAD_BYTES,
+    maxUploadBytes ?? GLOBAL_MAX_UPLOAD_BYTES,
+    CONTENT_OVERHEAD_BYTES + filesBudget
+  )
 }
 
 /**
@@ -85,14 +110,43 @@ function multipartErrorToCollectionError(collectionName: string, budget: number,
   }
 }
 
-export const makeFileKey = (originalFilename: string) =>
+/**
+ * Generate a one-segment storage key.
+ *
+ * The server path (`options.safeExtension` unset or `false`) keeps the original
+ * filename's extension when it is a single alphanumeric segment, so `mp4`,
+ * `mp3`, and `wav` survive; a separator or anything else becomes `bin`.
+ *
+ * The browser path (`options.safeExtension: true`) derives the extension from
+ * the validated MIME type through the fixed browser map and ignores the
+ * filename entirely.
+ */
+export const makeFileKey = (
+  originalFilename: string,
+  mimeType?: string,
+  options?: { readonly safeExtension?: boolean }
+) =>
   Effect.gen(function* () {
     const crypto = yield* CryptoService
     const uuid = yield* crypto.randomUUID()
-    const dotIdx = originalFilename.lastIndexOf(".")
-    const ext = dotIdx !== -1 ? originalFilename.slice(dotIdx + 1) : "bin"
-    return `${uuid}.${ext}`
+    const extension = options?.safeExtension === true
+      ? browserExtension(mimeType)
+      : serverExtension(originalFilename)
+    return `${uuid}.${extension}`
   })
+
+function browserExtension(mimeType: string | undefined) {
+  if (mimeType === undefined) return "bin"
+  const mapped = BROWSER_MIME_EXTENSIONS[mimeType]
+  return mapped ?? "bin"
+}
+
+function serverExtension(originalFilename: string) {
+  const dotIdx = originalFilename.lastIndexOf(".")
+  if (dotIdx === -1) return "bin"
+  const ext = originalFilename.slice(dotIdx + 1).toLowerCase()
+  return SAFE_SERVER_EXTENSION.test(ext) ? ext : "bin"
+}
 
 /**
  * Enforce a per-file `maxSize` while fully draining the stream, and account
@@ -140,7 +194,12 @@ function withSizeLimit<E>(
 export function processMultipartUpload(
   request: HttpServerRequest.HttpServerRequest,
   schema: CollectionSchema,
-  collectionName: string
+  collectionName: string,
+  options?: {
+    readonly maxUploadBytes?: number
+    readonly safeFileTypes?: boolean
+    readonly rejectFileStrings?: boolean
+  }
 ) {
   return Effect.gen(function* () {
     const ct = request.headers["content-type"] ?? ""
@@ -151,7 +210,7 @@ export function processMultipartUpload(
       })
     }
 
-    const budget = uploadBudget(schema)
+    const budget = uploadBudget(schema, options?.maxUploadBytes)
 
     // Reject an over-budget body from its declared length before reading a
     // single byte.
@@ -171,7 +230,11 @@ export function processMultipartUpload(
     // (including a client disconnect) all of them are removed, so a partial or
     // aborted upload never leaves orphaned files behind.
     const createdKeys = yield* Ref.make<ReadonlyArray<string>>([])
+    // Only keys that were fully written and not deleted for an over-limit part.
+    // The route uses these to delete the keys of a rejected create or update.
+    const uploadedKeys = yield* Ref.make<ReadonlyArray<string>>([])
     const requestBytes = yield* Ref.make(0)
+    const seenFileFields = new Set<string>()
 
     const deleteCreated = Ref.get(createdKeys).pipe(
       Effect.flatMap((keys) =>
@@ -200,6 +263,13 @@ export function processMultipartUpload(
                   issues: [`Field "${part.key}" is not a file field`]
                 })
               }
+              if (seenFileFields.has(part.key)) {
+                return yield* new ValidationError({
+                  collection: collectionName,
+                  issues: [`Duplicate file part for field "${part.key}"`]
+                })
+              }
+              seenFileFields.add(part.key)
 
               const allowedMimes = prop["x-mimeTypes"]
               if (allowedMimes !== undefined && allowedMimes.length > 0 && !allowedMimes.includes(part.contentType)) {
@@ -211,7 +281,9 @@ export function processMultipartUpload(
                 })
               }
 
-              const key = yield* makeFileKey(part.name)
+              const key = yield* makeFileKey(part.name, part.contentType, {
+                safeExtension: options?.safeFileTypes === true
+              })
               yield* Ref.update(createdKeys, (ks) => [...ks, key])
               const mappedContent = part.content.pipe(
                 Stream.mapError((e) => multipartErrorToCollectionError(collectionName, budget, e))
@@ -229,8 +301,17 @@ export function processMultipartUpload(
                 yield* Ref.update(violation, (v) => (v === null ? { field: part.key, maxSize } : v))
               } else {
                 fileKeys[part.key] = key
+                yield* Ref.update(uploadedKeys, (ks) => [...ks, key])
               }
             } else if (Multipart.isField(part)) {
+              if (options?.rejectFileStrings === true && schema.properties[part.key]?.["x-kind"] === "file") {
+                return yield* new ValidationError({
+                  collection: collectionName,
+                  issues: [
+                    `Field "${part.key}" is a file field; send it as a multipart file part`
+                  ]
+                })
+              }
               const bytes = utf8.encode(part.value).byteLength
               const requestTotal = yield* Ref.updateAndGet(requestBytes, (n) => n + bytes)
               if (bytes > MAX_FIELD_SIZE) {
@@ -258,7 +339,8 @@ export function processMultipartUpload(
         })
       }
 
-      return { ...fields, ...fileKeys }
+      const keys = yield* Ref.get(uploadedKeys)
+      return { body: { ...fields, ...fileKeys }, uploadedKeys: keys }
     }).pipe(
       // A missing/empty multipart boundary surfaces as an untyped defect (the
       // parser dies) rather than a typed stream error. Convert any unhandled

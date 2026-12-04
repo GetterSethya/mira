@@ -14,7 +14,7 @@
     "pack:smoke": "node scripts/pack-smoke.ts",
     "benchmark:platforms": "pnpm --filter mira-benchmarks bench",
     "lint": "pnpm --filter @gettersethya/mira-landing exec svelte-kit sync && effect-tsgo oxlint -c .oxlintrc.json --deny-warnings .",
-    "lint:oracles": "eslint -c eslint.oracle.config.mjs packages/collection/tests packages/mira/tests/collection-service/cursor.oracle.ts packages/collection/src/filter/compiler.ts packages/collection/src/collection/serialize.ts packages/mira/src/collection-service/cursor.ts packages/mira/src/collection-service/decode.ts",
+    "lint:oracles": "eslint -c eslint.oracle.config.mjs packages/collection/tests packages/mira/tests/collection-service/cursor.oracle.ts packages/mira/tests/storage/file-store.oracle.ts packages/collection/src/filter/compiler.ts packages/collection/src/collection/serialize.ts packages/mira/src/collection-service/cursor.ts packages/mira/src/collection-service/decode.ts packages/mira/src/storage/file-store.ts packages/mira/src/storage/quota.ts packages/mira/src/http/bridge.ts",
     "test:oracles": "pnpm --filter @gettersethya/mira-collection exec vitest run --config vitest.oracle.config.ts && pnpm --filter @gettersethya/mira exec vitest run --config vitest.oracle.config.ts",
     "release:alpha": "node scripts/release.ts alpha",
     "release:stable": "node scripts/release.ts stable",

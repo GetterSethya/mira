@@ -47,8 +47,11 @@ export interface MiraPlatform {
   layer: Layer.Layer<PlatformServices>
   runMain: (effect: Effect.Effect<never, never, never>) => void
   /**
-   * Optional platform image backend. Defaults to the Photon layer. Bun supplies
-   * a native `Bun.Image` layer for contain/fill specs.
+   * Optional platform image backend. When a collection declares a file field the
+   * app builder uses this layer, or the no-op layer when it is omitted. With no
+   * file field it always uses the no-op layer. Node supplies the lazy Photon
+   * layer, Bun supplies a native `Bun.Image` layer for contain/fill specs, and
+   * the browser platform supplies the no-op layer.
    */
   readonly thumbnailLayer?: Layer.Layer<ThumbnailService>
 }

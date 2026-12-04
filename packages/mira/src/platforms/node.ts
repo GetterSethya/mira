@@ -5,6 +5,7 @@ import type { MiraPlatform } from "@/app/types.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { NodeHttpServerFactoryLayer } from "@/http/server-factory-node.js"
+import { ThumbnailServicePhotonLive } from "@/thumbnail/lazy.js"
 import { NodeMailTransportLayer } from "./node-email.js"
 
 /**
@@ -30,7 +31,8 @@ export const NodePlatformLayer = Layer.mergeAll(
 
 /**
  * Node.js platform preset combining the platform layer with auth services.
- * Also re-exports `NodeRuntime` for custom main functions.
+ * Also supplies the lazy Photon thumbnail backend and re-exports `NodeRuntime`
+ * for custom main functions.
  *
  * @example
  * Mira.builder()
@@ -47,6 +49,7 @@ export const NodePlatformLayer = Layer.mergeAll(
 export const NodePlatform: MiraPlatform = {
   layer: Layer.mergeAll(NodePlatformLayer, NodeAuthServiceLayer),
   runMain: (effect) => NodeRuntime.runMain(effect),
+  thumbnailLayer: ThumbnailServicePhotonLive
 }
 
 /**

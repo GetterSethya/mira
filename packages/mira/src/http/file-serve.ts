@@ -9,6 +9,7 @@ import { Dialect } from "@/dialect/dialect.js"
 import { Repository } from "@/repository/repository.js"
 import { enforcerForAction } from "@/rule/enforcer.js"
 import { FileStorage } from "@/storage/storage.js"
+import type { FileStorageError } from "@/storage/storage.js"
 import { parseThumbSpec, ThumbnailService } from "@/thumbnail/types.js"
 
 import { verifyFileToken } from "./auth.js"
@@ -34,6 +35,21 @@ const MIME_MAP: Record<string, string> = {
   wav: "audio/wav",
   bin: "application/octet-stream"
 }
+
+/**
+ * Types that can execute as a document, SVG, script, or XML on the app origin.
+ * The browser host serves these as `application/octet-stream` so a key set
+ * outside the upload path cannot become active content.
+ */
+const ACTIVE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+  "application/javascript",
+  "text/javascript",
+  "application/xml",
+  "text/xml"
+])
 
 function mimeFromKey(key: string): string {
   const ext = key.split(".").pop()?.toLowerCase() ?? ""
@@ -69,9 +85,29 @@ function getQueryParam(req: HttpServerRequest.HttpServerRequest, name: string): 
   return new URLSearchParams(queryStr).get(name) ?? undefined
 }
 
+/** Host-specific download behavior. The server leaves both switches unset. */
+export interface FileServeOptions {
+  /** Replace an active MIME type with `application/octet-stream`. */
+  readonly safeFileTypes?: boolean
+}
+
+function storageErrorResponse(error: { readonly reason: string; readonly quota?: boolean }) {
+  if (error.quota === true) {
+    return HttpServerResponse.jsonUnsafe(
+      { error: "insufficient_storage", reason: error.reason },
+      { status: 507 }
+    )
+  }
+  return HttpServerResponse.jsonUnsafe(
+    { error: "storage_error", reason: error.reason },
+    { status: 502 }
+  )
+}
+
 export function makeFileServeRoute(
   collections: ReadonlyArray<AnyCollectionDef>,
-  adminCollections: ReadonlyArray<string> = []
+  adminCollections: ReadonlyArray<string> = [],
+  options?: FileServeOptions
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   never,
@@ -103,8 +139,13 @@ export function makeFileServeRoute(
     }
 
     return Effect.flatMap(HttpServerRequest.HttpServerRequest, (req) =>
-      Effect.catchCause(serveFile(collection, recordId, filename, req, adminSet), () =>
-        Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "internal" }, { status: 500 }))
+      serveFile(collection, recordId, filename, req, adminSet, options).pipe(
+        Effect.catchTag("FileStorageError", (error) =>
+          Effect.succeed(storageErrorResponse(error))
+        ),
+        Effect.catchCause(() =>
+          Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "internal" }, { status: 500 }))
+        )
       )
     )
   })
@@ -115,8 +156,9 @@ function serveFile(
   recordId: string,
   filename: string,
   req: HttpServerRequest.HttpServerRequest,
-  adminSet: ReadonlySet<string>
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, FileServeServices> {
+  adminSet: ReadonlySet<string>,
+  options?: FileServeOptions
+): Effect.Effect<HttpServerResponse.HttpServerResponse, FileStorageError, FileServeServices> {
   return Effect.gen(function* () {
     const config = yield* AppConfig
     const jwtSecret = Redacted.value(config.jwtSecret)
@@ -142,23 +184,22 @@ function serveFile(
     }
     const record = rows[0]
 
-    // Step 3: find the file field whose stored value equals `filename`
-    let fieldName: string | undefined
-    let fieldProp: (typeof collection.schema.properties)[string] | undefined
+    // Step 3: collect every file field whose stored value equals `filename`.
+    // Do not stop at the first match: the same key can appear in a public field
+    // and a protected field, and any protected match still requires a token.
+    const matchedProps: Array<(typeof collection.schema.properties)[string]> = []
     for (const [k, prop] of Object.entries(collection.schema.properties)) {
       if (prop["x-kind"] === "file" && record[k] === filename) {
-        fieldName = k
-        fieldProp = prop
-        break
+        matchedProps.push(prop)
       }
     }
 
-    if (fieldName === undefined || fieldProp === undefined) {
+    if (matchedProps.length === 0) {
       return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })
     }
 
     // Step 4: protected field — verify token and enforce view rule
-    if (fieldProp["x-protected"] === true) {
+    if (matchedProps.some((prop) => prop["x-protected"] === true)) {
       const tokenParam = getQueryParam(req, "token")
       if (tokenParam === undefined) {
         return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
@@ -215,22 +256,29 @@ function serveFile(
 
     // Steps 5-8: derive MIME, handle thumbnail with persistent cache, serve bytes
     const mimeType = mimeFromKey(filename)
+    const servedMimeType =
+      options?.safeFileTypes === true && ACTIVE_MIME_TYPES.has(mimeType)
+        ? "application/octet-stream"
+        : mimeType
     const rawThumb = getQueryParam(req, "thumb")
     const thumbSpec = rawThumb !== undefined ? parseThumbSpec(rawThumb) : null
+
+    const readOrMissing = (key: string) =>
+      fileStorage
+        .read(key)
+        .pipe(Effect.catchTag("FileStorageNotFound", () => Effect.succeed(null)))
 
     let bytes: Uint8Array
 
     if (thumbSpec !== null && rawThumb !== undefined && thumbSvc.supported(mimeType)) {
       const cacheKey = `_thumbs/${filename}/${rawThumb}`
       const hit = yield* fileStorage.exists(cacheKey).pipe(Effect.orElseSucceed(() => false))
+      const cached = hit ? yield* readOrMissing(cacheKey) : null
 
-      if (hit) {
-        bytes = yield* fileStorage.read(cacheKey).pipe(Effect.orDie)
+      if (cached !== null) {
+        bytes = cached
       } else {
-        const original = yield* fileStorage.read(filename).pipe(
-          Effect.catchTag("FileStorageNotFound", () => Effect.succeed(null)),
-          Effect.orDie
-        )
+        const original = yield* readOrMissing(filename)
         if (original === null) {
           return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })
         }
@@ -244,10 +292,7 @@ function serveFile(
         bytes = resized
       }
     } else {
-      const result = yield* fileStorage.read(filename).pipe(
-        Effect.catchTag("FileStorageNotFound", () => Effect.succeed(null)),
-        Effect.orDie
-      )
+      const result = yield* readOrMissing(filename)
       if (result === null) {
         return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })
       }
@@ -257,10 +302,10 @@ function serveFile(
     return HttpServerResponse.uint8Array(bytes, {
       status: 200,
       headers: {
-        "content-type": mimeType,
+        "content-type": servedMimeType,
         "x-content-type-options": "nosniff",
         "content-disposition": `attachment; filename="${dispositionFilename(filename)}"`
       }
     })
-  }).pipe(Effect.orDie)
+  })
 }

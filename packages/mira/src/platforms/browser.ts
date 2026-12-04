@@ -6,6 +6,7 @@ import { CryptoService } from "@/crypto/crypto.js"
 import { MailTransport } from "@/email/types.js"
 import { AuthService } from "@/http/auth.js"
 import { HttpServerFactory } from "@/http/server-factory.js"
+import { ThumbnailServiceNoopLive } from "@/thumbnail/types.js"
 
 import { browserPasswordLayer } from "@/browser/password-pbkdf2.js"
 
@@ -90,10 +91,13 @@ export const BrowserPlatformLayer = Layer.mergeAll(
  *
  * `runMain` exists only to satisfy the platform contract; the browser API never
  * calls it. The app handler is created through `MiraApp.buildWebHandler()`.
+ * The thumbnail backend is the no-op layer: the browser never loads Photon and
+ * `?thumb=` returns the original bytes.
  */
 export const BrowserPlatform: MiraPlatform = {
   layer: BrowserPlatformLayer,
   runMain: () => {
     throw unsupportedServe()
-  }
+  },
+  thumbnailLayer: ThumbnailServiceNoopLive
 }

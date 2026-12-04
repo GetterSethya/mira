@@ -1293,11 +1293,18 @@ function makeCollectionServiceLayerWith(
           return { value, afterCommit: cleanup }
         })
 
-      const updateOne = (collection: AnyCollectionDef, id: string, data: RepoRecord, ctx: RequestCtx) =>
+      // Bulk entries defer file cleanup to their caller's transaction. The
+      // single-record `update` path still runs it inline-on-commit through the
+      // batcher, which executes `afterCommit` after its own transaction.
+      const updateOne = (
+        collection: AnyCollectionDef,
+        id: string,
+        data: RepoRecord,
+        ctx: RequestCtx
+      ) =>
         Effect.gen(function* () {
           const prepared = yield* prepareUpdate(collection, id, data, ctx)
-          const result = yield* executeUpdate(prepared, false)
-          return result.value
+          return yield* executeUpdate(prepared, true)
         }).pipe(
           withSpanWhenEnabled(
             "collection.update",
@@ -1340,8 +1347,9 @@ function makeCollectionServiceLayerWith(
 
       // Same transaction contract as createMany: one BEGIN, every per-record
       // update (validation, rule check against the merged row, credentials,
-      // hashing, file cleanup), COMMIT only if all succeed. A 404/403/422 on any
-      // entry rolls back the updates already applied.
+      // hashing), COMMIT only if all succeed. File cleanup is collected from
+      // each entry and runs only after the commit, so a 404/403/422 on any entry
+      // rolls back both the rows already updated and any queued file deletion.
       const updateMany = (
         collection: AnyCollectionDef,
         updates: ReadonlyArray<{ id: string; data: RepoRecord }>,
@@ -1351,11 +1359,15 @@ function makeCollectionServiceLayerWith(
           if (collection.schema["x-collection-kind"] === "view") {
             return yield* new ReadOnlyError({ collection: collection.name })
           }
-          return yield* sql.withTransaction(
+          const results = yield* sql.withTransaction(
             Effect.forEach(updates, (update) => updateOne(collection, update.id, update.data, ctx), {
               concurrency: 1
             })
           )
+          // The transaction committed; only now may files referenced by the
+          // replaced rows be deleted.
+          yield* Effect.forEach(results, (result) => result.afterCommit, { concurrency: 1 })
+          return results.map((result) => result.value)
         }).pipe(
           withSpanWhenEnabled(
             "collection.updateMany",
@@ -1495,7 +1507,7 @@ function makeCollectionServiceLayerWith(
       const deleteOne = (collection: AnyCollectionDef, id: string, ctx: RequestCtx) =>
         Effect.gen(function* () {
           const prepared = yield* prepareDelete(collection, id, ctx)
-          yield* executeDelete(prepared, false)
+          return yield* executeDelete(prepared, true)
         }).pipe(
           withSpanWhenEnabled(
             "collection.delete",
@@ -1544,9 +1556,14 @@ function makeCollectionServiceLayerWith(
           if (collection.schema["x-collection-kind"] === "view") {
             return yield* new ReadOnlyError({ collection: collection.name })
           }
-          yield* sql.withTransaction(Effect.forEach(ids, (id) => deleteOne(collection, id, ctx), { concurrency: 1 }))
-          // Every id succeeded (otherwise the transaction rolled back), so the
-          // input order is also the order of the rows that were actually deleted.
+          const results = yield* sql.withTransaction(
+            Effect.forEach(ids, (id) => deleteOne(collection, id, ctx), { concurrency: 1 })
+          )
+          // Every id succeeded (otherwise the transaction rolled back), so no
+          // file is deleted for a rolled-back row. Run the collected cleanup
+          // only after the commit.
+          yield* Effect.forEach(results, (result) => result.afterCommit, { concurrency: 1 })
+          // The input order is also the order of the rows that were deleted.
           return ids
         }).pipe(
           withSpanWhenEnabled(

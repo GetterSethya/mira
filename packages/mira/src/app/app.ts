@@ -24,7 +24,7 @@ import { defaultCorsConfig, makeCorsMiddleware } from "@/http/cors.js"
 import { ipAnnotationMiddleware } from "@/http/ip-middleware.js"
 import { makePortRetryServerLayer } from "@/http/port-retry.js"
 import { makeCollectionRouter } from "@/http/router.js"
-import type { RouterFeatures } from "@/http/router.js"
+import type { RouterFeatures, RouterLimits } from "@/http/router.js"
 import { telemetryLogsRoute, telemetryMaintainRoute, telemetrySpansRoute } from "@/http/telemetry-routes.js"
 import { HttpServerFactory } from "@/http/server-factory.js"
 import { TokenStoreLive } from "@/http/token-store.js"
@@ -41,7 +41,6 @@ import {
 import { RateLimiterLive, RateLimitKeySecretLive, SqlRateLimitStoreLive } from "@/rate-limit/sql.js"
 import { RepositoryLive } from "@/repository/repository.js"
 import { enableSchemaJit } from "@/schema-compiler/index.js"
-import { ThumbnailServicePhotonLive } from "@/thumbnail/lazy.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/types.js"
 
 import type { MiraAppConfig } from "./builder.js"
@@ -161,6 +160,12 @@ export interface WebHandlerOptions {
   disableLogger?: boolean
   /** Optional route-group overrides, used by the in-tab browser backend. */
   routerFeatures?: Partial<RouterFeatures>
+  /**
+   * Optional per-route limits, used by the in-tab browser backend for the
+   * multipart upload budget and the strict file-key/MIME rules. Omitted by the
+   * network server, which keeps the server defaults.
+   */
+  routerLimits?: RouterLimits
   /**
    * Mount private `__mira/telemetry/*` routes on the returned Fetch handler.
    * The token is checked from the `x-mira-telemetry-token` header. `serve()`
@@ -304,16 +309,17 @@ export class MiraApp<R = never, Telemetry = never> {
     const extrasLayer = pluginLayers.length > 0 ? pluginLayers.reduce((acc, l) => Layer.merge(acc, l)) : Layer.empty
 
     // Foundation: database + storage + thumbnails + telemetry, wired on platform.
-    // Platforms may supply a native thumbnail backend; Photon is the default,
-    // but there is no reason to load an image backend when no collection can
-    // store a file. `ThumbnailServicePhotonLive` is the lazy layer: it imports
-    // `@cf-wasm/photon` only when the layer is actually built, so an app with no
-    // file fields never pays the WASM module-init cost.
+    // A platform supplies a native thumbnail backend; when a collection can
+    // store a file the app uses it, otherwise (or when the platform omitted it)
+    // the no-op layer is used. `app.ts` imports only the no-op, so the browser
+    // source graph never reaches Photon; `NodePlatform` supplies the lazy
+    // Photon layer and an app with no file fields never pays its WASM cost.
     const hasFileFields = allCollections.some((collection) =>
       Object.values(collection.schema.properties).some((prop) => prop["x-kind"] === "file")
     )
-    const thumbnailLayer =
-      platform.thumbnailLayer ?? (hasFileFields ? ThumbnailServicePhotonLive : ThumbnailServiceNoopLive)
+    const thumbnailLayer = hasFileFields
+      ? (platform.thumbnailLayer ?? ThumbnailServiceNoopLive)
+      : ThumbnailServiceNoopLive
     // Shared-mode telemetry reuses the application `SqlClient` and `Dialect`.
     // Providing the database layer here only satisfies that requirement; it does
     // not hide `TelemetryStore`, because the telemetry layer uses
@@ -432,10 +438,10 @@ export class MiraApp<R = never, Telemetry = never> {
    * Assemble every HTTP route the app serves. Shared by `buildLayer` (network
    * server) and `buildWebHandler` (browser Fetch handler).
    */
-  #buildRoutes(routerFeatures?: Partial<RouterFeatures>) {
+  #buildRoutes(routerFeatures?: Partial<RouterFeatures>, limits?: RouterLimits) {
     const allCollections = this.#getAllCollections()
     const adminCollections = this.#getAdminCollections().map((c) => c.name)
-    const collectionRoutes = makeCollectionRouter(allCollections, adminCollections, routerFeatures)
+    const collectionRoutes = makeCollectionRouter(allCollections, adminCollections, routerFeatures, limits)
     const pluginRoutes: ReadonlyArray<AnyRoute> = this.#extras.flatMap((p) =>
       typeof p.routes === "function" ? p.routes(allCollections) : (p.routes ?? [])
     )
@@ -481,7 +487,7 @@ export class MiraApp<R = never, Telemetry = never> {
    * worker. It does not install CORS or the IP-annotation middleware; those are
    * server concerns. `serve()` keeps its existing middleware.
    *
-   * @param options - Optional access-log and route-group overrides
+   * @param options - Optional access-log, route-group, and router-limit overrides
    * @returns `{ handler, dispose }` where `handler` maps a `Request` to a `Response`
    *
    * @example
@@ -490,7 +496,10 @@ export class MiraApp<R = never, Telemetry = never> {
    * await dispose()
    */
   buildWebHandler(options?: WebHandlerOptions) {
-    const collectionRoutes = this.#buildRoutes(options?.routerFeatures)
+    const collectionRoutes =
+      options?.routerLimits === undefined
+        ? this.#buildRoutes(options?.routerFeatures)
+        : this.#buildRoutes(options?.routerFeatures, options.routerLimits)
     const token = options?.internalTelemetryToken
     const readyRoute = HttpRouter.route("GET", "/__mira/ready", HttpServerResponse.text("ok"))
     const withToken = <E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>

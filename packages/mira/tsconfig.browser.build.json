@@ -8,7 +8,9 @@
   "include": [
     "src/browser",
     "src/platforms/browser.ts",
-    "src/storage/browser.ts",
+    "src/storage/file-store.ts",
+    "src/storage/memory-tree.ts",
+    "src/storage/quota.ts",
     "src/databases/sqlite-wasm.ts",
     "src/http/bridge.ts"
   ],

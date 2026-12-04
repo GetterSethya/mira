@@ -23,12 +23,27 @@ published by CI.
   `MiraApp.buildWebHandler()`. The slice includes `BrowserPlatform`,
   `BrowserStorage`, `SqliteWasmDatabase`, PBKDF2 bearer auth, a
   `MessageChannel` bridge with cancellation and disposal, and router feature
-  flags that omit files, email auth, admin routes, and telemetry routes. The
-  page uses the `@gettersethya/mira/browser/client` entry so its bundle does not
-  pull the service graph or the SQLite driver. The browser database is
-  origin-local and browser-only, and there is no security boundary against
-  same-origin code or the device user. Follow-up: OPFS-backed file storage
-  (#90).
+  flags that omit email auth, admin routes, and telemetry routes. File fields and
+  the OPFS-backed file routes ship in #90 below. The page uses the
+  `@gettersethya/mira/browser/client` entry so its bundle does not pull the
+  service graph or the SQLite driver. The browser database is origin-local and
+  browser-only, and there is no security boundary against same-origin code or the
+  device user.
+- **Browser OPFS file storage (#90).** A browser app with a `Field.file()`
+  collection field now stores bytes in the Origin Private File System under
+  `files/<appId>/` and serves them through the record-addressed
+  `GET /api/files/:collection/:id/:filename` route and `POST /api/files/token`.
+  `BrowserStorage` is a factory over an OPFS tree in OPFS mode and an in-memory
+  tree in memory mode; a record stores a bare generated key whose extension
+  comes from the validated upload MIME. Protected fields keep the five-minute
+  token plus the view rule, and the browser route serves active types as
+  `application/octet-stream`. A per-app 32 MiB `maxStoreBytes` budget is
+  measured by walking the app tree and capped at one quarter of the reported
+  origin quota; `BrowserApp.clearFiles()` and the example's clear action reclaim
+  it. A browser file field requires a non-empty `mimeTypes` allowlist, active
+  types are rejected, and a JSON or multipart text file-field value returns
+  `422`. The example adds a protected `posts.attachment`, upload, read, delete,
+  and clear buttons, the safe rendering branches, and a Chrome file-quota smoke.
 - **OPFS table rebuild verification (#89).** The browser example now boots OPFS
   databases with three collection versions: a base shape, a shape whose column type
   change forces the SQLite scratch-table rebuild, and a shape whose unique index
@@ -148,6 +163,31 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Fixed
 
+- **The browser bridge carries bytes in both directions.** `encodeRequest`,
+  `decodeRequest`, `encodeResponse`, and `decodeResponse` always carry
+  `Uint8Array` bodies after the 10 MiB check, so a `text/plain` body with
+  invalid UTF-8 and a binary file keep their exact bytes. `Request.json()`,
+  `Request.text()`, `Response.json()`, and `Response.text()` still work.
+- **A failed multipart create or update deletes the keys it uploaded.**
+  `processMultipartUpload` tracks `uploadedKeys`, and the create and update
+  routes delete them on a pre-write rejection (`ForbiddenError`,
+  `ValidationError`, `NotFoundError`, `AuthError`, `ReadOnlyError`). A timeout,
+  a post-write SQL failure, an interruption, or a defect keeps the keys because
+  the row may already exist.
+- **Bulk update and delete run file cleanup after their transaction commits.**
+  `updateMany` and `deleteMany` collect the single-record `afterCommit` effects
+  and run them after `sql.withTransaction` commits, so a rolled-back entry no
+  longer loses bytes for a record that survives. Nesting a bulk method inside a
+  wider caller transaction remains outside the guarantee.
+- **A browser file quota or budget failure maps to 507.** `FileStorageError`
+  carries an optional `quota` marker. A browser OPFS quota or the per-app file
+  budget returns `507 { error: "insufficient_storage", reason }` and leaves no
+  partial key; other storage I/O keeps the 502 mapping, and the local disk
+  preset does not set the marker.
+- **A protected file key copied into a public field still requires a token.**
+  The serve route matches every file field whose stored value equals the
+  filename and requires a token when any matching field is protected, instead
+  of stopping at the first match.
 - **Boolean string filter and write values now match on integer boolean
   columns.** The filter compiler accepts `"true"`, `"false"`, `"0"`, and `"1"`
   for a boolean field, but the row encoder only converted real booleans, so
@@ -225,6 +265,28 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **The thumbnail default changes from Photon to no-op.** The main builder
+  imports only `ThumbnailServiceNoopLive` and uses
+  `platform.thumbnailLayer ?? ThumbnailServiceNoopLive` when a collection has a
+  file field. `NodePlatform` supplies the lazy Photon layer explicitly,
+  `BunPlatform` keeps its native layer, and `BrowserPlatform` supplies the
+  no-op. The browser source graph no longer reaches `@cf-wasm/photon`. A custom
+  platform that omitted `thumbnailLayer` now gets the no-op; set it explicitly
+  to restore Photon.
+- **The browser file key extension comes from the validated MIME type.**
+  `makeFileKey` gains an optional MIME argument and options object; the
+  `safeExtension` path maps `image/png` to `.png`, `text/plain` to `.txt`,
+  unknown types to `.bin`, and never uses the client filename. The server path
+  sanitizes the original extension to one alphanumeric segment and keeps a
+  media type such as `mp4` or `js`. An `image/png` upload named `x.html` now
+  serves as `image/png` in the browser.
+- **`BrowserStorage` changes from a constant to a factory.** It is exported only
+  from `@gettersethya/mira/browser` and takes `{ appId, tree, maxStoreBytes }`;
+  `createBrowserApp` chooses the OPFS or memory tree and always supplies the
+  storage layer. The browser builder no longer rejects every file field: a
+  collection with a file field mounts the file routes and must declare a
+  `mimeTypes` allowlist without active types, and a protected field must have a
+  bearer session and a view rule.
 - **The workspace linter is type-aware and Effect-aware.** `pnpm lint` now runs
   `effect-tsgo oxlint` over the whole repository with the `@effect/tsgo`
   recommended preset, so Effect diagnostics and the type-aware TypeScript rules

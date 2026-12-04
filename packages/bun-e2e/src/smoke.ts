@@ -118,7 +118,10 @@ const png = Buffer.from(
 )
 
 const Posts = BaseCollection.define("posts", {
-  title: Field.text({ required: true })
+  title: Field.text({ required: true }),
+  // A file field makes the builder mount the platform thumbnail backend. The
+  // smoke below asserts the native Bun.Image path through the app context.
+  attachment: Field.file({ required: false, mimeTypes: ["image/png"] })
 })
 
 const rules = defineRule(Posts, (R) => ({

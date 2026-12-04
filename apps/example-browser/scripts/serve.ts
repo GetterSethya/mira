@@ -8,7 +8,7 @@ const DEFAULT_PORT = 4173
 /** Strict CSP from the #32 S8 spike: workers and WASM, no `new Function`. */
 const CONTENT_SECURITY_POLICY =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; " +
-  "worker-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"
+  "worker-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",

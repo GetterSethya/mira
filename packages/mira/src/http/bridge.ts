@@ -13,8 +13,8 @@ import {
  * A `Request` object is not structured-cloneable, so the page sends the method,
  * URL, header list, and body separately and the worker rebuilds a `Request`.
  * Headers travel as an array of pairs so duplicate and case-insensitive names
- * survive the hop. Bodies are a string for text/JSON or a `Uint8Array` for
- * binary payloads; streaming is not supported.
+ * survive the hop. Bodies always travel as `Uint8Array` in both directions; a
+ * text body that is decoded and re-encoded would lose invalid UTF-8 bytes.
  */
 
 /** Hard body limit enforced on both sides of the bridge. */
@@ -53,6 +53,21 @@ export const BridgeTelemetryMaintainSchema = Schema.Struct({
   olderThanDays: Schema.Finite
 })
 
+/**
+ * Page request to delete every file in the app's file namespace. It runs on the
+ * worker's serial queue so it cannot race an upload or the usage walk.
+ */
+export const BridgeClearFilesSchema = Schema.Struct({
+  type: Schema.Literal("clear-files"),
+  id: Schema.Finite
+})
+
+export const BridgeClearFilesResultSchema = Schema.Struct({
+  type: Schema.Literal("clear-files-result"),
+  id: Schema.Finite,
+  result: Schema.Struct({ deleted: Schema.Finite })
+})
+
 export const BridgeTelemetryLogsResultSchema = Schema.Struct({
   type: Schema.Literal("telemetry-logs"),
   id: Schema.Finite,
@@ -76,7 +91,8 @@ export const BridgeInboundSchema = Schema.Union([
   BridgeCancelSchema,
   BridgeDrainSchema,
   BridgeTelemetryRequestSchema,
-  BridgeTelemetryMaintainSchema
+  BridgeTelemetryMaintainSchema,
+  BridgeClearFilesSchema
 ])
 
 export const BridgeResponseSchema = Schema.Struct({
@@ -103,7 +119,8 @@ export const BridgeOutboundSchema = Schema.Union([
   BridgeErrorSchema,
   BridgeTelemetryLogsResultSchema,
   BridgeTelemetrySpansResultSchema,
-  BridgeTelemetryMaintainResultSchema
+  BridgeTelemetryMaintainResultSchema,
+  BridgeClearFilesResultSchema
 ])
 
 export type BridgeRequest = Schema.Schema.Type<typeof BridgeRequestSchema>
@@ -111,6 +128,7 @@ export type BridgeCancel = Schema.Schema.Type<typeof BridgeCancelSchema>
 export type BridgeDrain = Schema.Schema.Type<typeof BridgeDrainSchema>
 export type BridgeTelemetryRequest = Schema.Schema.Type<typeof BridgeTelemetryRequestSchema>
 export type BridgeTelemetryMaintain = Schema.Schema.Type<typeof BridgeTelemetryMaintainSchema>
+export type BridgeClearFiles = Schema.Schema.Type<typeof BridgeClearFilesSchema>
 export type BridgeInbound = Schema.Schema.Type<typeof BridgeInboundSchema>
 export type BridgeResponse = Schema.Schema.Type<typeof BridgeResponseSchema>
 export type BridgeError = Schema.Schema.Type<typeof BridgeErrorSchema>
@@ -119,6 +137,7 @@ export type BridgeTelemetrySpansResult = Schema.Schema.Type<typeof BridgeTelemet
 export type BridgeTelemetryMaintainResult = Schema.Schema.Type<
   typeof BridgeTelemetryMaintainResultSchema
 >
+export type BridgeClearFilesResult = Schema.Schema.Type<typeof BridgeClearFilesResultSchema>
 export type BridgeOutbound = Schema.Schema.Type<typeof BridgeOutboundSchema>
 
 export class BridgeBodyTooLargeError extends Data.TaggedError("BridgeBodyTooLargeError")<{
@@ -170,19 +189,29 @@ const toHeadersInit = (headers: ReadonlyArray<readonly [string, string]>) => {
   return init
 }
 
-const toBodyInit = (body: string | Uint8Array) => {
-  if (typeof body === "string") return body
+/**
+ * The one byte-carrying path shared by the request and response codecs.
+ *
+ * Returns a fresh array with the same bytes, or rejects a body over the
+ * transport cap. `encodeRequest`, `decodeRequest`, `encodeResponse`, and
+ * `decodeResponse` all route their body through this helper so a text, JSON,
+ * multipart, or binary body crosses the bridge exactly.
+ */
+export const copyBody = (body: Uint8Array) => {
+  if (body.byteLength > MAX_BRIDGE_BODY_BYTES) {
+    throw new BridgeBodyTooLargeError({
+      size: body.byteLength,
+      limit: MAX_BRIDGE_BODY_BYTES
+    })
+  }
   const copy = new Uint8Array(body.byteLength)
   copy.set(body)
   return copy
 }
 
-const contentLength = (body: string | Uint8Array) =>
-  typeof body === "string" ? new TextEncoder().encode(body).byteLength : body.byteLength
-
 /**
- * Split a `Request` into a cloneable message. Text bodies stay strings so JSON
- * does not take a binary round trip; everything else is sent as bytes.
+ * Split a `Request` into a cloneable message. Every body is carried as bytes so
+ * text and JSON survive the hop exactly, including invalid UTF-8.
  */
 export const encodeRequest = async (id: number, request: Request) => {
   const headers: Array<readonly [string, string]> = []
@@ -194,15 +223,13 @@ export const encodeRequest = async (id: number, request: Request) => {
     return { id, method: request.method, url: request.url, headers }
   }
 
-  const bytes = new Uint8Array(await request.arrayBuffer())
-  if (bytes.byteLength > MAX_BRIDGE_BODY_BYTES) {
-    throw new BridgeBodyTooLargeError({ size: bytes.byteLength, limit: MAX_BRIDGE_BODY_BYTES })
+  return {
+    id,
+    method: request.method,
+    url: request.url,
+    headers,
+    body: copyBody(new Uint8Array(await request.arrayBuffer()))
   }
-  const contentType = request.headers.get("content-type") ?? ""
-  const body = contentType.includes("json") || contentType.startsWith("text/")
-    ? new TextDecoder().decode(bytes)
-    : bytes
-  return { id, method: request.method, url: request.url, headers, body }
 }
 
 /** Rebuild a `Request` inside the worker. */
@@ -216,21 +243,18 @@ export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal): Req
       ...(signal === undefined ? {} : { signal })
     })
   }
-  if (typeof body !== "string" && !isBinaryBody(body)) {
-    throw new BridgeMessageError({ message: "Bridge request body must be a string or Uint8Array" })
-  }
-  if (contentLength(body) > MAX_BRIDGE_BODY_BYTES) {
-    throw new BridgeBodyTooLargeError({ size: contentLength(body), limit: MAX_BRIDGE_BODY_BYTES })
+  if (!isBinaryBody(body)) {
+    throw new BridgeMessageError({ message: "Bridge request body must be a Uint8Array" })
   }
   return new Request(message.url, {
     method: message.method,
     headers,
-    body: toBodyInit(body),
+    body: copyBody(body),
     ...(signal === undefined ? {} : { signal })
   })
 }
 
-/** Serialize a `Response` for the page. Binary bodies stay binary. */
+/** Serialize a `Response` for the page. Bodies are always bytes. */
 export const encodeResponse = async (id: number, response: Response): Promise<BridgeResponse> => {
   const headers: Array<readonly [string, string]> = []
   response.headers.forEach((value, key) => {
@@ -242,25 +266,23 @@ export const encodeResponse = async (id: number, response: Response): Promise<Br
     return { type: "response", id, status, statusText: response.statusText, headers }
   }
 
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > MAX_BRIDGE_BODY_BYTES) {
-    throw new BridgeBodyTooLargeError({ size: bytes.byteLength, limit: MAX_BRIDGE_BODY_BYTES })
+  return {
+    type: "response",
+    id,
+    status,
+    statusText: response.statusText,
+    headers,
+    body: copyBody(new Uint8Array(await response.arrayBuffer()))
   }
-  const contentType = response.headers.get("content-type") ?? ""
-  const body = contentType.includes("json") || contentType.startsWith("text/")
-    ? new TextDecoder().decode(bytes)
-    : bytes
-  return { type: "response", id, status, statusText: response.statusText, headers, body }
 }
 
 /** Rebuild the page-side `Response`. */
 export const decodeResponse = (message: BridgeResponse): Response => {
   const body = message.body
-  if (body !== undefined && typeof body !== "string" && !isBinaryBody(body)) {
-    throw new BridgeMessageError({ message: "Bridge response body must be a string or Uint8Array" })
+  if (body !== undefined && !isBinaryBody(body)) {
+    throw new BridgeMessageError({ message: "Bridge response body must be a Uint8Array" })
   }
-  const init =
-    typeof body === "string" ? body : isBinaryBody(body) ? toBodyInit(body) : undefined
+  const init = isBinaryBody(body) ? copyBody(body) : undefined
   return new Response(init, {
     status: message.status,
     statusText: message.statusText ?? "",
