@@ -86,9 +86,9 @@ const collections = selected?.collections ?? [Users, Posts]
 const rules = selected?.rules ?? [userRules, postRules]
 
 startRequestWorker(self, {
-  createApp: ({ port }) =>
+  createApp: ({ appId, port, maxUploadBytes, maxStoreBytes }) =>
     createBrowserApp({
-      appId: "example-browser",
+      appId,
       auth: selected === undefined ? "bearer" : "off",
       database:
         forcedMemory || port === undefined
@@ -97,6 +97,8 @@ startRequestWorker(self, {
       collections,
       rules,
       migrations: { allowDestructive: selected?.allowDestructive ?? false },
-      telemetry: { mode: "shared" }
+      telemetry: { mode: "shared" },
+      ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
+      ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
     })
 })

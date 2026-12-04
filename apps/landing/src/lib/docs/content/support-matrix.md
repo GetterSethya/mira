@@ -7,9 +7,9 @@ This page is the single place to compare runtimes and databases before you insta
 | Node.js | Supported | 20+, tested on 24 | `NodePlatform`: HTTP server, local and S3 storage, thumbnails, SMTP email. |
 | Bun | Supported | 1.3.14+, tested on 1.4.2 | `BunPlatform`: native SQLite, HTTP, hashing, UUIDv7, and images; Node mail transport. |
 | Deno | Not supported | - | No platform adapter, entry point, or CI coverage. Tracked in #31. |
-| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Client SDK remains supported. |
+| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery; eviction and reclamation are tracked in #92. Client SDK remains supported. |
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped.
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery; #92 owns eviction and reclamation.
 
 ## Databases
 
@@ -34,7 +34,7 @@ Runtime features depend on the platform adapter. Database behavior depends on th
 | Feature | Node | Bun | Deno | Browser |
 | --- | --- | --- | --- | --- |
 | HTTP server | Supported | Supported | Not supported | Not supported |
-| Local and S3 storage | Supported | Supported | Not supported | Not supported |
+| Local, OPFS, and S3 storage | Supported | Supported | Not supported | OPFS files, limited |
 | Thumbnails | Supported | Supported | Not supported | Not supported |
 | SMTP email | Supported | Supported | Not supported | Not supported |
 | Dashboard plugin | Supported | Supported | Not supported | Not supported |
@@ -146,7 +146,7 @@ The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, 
 ## Not supported combinations
 
 - **Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.
-- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, and persisted telemetry is opt-in in #88.
+- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, persisted telemetry is opt-in in #88, and files are OPFS-backed with a 32 MiB per-app budget and an explicit clearFiles recovery. Eviction and reclamation are tracked in #92.
 - **SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.
 - **Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.
 - **Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.

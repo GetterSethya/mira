@@ -8,7 +8,12 @@ export const Users = AuthCollection.define("users", {
 export const Posts = BaseCollection.define("posts", {
   title: Field.text({ required: true }),
   body: Field.text({ required: false }),
-  author: Field.relation(Users, { required: true })
+  author: Field.relation(Users, { required: true }),
+  attachment: Field.file({
+    required: false,
+    protected: true,
+    mimeTypes: ["image/png", "image/jpeg", "image/webp", "text/plain"]
+  })
 })
 
 /**
@@ -142,7 +147,8 @@ export const postRules = defineRule(Posts, (R) => ({
   list: R.public(),
   view: R.public(),
   create: R.authId(Users).neq(R.literal("")),
-  update: R.field("author").eq(R.authId(Users))
+  update: R.field("author").eq(R.authId(Users)),
+  delete: R.field("author").eq(R.authId(Users))
 }))
 
 /** One binding covers every rebuild version because they share the name. */

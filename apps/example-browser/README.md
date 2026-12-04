@@ -9,7 +9,9 @@ The example defines two collections:
 
 - `users` - an auth collection with public create (register).
 - `posts` - a base collection with public list/view, an authenticated create,
-  and an owner-only update. `posts.author` is a relation to `users`.
+  an owner-only update and delete, and an optional protected file field.
+  `posts.author` is a relation to `users`; `posts.attachment` allows PNG, JPEG,
+  WebP, and plain text.
 
 ## Requirements
 
@@ -52,7 +54,7 @@ sends the strict CSP from the #32 S8 spike:
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
-worker-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'
+worker-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'
 ```
 
 Any other static server works if it sends the same MIME types and CSP and serves
@@ -73,6 +75,49 @@ database after a previous boot is a fresh schema, not a silent downgrade. Call
 `navigator.storage.persist()` when you need a stronger durability request.
 Telemetry lives in the same database, so eviction removes app data and telemetry
 together.
+
+## Files
+
+`posts.attachment` is `Field.file({ required: false, protected: true, mimeTypes:
+["image/png", "image/jpeg", "image/webp", "text/plain"] })`. A record stores a
+bare generated key such as `<uuid>.png`; the bytes live in the Origin Private File
+System under `files/<appId>/`, next to the SQLite driver's `opfs/` directory.
+Changing `appId` orphans that scope's files.
+
+- The request-body ceiling is 9 MiB (`DEFAULT_BROWSER_MAX_UPLOAD_BYTES`). A
+  collection's effective multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB +
+  Σ per-file max)`, defaulting each file field to 8 MiB.
+- The page preflights `File.size` against 8 MiB
+  (`DEFAULT_BROWSER_MAX_FILE_BYTES`), or `maxUploadBytes - 1 MiB` when `?maxUpload=`
+  lowers the ceiling. `?maxStore=` lowers the 32 MiB
+  (`DEFAULT_BROWSER_MAX_STORE_BYTES`) per-app budget.
+- An upload over the request budget returns `413`. An OPFS quota or file-budget
+  failure returns `507 insufficient_storage`. Other storage I/O returns `502
+  storage_error`. A missing key or record returns `404`.
+- The 32 MiB budget is measured by walking `files/<appId>/` before each upload and
+  is capped at one quarter of the reported origin quota. **Clear all files** deletes
+  the app namespace and resets usage; it also deletes attachments that surviving
+  records still reference, so those records return 404. #92 owns automatic
+  eviction detection, usage display, and Reset.
+- `?thumb=` is ignored. The browser platform supplies the no-op thumbnail
+  service, so a thumbnail request returns the original bytes.
+
+A protected file needs `auth: "bearer"` and a collection `view` rule. The page
+mints a five-minute file token with `POST /api/files/token` and passes it to
+`BrowserClient.fetchFile`; **Read attachment without token** shows the `403`.
+
+The browser field rules are stricter than the server. A browser file field must
+declare a non-empty `mimeTypes` allowlist and may not allow HTML, XHTML, SVG,
+JavaScript, or XML. The key extension comes from the validated upload MIME, not
+the client filename. A JSON create/update, a bulk JSON record, or a multipart text
+part named for a file field returns `422`; file values enter only through multipart
+file parts.
+
+Memory mode uses an in-memory file tree, so a reload loses rows and files
+together. OPFS mode keeps both. The page renders untrusted bytes safely: allowed
+images in `<img>`, text through `textContent`, and everything else through a
+download anchor. It never uses `innerHTML`, `iframe`, `window.open`, or a Blob URL
+as a page navigation.
 
 ## Telemetry
 
@@ -107,9 +152,29 @@ Chrome through `playwright-core`, and asserts by visible text:
 4. register and login work;
 5. an authenticated create succeeds and the post appears in the list;
 6. telemetry reads return log rows and survive a reload;
-7. after a reload in OPFS mode, logging in again shows the same post.
+7. after a reload in OPFS mode, logging in again shows the same post;
+8. a PNG and a text attachment upload and read back through the bridge;
+9. after a reload the same attachment bytes still read;
+10. a protected file without a token is denied with `403`;
+11. a file over the 8 MiB page limit is rejected before upload and creates no
+    record;
+12. with a lowered `maxStore`, the second upload gets `507`, clear files reclaims
+    the budget, and the next upload succeeds;
+13. deleting the record makes a later read return `404`.
 
 It uses no screenshots. Run `build` first; the smoke test serves `dist/`.
+
+## File quota smoke
+
+```sh
+pnpm --filter mira-example-browser file-quota
+```
+
+The script boots OPFS, reads `Storage.getUsageAndQuota` through the Chrome DevTools
+Protocol, and overrides the origin quota to the finished boot usage plus 1 MiB. It
+then uploads a 2 MiB file and asserts `507 insufficient_storage`, followed by a
+16 KiB upload that succeeds. The override follows the boot so it never falls
+below the SQLite footprint.
 
 ## OPFS table rebuild verification
 
@@ -143,7 +208,6 @@ the example, not part of the `@gettersethya/mira` API.
 
 ## Unsupported in the browser slice
 
-- File uploads and file fields.
 - Email auth flows: verification, OTP, passwordless login, login alerts, and
   email change.
 - `/api/_schema`, the admin-gated telemetry routes, and the dashboard admin
@@ -155,7 +219,7 @@ the example, not part of the `@gettersethya/mira` API.
 - Firefox and Safari.
 - Opening the OPFS database from Node or Bun, or exporting it. The OPFS VFS is
   an access-handle pool, not one portable file.
-- Crons, SMTP, thumbnails, and S3-compatible storage.
+- Crons, SMTP, image transforms, thumbnails, and S3-compatible storage.
 
 ## Security
 

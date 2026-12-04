@@ -9,6 +9,8 @@
 - **Predecessor:** [#32](https://github.com/GetterSethya/mira/issues/32)
 - **Reviews:** Six Goldfish reports and four council rounds. The decision and scores are recorded in the #32 discussion and in `.council/runs/browser-32-scope-20261130/decision.md` on the authoring workstation.
 
+> **Superseded for files (#90).** The file-upload exclusion in this #32 scope is replaced by [`docs/designs/browser-opfs-files.md`](./browser-opfs-files.md), which adds OPFS-backed file storage, record-addressed file routes, protected file tokens, a per-app file budget with `clearFiles`, and the safe-rendering contract. The rest of this #32 scope still applies; this document is kept as the record of what #32 decided.
+
 ## Overview
 
 This document settles the browser scope for Mira. The author has chosen server-in-browser with a minimal first slice. The evidence in the six Goldfish reports changes what "minimal" can mean, so this revision narrows the capability to an **in-tab backend**: a Mira app that runs its routes and SQLite database inside one Chromium tab, owned by the page, with no network listener and no security boundary against the device user.
@@ -152,10 +154,9 @@ v1 never promises that a browser-created database can be opened by Node or Bun.
 
 ### v1 storage: browser storage preset
 
-- `BrowserStorage` provides a `FileStorage` that rejects every operation with a `FileStorageError` whose `reason` names the browser limitation. `FileStorage.url()` still returns a string, so no interface widening is needed.
-- `makeCollectionRouter` gains a feature set for browser mode with `auth`, `files`, `emailAuth`, `adminRoutes`, and `telemetryRoutes` flags. The browser app sets `files: false`, `emailAuth: false`, `adminRoutes: false`, `telemetryRoutes: false`, and `auth` from the factory option.
-- If a collection declares a file field, app construction fails with a message naming the unsupported feature. This check is part of the browser builder, not the current builder.
-- `LocalFileStorage` and `S3CompatibleStorage` are not in v1.
+- **Files are superseded by #90.** `docs/designs/browser-opfs-files.md` replaces this preset. `BrowserStorage` is now a factory: it uses OPFS in OPFS mode and an in-memory tree in memory mode, with a 32 MiB per-app budget and `clearFiles`. A collection with a file field mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`, and the browser refuses a schema without a `mimeTypes` allowlist or with an active type.
+- `makeCollectionRouter` still takes the browser feature set with `auth`, `files`, `emailAuth`, `adminRoutes`, and `telemetryRoutes` flags. The browser app now sets `files` from `hasFileFields`.
+- `LocalFileStorage` and `S3CompatibleStorage` are still not in the browser.
 
 ### v1 packaging and peers
 
@@ -166,10 +167,10 @@ v1 never promises that a browser-created database can be opened by Node or Bun.
 
 ### v1 admin routes: excluded
 
-- Mounted collection routes: list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk` for non-file collections.
+- Mounted collection routes: list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token` (#90).
 - Mounted auth routes, only when `auth: "bearer"`: `POST /api/collections/:name/auth-with-password`, `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/logout-all`.
-- Omitted routes: `/api/files/*`, `/api/files/token`, `POST /api/collections/:name/auth-with-password/verify-otp`, `POST /api/collections/:name/auth-with-password/resend-otp`, `POST /api/collections/:name/auth-with-otp/request`, `POST /api/collections/:name/auth-with-otp`, `POST /api/collections/:name/verify-email/request`, `POST /api/collections/:name/verify-email`, `POST /api/collections/:name/request-email-change`, `POST /api/collections/:name/confirm-email-change`, `POST /api/collections/:name/password-reset/request`, `POST /api/collections/:name/password-reset`, `GET /api/collections/:name/auth-config`, `/api/_schema`, `/api/_telemetry/logs`, and `/api/_telemetry/spans`. The OTP verify and resend routes are omitted with email OTP; password login uses only the password body.
-- The browser builder rejects auth collections and file fields while their increment is off, at construction time. It rejects `loginOtp: "required"`, `verification: true`, passwordless login, and email-change options until the email increment exists. There is no plugin input, and the facade exposes no `extend`.
+- Omitted routes: `POST /api/collections/:name/auth-with-password/verify-otp`, `POST /api/collections/:name/auth-with-password/resend-otp`, `POST /api/collections/:name/auth-with-otp/request`, `POST /api/collections/:name/auth-with-otp`, `POST /api/collections/:name/verify-email/request`, `POST /api/collections/:name/verify-email`, `POST /api/collections/:name/request-email-change`, `POST /api/collections/:name/confirm-email-change`, `POST /api/collections/:name/password-reset/request`, `POST /api/collections/:name/password-reset`, `GET /api/collections/:name/auth-config`, `/api/_schema`, `/api/_telemetry/logs`, and `/api/_telemetry/spans`. The OTP verify and resend routes are omitted with email OTP; password login uses only the password body.
+- The browser builder rejects auth collections when `auth: "off"`. It rejects `loginOtp: "required"`, `verification: true`, passwordless login, and email-change options until the email increment exists. File fields are supported per #90, with a stricter `mimeTypes` allowlist and active-type rejection. There is no plugin input, and the facade exposes no `extend`.
 - Schema introspection is not exposed in v1. The example imports its own collection definitions. Persisted telemetry is opt-in and read through the store, not the admin HTTP routes.
 
 ### v1 platform surface: separate browser app, not `MiraPlatform`
@@ -385,7 +386,7 @@ These become sub-issues under #32 only when a spike fails or a decision proves u
 
 ### Known gaps outside v1
 
-These are constraints, not slice blockers, and do not need a spike or a sub-issue under #32: file uploads, S3 storage, SMTP and email flows, thumbnails, dashboard SPA hosting, crons, multi-tab writes, `HttpOnly` cookies, and Firefox/Safari support.
+These are constraints, not slice blockers, and do not need a spike or a sub-issue under #32: S3 storage, SMTP and email flows, thumbnails, dashboard SPA hosting, crons, multi-tab writes, `HttpOnly` cookies, and Firefox/Safari support. File storage is no longer a gap: it ships in #90, with its limits, budget, clearFiles recovery, and #92 dependency recorded in `docs/designs/browser-opfs-files.md`.
 
 ## Acceptance Criteria
 

@@ -67,17 +67,19 @@ curl -X POST http://localhost:8080/api/collections/posts \
 
 There is no separate upload endpoint. A multipart create returns `201`. An update returns `200`.
 
-Files are stored as `<uuid>.<extension>` (or `.bin`), and failed uploads delete every allocated key.
+Files are stored as `<uuid>.<extension>` (or `.bin`), and failed uploads delete every allocated key. In the browser backend the extension comes from the validated upload MIME, not the client filename, so an `image/png` upload named `x.html` still serves as `image/png`.
 
 Multipart limits are fixed:
 
-- Budget: `min(64 MiB, 1 MiB overhead + Σ x-maxSize)`, defaulting each file field to 8 MiB.
+- Budget: `min(64 MiB, maxUploadBytes, 1 MiB overhead + Σ x-maxSize)`, defaulting each file field to 8 MiB. The browser backend sets `maxUploadBytes` to 9 MiB; the server build leaves it unset.
 - At most 64 parts. Non-file fields cap at 64 KiB.
 - JSON `Content-Length` over 32 MiB is rejected before reading.
 
 File field constraints such as `x-maxSize`, `x-mimeTypes`, and `x-protected` are documented with the field definitions in [Collections and fields](../collections/).
 
 Over-budget or too many parts returns `413`. A bad field, unusable part, or a file over its field limit returns `422`. A chunked JSON body without `Content-Length` is not rejected by the pre-read size check.
+
+On the browser backend only, an OPFS quota or the 32 MiB per-app file budget returns `507 insufficient_storage`. `BrowserApp.clearFiles()` deletes the app's file namespace and reclaims the budget without clearing the database; it also deletes files that surviving records still reference.
 
 ## File serving
 
@@ -125,6 +127,7 @@ Domain errors map to a fixed set of responses:
 | `500` | SQL error or an unexpected defect |
 | `502` | Storage backend failure, or a dashboard test email the transport rejected |
 | `503` | `email_not_configured`, `email_unavailable`, or `rate_limit_unavailable` |
+| `507` | Browser OPFS quota or per-app file budget exhausted (`insufficient_storage`) |
 
 Errors are JSON with an `error` string and, where useful, `message`, `issues`, `retryAfterSeconds`, or `scope`. CORS headers appear on errors too.
 

@@ -69,3 +69,6 @@ jobs:
 
       - name: Run browser smoke
         run: pnpm --filter mira-example-browser smoke
+
+      - name: Run browser file quota smoke
+        run: pnpm --filter mira-example-browser file-quota

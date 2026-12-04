@@ -12,7 +12,7 @@ One Mira app per origin is supported. The driver's OPFS pool and the default `mi
 
 ## Runnable example
 
-`apps/example-browser` in the repository is the runnable demo for this page. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, and owner-ruled posts. Build it with `pnpm --filter mira-example-browser build`, serve `apps/example-browser/dist` over localhost, and run the Playwright smoke test with `pnpm --filter mira-example-browser smoke`.
+`apps/example-browser` in the repository is the runnable demo for this page. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, owner-ruled posts, a protected attachment field, the safe rendering branches, and the file controls. Build it with `pnpm --filter mira-example-browser build`, serve `apps/example-browser/dist` over localhost, and run the Playwright smoke test with `pnpm --filter mira-example-browser smoke` or the quota test with `pnpm --filter mira-example-browser file-quota`.
 
 ## Architecture
 
@@ -37,7 +37,7 @@ The page owns both workers and creates the `MessageChannel`. It transfers one po
 
 The request worker owns the Mira service layer and serializes requests. One request per app instance runs at a time. The SQLite worker owns the OPFS access-handle pool. Memory mode starts no SQLite worker and moves no OPFS data.
 
-The bridge sends method, URL, header pairs, and a JSON string or `Uint8Array` body. A `Request` object is not structured-cloneable, so the worker rebuilds one per message. Streaming is not supported, and the body limit is 10 MB on both sides.
+The bridge sends method, URL, header pairs, and a byte body in both directions. A `Request` object is not structured-cloneable, so the worker rebuilds one per message. Text, JSON, and binary bodies are byte-identical through the bridge. Streaming is not supported, and the body limit is 10 MiB on both sides.
 
 ## Requirements
 
@@ -160,6 +160,57 @@ Email-driven auth is not mounted: no verification, login alerts, OTP, passwordle
 
 The browser client SDK's default cookie mode does not work against the in-tab backend. Use the bridge directly, or a server-mode client with an explicit bearer token.
 
+## Files
+
+A browser app that declares a `Field.file()` collection field stores uploads in the Origin Private File System. The bytes live under `files/<appId>/`, next to the SQLite driver's `opfs/` directory, and the record stores a bare generated key such as `4f1c….png`. The browser storage maps that key under the app namespace; the serve route resolves it per record.
+
+```ts
+const Posts = BaseCollection.define("posts", {
+  title: Field.text({ required: true }),
+  author: Field.relation(Users, { required: true }),
+  cover: Field.file({
+    required: false,
+    protected: true,
+    mimeTypes: ["image/png", "image/jpeg", "image/webp", "text/plain"]
+  })
+})
+```
+
+**Key, record, and namespace.** Four names stay distinct: the storage key (the bare value in the record), the record filename (the same value in the `:filename` segment), the route URL (`buildFileUrl(...)` or `BrowserClient.fetchFile(...)`), and the storage identifier (`FileStorage.url(key)`, which returns the key and is not fetchable). `appId` is the file scope; changing it orphans that scope's files. One Mira app owns one origin.
+
+**Limits and status.** The request-body ceiling is 9 MiB (`DEFAULT_BROWSER_MAX_UPLOAD_BYTES`). A collection's effective multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB + Σ per-file max)`, defaulting each file field to 8 MiB. The page preflights `File.size` against 8 MiB (`DEFAULT_BROWSER_MAX_FILE_BYTES`), or `maxUploadBytes - 1 MiB` (`DEFAULT_BROWSER_FILE_OVERHEAD_BYTES`) when it lowers the ceiling. A schema whose per-file maximums cannot fit the ceiling is rejected at boot.
+
+- Over the effective request budget: `413`, before the record commits and with no partial key.
+- OPFS quota or per-app file budget: `507 { error: "insufficient_storage", reason }`, with no partial key and the worker still serving.
+- Other storage I/O: `502 { error: "storage_error", reason }`.
+- Missing key or record: `404`.
+
+The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered to one quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` and the page's **Clear all files** action delete `files/<appId>/` and reset usage. That is destructive: it also deletes files that surviving records still reference, and those reads return 404. It does not clear the database. #92 owns automatic eviction detection, usage display, and Reset.
+
+**Protected files.** A protected field requires `auth: "bearer"` and a collection `view` rule. Mint a five-minute token with `POST /api/files/token` and pass it to `BrowserClient.fetchFile`:
+
+```ts
+const tokenResponse = await client.fetch(
+  new Request(new URL("/api/files/token", location.origin), {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${session}` },
+    body: JSON.stringify({ collection: "posts" })
+  })
+)
+const { token } = await tokenResponse.json()
+const bytes = await client.fetchFile("posts", id, key, { token })
+```
+
+A missing, invalid, or cross-collection token returns `403`, as does a collection without a view rule. A token still enforces the view rule.
+
+**Allowlist and rejection.** A browser file field must declare a non-empty `mimeTypes` allowlist and may not allow `text/html`, `application/xhtml+xml`, `image/svg+xml`, `application/javascript`, `text/javascript`, `application/xml`, or `text/xml`. The file route serves any of those as `application/octet-stream`. The key extension comes from the validated upload MIME, not the client filename, so an `image/png` upload named `x.html` still serves as `image/png`. The browser app rejects a JSON create/update, a bulk JSON record, or a multipart text part named for a file field with `422`; file values enter only through multipart file parts. That divergence is deliberate: it stops one user copying another record's key into their own record or a public field.
+
+**Memory mode.** A memory database uses an in-memory file tree. An upload and read work within the session, and a reload loses the rows and the files together. OPFS is used only when the database is OPFS-backed.
+
+**Thumbnails.** `?thumb=` is ignored. The browser platform supplies the no-op thumbnail service, so the original bytes are returned and no thumbnail key is written.
+
+**Rendering untrusted bytes.** The page is the only layer that can keep bytes from executing on the app origin. Render an allowed image only in `<img>`, text with `element.textContent`, and every other type through an `<a download>` link. Never use `innerHTML`, an `iframe`, `window.open`, or top-level navigation, and use a Blob URL only as an `<img>` source or a download anchor. SVG is not an image type here. The library does not sanitize bytes.
+
 ## Security model
 
 There is no security boundary against same-origin code or the device user.
@@ -168,6 +219,7 @@ There is no security boundary against same-origin code or the device user.
 - Any script in the origin can call the same bridge, read the OPFS database, and mint a token with the stored secret.
 - Rules and auth guard the app's own logic. They do not isolate users from each other on a shared device and cannot provide multi-tenant isolation.
 - A bearer token in memory is visible to XSS. There is no `HttpOnly` protection.
+- Another app user can author a record. A higher-privileged user with the view rule can display it on the same app origin, so the rendering contract in [Files](#files) is part of the feature: untrusted bytes are never rendered as HTML.
 - Cross-origin frames and openers are isolated by the browser. The bridge is a `MessagePort` created by the page, so it adds no window-level message listener another origin could drive.
 
 Show a persistent banner: in-tab demo, no security boundary, do not use real data. This slice is for local-first demos, docs playgrounds, and test harnesses, not production data.
@@ -176,8 +228,7 @@ Show a persistent banner: in-tab demo, no security boundary, do not use real dat
 
 | Not available | Detail |
 |---|---|
-| Files and uploads | No file fields, file routes, or file tokens. Construction rejects a file field. OPFS-backed file storage is tracked in [#90](https://github.com/GetterSethya/mira/issues/90). |
-| S3-compatible storage | `BrowserStorage` refuses every operation with `FileStorageError`. |
+| S3-compatible storage | No S3 backend in the browser slice. `BrowserStorage` is OPFS-backed, or an in-memory tree in memory mode. |
 | Thumbnails | No image pipeline in the browser slice. |
 | SMTP and email auth | No mail transport, verification, reset, OTP, login alerts, or email change. |
 | Dashboard SPA and admin HTTP routes | No dashboard plugin, `/api/_schema`, or `/api/_telemetry/*`. |
@@ -220,7 +271,7 @@ const deleted = await client.telemetry.maintain({ olderThanDays: 30 })
 - A quota failure is a typed `TelemetryQuotaExceededError` in the store. The worker drops that batch and keeps serving. A quota failure during boot degrades to console telemetry instead of taking the app down.
 - If the origin is evicted, the next boot starts from an empty database and the migrator recreates the schema. The app never falls back to memory. A marker, visible warning, and Reset flow are tracked in [#92](https://github.com/GetterSethya/mira/issues/92).
 
-Mounted routes are list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk` for collections without file fields. With `auth: "bearer"`, the four password session routes are also mounted.
+Mounted routes are list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`. With `auth: "bearer"`, the four password session routes are also mounted.
 
 ## Quotas and eviction
 
@@ -242,7 +293,7 @@ The page also releases the Web Lock on `pagehide` or `dispose`. On a bfcache `pa
 The tested policy from S8 is:
 
 ```text
-Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'
 ```
 
 `worker-src 'self'` allows the two module workers. `wasm-unsafe-eval` permits the WASM instance used by SQLite. Do not add `unsafe-eval`: the in-tab backend does not run `new Function`, and the schema compiler stays off. Use external CSS; the policy above does not allow inline styles.
@@ -265,4 +316,4 @@ The browser runtime is `Limited` in the support matrix: the client SDK is suppor
 
 - [Server and operations](../server/) for the Node and Bun builder the browser app reuses.
 - [Client SDK and TanStack](../client-sdk/) for the cookie-based client that targets a real server, and the server mode with an explicit token.
-- [HTTP API and files](../http-api/) for the generated routes the in-tab backend serves and the file routes it omits.
+- [HTTP API and files](../http-api/) for the generated routes the in-tab backend serves and the file routes it serves.

@@ -359,10 +359,10 @@ The threat model includes another app user: a lower-privileged user can author a
 
 Both directions always carry `Uint8Array` bodies:
 
-- `encodeRequest` reads `arrayBuffer()`, enforces `MAX_BRIDGE_BODY_BYTES`, and returns bytes for every content type. `decodeRequest` rebuilds the `Request`; `Request.json()` and `Request.text()` still work.
-- `encodeResponse` reads `arrayBuffer()`, enforces the cap, and returns bytes. `decodeResponse` rebuilds the `Response`; `Response.json()` and `Response.text()` still work.
+- `encodeRequest` reads `arrayBuffer()`, copies the body through the shared `copyBody` helper, and returns bytes for every content type. `decodeRequest` rebuilds the `Request`; `Request.json()` and `Request.text()` still work.
+- `encodeResponse` reads `arrayBuffer()`, copies through `copyBody`, and returns bytes. `decodeResponse` rebuilds the `Response`; `Response.json()` and `Response.text()` still work.
 
-This removes the text/JSON string round trip. The bridge oracle generates `text/plain` with invalid UTF-8, `application/json`, `image/png`, and `application/octet-stream`, and requires exact bytes and headers in both directions.
+This removes the text/JSON string round trip. The B1 oracle owns `copyBody` and checks exact bytes, the cap edge, and the over-cap size/limit; `tests/http/bridge.test.ts` covers the GET/HEAD, 204/304, header, status, and invalid-body codec branches.
 
 ### Create, update, and delete cleanup
 
@@ -628,15 +628,15 @@ Keep 32 MiB and rely on the browser's site-data controls to recover.
 
 ## Detailed Implementation Plan
 
-The plan is split into a shared correctness commit and the browser feature. The shared commit lands first so each fix is reviewable and the browser feature builds on a stable base. The oracle owns only the browser file policy and the bridge codec; the shared fixes are unit-tested.
+The plan is split into a shared correctness commit and the browser feature. The shared commit lands first so each fix is reviewable and the browser feature builds on a stable base. The oracle owns the pure key, list-prefix, and budget rules and the bridge body helper; the store plumbing, adapters, page client, shared fixes, and codec branch plumbing are unit and Chrome e2e tested.
 
 ### Shared correctness commit
 
 #### 1. `packages/mira/src/http/bridge.ts` (Modify)
 
 - **Type / Scope:** Browser page/worker codec.
-- **Proposed Changes:** `encodeRequest` and `encodeResponse` always return `Uint8Array` bodies after the 10 MiB check. `decodeRequest` and `decodeResponse` rebuild the `Request` and `Response` from bytes. Remove the text/JSON string branch in both directions. Keep the headers, status, and cancellation contract. Add the `clear-files` inbound control message and its result envelope for the browser file budget recovery. Update `tests/http/bridge.test.ts` in this commit: the request and response JSON bodies are bytes, not strings.
-- **Why:** a text file with invalid UTF-8 must not change. B1 can then cover both directions, and the clear action has a typed bridge message.
+- **Proposed Changes:** `encodeRequest` and `encodeResponse` always return `Uint8Array` bodies after the 10 MiB check, copied through the shared `copyBody` helper. `decodeRequest` and `decodeResponse` rebuild the `Request` and `Response` from bytes. Remove the text/JSON string branch in both directions. Keep the headers, status, and cancellation contract. Add the `clear-files` inbound control message and its result envelope for the browser file budget recovery. Update `tests/http/bridge.test.ts` in this commit: the request and response JSON bodies are bytes, not strings, and the GET/HEAD, 204/304, header, status, and invalid-body branches are asserted there.
+- **Why:** a text file with invalid UTF-8 must not change. B1 covers `copyBody` and the cap, the codec branches stay unit-tested, and the clear action has a typed bridge message.
 
 #### 2. `packages/mira/src/http/files.ts` (Modify)
 
@@ -792,8 +792,8 @@ The plan is split into a shared correctness commit and the browser feature. The 
   - **F3 key safety:** for every unsafe key (empty, `.`, `..`, a segment with `..`, backslash, NUL, leading/trailing slash), operations fail with the typed error and the fake tree records no path outside the app root.
   - **F4 quota and budget containment:** a write that rejects with `QuotaExceededError`, or one that would exceed `maxStoreBytes` or the tree's reported quota fraction, fails with `FileStorageError({ quota: true })`, leaves no partial key, and a later small upload succeeds after `clear` or after the tree has room. An overwrite of the same key near the cap subtracts the old node and succeeds; a new-key replacement near the cap returns 507 until the old key is deleted or `clear` runs.
   - **F5 list and surface semantics:** with one key under `a/` and one at the root, `list("a/")` returns only the nested key with the prefix stripped, and `list("")` returns both keys; `list("missing/")`, `list("_thumbs/<key>/")`, and a trailing-slash prefix that names a file such as `list("root-key/")` return `[]` with the fake tree's touched-path log showing no directory creation. `url(key)` returns the key; `exists` is true after upload and false after delete; `delete` is idempotent; `clear` returns the deleted count and leaves the tree empty. On a generic tree I/O failure, `upload`, `read`, `exists`, `delete`, and `list` each fail with `FileStorageError`; a missing `read` stays `FileStorageNotFound`, a missing `exists` is `false`, a missing-prefix `list` is `[]`, and deleting a missing key succeeds. Calibrations: a list that ignores a present prefix, a list that returns the internal `files/<appId>/` prefix, a list that creates the missing prefix directory, and a policy that returns success or `FileStorageNotFound` on a generic I/O error.
-  - **B1 bridge byte fidelity:** for every generated byte array up to 64 KiB and content type, request and response codecs preserve exact bytes and headers in both directions; a fixed 10 MiB cap-edge history passes, and an over-cap history rejects. A fixed history uses `text/plain` with invalid UTF-8, which is red on the unchanged codec.
-  - `owns`: `src/storage/file-store.ts#makeBrowserFileStore`, `src/http/bridge.ts#encodeRequest`, `src/http/bridge.ts#decodeRequest`, `src/http/bridge.ts#encodeResponse`, `src/http/bridge.ts#decodeResponse`. Model: an independent `Map` keyed by `(appId, key)` and a touched-path log. Fake tree in the oracle file. The codec symbols, not the whole bridge file, keep `toBridgeError` and the telemetry schemas out of the gap set.
+  - **B1 bridge body fidelity:** for every generated byte array up to 64 KiB, the shared `copyBody` helper returns a distinct array with the exact bytes; a fixed 10 MiB cap-edge history passes, and an over-cap history throws `BridgeBodyTooLargeError` with its size and limit. The request/response header, status, GET/HEAD, 204/304, and invalid-body branches are covered by `tests/http/bridge.test.ts`, not by this law.
+  - `owns`: `src/storage/file-store.ts#isValidKey`, `src/storage/file-store.ts#listSegments`, `src/storage/file-store.ts#effectiveCap`, `src/http/bridge.ts#copyBody`. Model: an independent `Map` keyed by `(appId, key)` and a touched-path log. Fake tree in the oracle file. The pure key, list-prefix, and budget rules plus the body helper are law-covered; the store methods, adapters, page client, cleanup, and bulk path are unit and Chrome e2e limits.
 - **Why:** the policy and the bridge are the reusable contracts the feature relies on. The factory, adapters, cleanup, and bulk path are explicit limits covered by unit and e2e tests.
 
 #### 22. `packages/mira/tests/storage/file-store.test.ts` (Create), `packages/mira/tests/storage/browser-storage.test.ts` (Create)
