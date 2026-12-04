@@ -826,9 +826,9 @@ inventive catalyst. Their blockers and majors are resolved as follows:
   reopened.
 - **Empty `after=`.** The question now carries the 400 on a non-`seqId` sort as
   evidence, next to the telemetry path that treats an empty filter as absent.
-- **Untracked delivery.** The draft states that the dependency edits are
-  tracked-file changes left uncommitted, and that the untracked oracle files are
-  still linted and typechecked locally.
+- **Tracked delivery.** The dependency edits, oracle files, configs, lint
+  preset, `AGENTS.md` block, `.agents` pointers, and CI job are tracked. The
+  earlier untracked-delivery note is superseded.
 - **Failure output.** The draft names what a failed law prints and which stage
   disagreed.
 - **`contains` example.** The `builder.ts` JSDoc example is listed as a
