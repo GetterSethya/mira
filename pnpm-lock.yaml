@@ -113,6 +113,12 @@ importers:
         specifier: 4.0.0
         version: 4.0.0
     devDependencies:
+      '@effect/sql-pglite':
+        specifier: 4.0.0
+        version: 4.0.0(effect@4.0.0)
+      '@electric-sql/pglite':
+        specifier: ~0.5.17
+        version: 0.5.17
       '@types/node':
         specifier: ^25.9.1
         version: 25.9.1

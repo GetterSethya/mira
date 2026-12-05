@@ -9,6 +9,7 @@
     "eviction": "node scripts/eviction.ts",
     "file-quota": "node scripts/file-quota.ts",
     "verify:rebuild": "node scripts/verify-rebuild.ts",
+    "verify:presets": "node scripts/verify-presets.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -19,6 +20,8 @@
     "effect": "4.0.0"
   },
   "devDependencies": {
+    "@effect/sql-pglite": "4.0.0",
+    "@electric-sql/pglite": "~0.5.17",
     "@types/node": "^25.9.1",
     "esbuild": "^0.25.0",
     "playwright-core": "1.65.1",

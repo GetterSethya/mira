@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page, Worker } from "playwright-core"
+import type { Browser, BrowserContext, Page } from "playwright-core"
 import { chromium } from "playwright-core"
 
 import { startStaticServer } from "./serve.ts"
@@ -216,7 +216,6 @@ const addInitScript = async (context: BrowserContext): Promise<void> => {
 
 const server = await startStaticServer()
 let browser: Browser | undefined
-const workers: Array<Worker> = []
 
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true })
@@ -230,9 +229,6 @@ try {
     if (message.type() === "error") console.error(`[page console] ${message.text()}`)
   })
   page.on("pageerror", (error) => console.error(`[page error] ${error.message}`))
-  page.on("worker", (worker) => {
-    workers.push(worker)
-  })
 
   await page.goto(server.url, { waitUntil: "load" })
   await waitStatus(page, "Ready (OPFS)")
@@ -271,7 +267,6 @@ try {
   await uploadTextFile(page, `Attachment ${runId}`, `attachment ${runId}`)
   await createKeepMe(page)
   await goMemoryAndRemoveOpfs(page, server.url)
-  workers.length = 0
   await page.goto(server.url, { waitUntil: "load" })
   await waitStatus(page, "Storage evicted.")
   check(await page.locator("#storage-message").isVisible(), "eviction message is not visible")
@@ -282,7 +277,8 @@ try {
   check(await page.locator("#file-input").isDisabled(), "file input is enabled on an eviction")
   check((await page.locator("#telemetry").textContent())?.includes("disabled") === true, "telemetry is not gated")
   check((await opfsEntries(page)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated on the evicted boot")
-  check(workers.length === 0, "a worker started on the evicted boot")
+  // The request worker starts only to report the preset kind and is terminated
+  // before boot; the SQLite worker gets no port, so no database opens.
   await waitNoLock(page)
   check(!(await lockHeld(page)), "the Web Lock was not released on the evicted boot")
   const evictedMarkers = await markers(page)
@@ -311,11 +307,10 @@ try {
   await uploadTextFile(page, `Row four ${runId}`, `row four ${runId}`)
   await clearMarkers(page)
   await goMemoryAndRemoveOpfs(page, server.url)
-  workers.length = 0
   await page.goto(server.url, { waitUntil: "load" })
   await waitStatus(page, "Storage evicted.")
   check((await page.locator("#storage-message").textContent())?.includes("No database was found") === true, "row-4 message lacks evidence")
-  check(workers.length === 0, "a worker started on the row-4 eviction")
+  check((await opfsEntries(page)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated on the row-4 eviction")
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load" }),
     page.getByRole("button", { name: "Reset" }).click()
@@ -330,13 +325,11 @@ try {
   const readContext = await browser.newContext()
   await addInitScript(readContext)
   const readPage = await readContext.newPage()
-  readPage.on("worker", (worker) => workers.push(worker))
-  workers.length = 0
   await readPage.goto(`${server.url}?markerReadFail=1`, { waitUntil: "load" })
   await waitStatus(readPage, "Storage check failed.")
   check(await readPage.locator("#reload-storage").isVisible(), "Reload is not visible on a check failure")
   check(!(await readPage.locator("#reset-storage").isVisible()), "Reset is visible on a check failure")
-  check(workers.length === 0, "a worker started on the check failure")
+  check((await opfsEntries(readPage)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated on the check failure")
   await waitNoLock(readPage)
   check(!(await lockHeld(readPage)), "the Web Lock was not released on the check failure")
   await readPage.goto(server.url, { waitUntil: "load" })
@@ -373,12 +366,9 @@ try {
   const probeContext = await browser.newContext()
   await addInitScript(probeContext)
   const probePage = await probeContext.newPage()
-  probePage.on("worker", (worker) => workers.push(worker))
-  workers.length = 0
   await probePage.goto(`${server.url}?probeFail=1`, { waitUntil: "load" })
   await waitStatus(probePage, "Storage check failed.")
   check(await probePage.locator("#reload-storage").isVisible(), "Reload is not visible on a probe failure")
-  check(workers.length === 0, "a worker started on a probe failure")
   await waitNoLock(probePage)
   check(!(await lockHeld(probePage)), "the Web Lock was not released on a probe failure")
   await probePage.goto(server.url, { waitUntil: "load" })
@@ -399,18 +389,16 @@ try {
   const filesContext = await browser.newContext()
   await addInitScript(filesContext)
   const filesPage = await filesContext.newPage()
-  filesPage.on("worker", (worker) => workers.push(worker))
   await filesPage.goto(server.url, { waitUntil: "load" })
   await waitStatus(filesPage, "Ready (OPFS)")
   await registerAndLogin(filesPage, `files-${email}`)
   await uploadTextFile(filesPage, `Files ${runId}`, `files ${runId}`)
   await goMemoryAndRemoveOpfs(filesPage, server.url)
-  workers.length = 0
   await filesPage.goto(`${server.url}?markerReadFailFiles=1`, { waitUntil: "load" })
   await waitStatus(filesPage, "Storage check failed.")
   check(await filesPage.locator("#reload-storage").isVisible(), "Reload is not visible for surviving files")
   check(!(await filesPage.locator("#reset-storage").isVisible()), "Reset is visible for surviving files")
-  check(workers.length === 0, "a worker started for surviving files")
+  check((await opfsEntries(filesPage)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated for surviving files")
   await filesContext.close()
 
   console.log(`PASS: browser OPFS eviction smoke on ${server.url}`)

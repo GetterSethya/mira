@@ -5,6 +5,8 @@ import type {
 import {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
   DEFAULT_BROWSER_MAX_FILE_BYTES,
+  browserPglite,
+  browserSqliteWasm,
   createBrowserClient,
   isBrowserEvictionCheckError,
   isBrowserEvictionDetectedError
@@ -105,6 +107,7 @@ const fileInput = byFileInput("file-input")
 
 const search = new URL(window.location.href).searchParams
 const dataMode = search.get("mode") === "memory" ? "memory" : "opfs"
+const preset = search.get("preset") === "pglite" ? "pglite" : "sqlite-wasm"
 const verifyMode = search.get("verify") === "1"
 const schemaParam = search.get("schema")
 const dbParam = search.get("db")
@@ -139,6 +142,7 @@ interface VerifyHandle {
 declare global {
   interface Window {
     __miraVerify?: VerifyHandle
+    __miraPreset?: VerifyHandle
     __miraDispose?: () => Promise<void>
   }
 }
@@ -693,12 +697,20 @@ const boot = async () => {
   hideStorageState()
   hideStorageWarning()
   modeElement.textContent =
-    dataMode === "opfs"
-      ? "Mode: OPFS. Rows persist across reloads; one tab owns the database."
-      : "Mode: memory. Rows are lost on reload."
+    preset === "pglite"
+      ? dataMode === "opfs"
+        ? "Mode: PGlite (IndexedDB). Rows persist across reloads; one tab owns the database."
+        : "Mode: PGlite (memory). Rows are lost on reload."
+      : dataMode === "opfs"
+        ? "Mode: OPFS. Rows persist across reloads; one tab owns the database."
+        : "Mode: memory. Rows are lost on reload."
 
-  // The client spawns the request worker and, in OPFS mode, the SQLite worker.
-  const requestWorkerUrl = new URL("./request-worker.js", import.meta.url)
+  // The client spawns the request worker and, for SQLite WASM, the database worker.
+  const presetMismatch = search.get("presetMismatch") === "pglite"
+  const requestWorkerUrl = new URL(
+    preset === "pglite" || presetMismatch ? "./pglite-request-worker.js" : "./request-worker.js",
+    import.meta.url
+  )
   if (dataMode === "memory") requestWorkerUrl.searchParams.set("mode", "memory")
   if (verifyMode) {
     requestWorkerUrl.searchParams.set("verify", "1")
@@ -716,8 +728,22 @@ const boot = async () => {
       : safeDbParam
     : dbParam
   const databaseName = resolveDatabaseName(verificationDb)
+  const verificationLock =
+    verifyMode && verificationDb !== null ? `mira-browser-db-${verificationDb}` : undefined
   const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
   if (dataMode === "opfs") sqliteWorkerUrl.searchParams.set("db", databaseName)
+  const database =
+    preset === "pglite"
+      ? browserPglite({
+          ...(dataMode === "memory" ? { mode: "memory" } : {}),
+          ...(verificationLock === undefined ? {} : { lockName: verificationLock })
+        })
+      : dataMode === "opfs"
+        ? browserSqliteWasm({
+            workerUrl: sqliteWorkerUrl,
+            ...(verificationLock === undefined ? {} : { lockName: verificationLock })
+          })
+        : undefined
 
   try {
     const created = await createBrowserClient({
@@ -725,10 +751,8 @@ const boot = async () => {
       databaseName,
       evictionDetection: verifyMode ? "off" : "on",
       requestWorkerUrl,
-      ...(dataMode === "opfs" ? { sqliteWorkerUrl } : {}),
-      ...(verifyMode && verificationDb !== null
-        ? { lockName: `mira-browser-db-${verificationDb}` }
-        : {}),
+      ...(database === undefined ? {} : { database }),
+      ...(preset === "pglite" ? { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 } : {}),
       ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
       ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
     })
@@ -737,7 +761,14 @@ const boot = async () => {
     if (created.storageWarning !== undefined) showStorageWarning(created.storageWarning)
     else hideStorageWarning()
 
-    statusElement.textContent = dataMode === "opfs" ? "Ready (OPFS)." : "Ready (memory)."
+    statusElement.textContent =
+      preset === "pglite"
+        ? dataMode === "opfs"
+          ? "Ready (PGlite, IndexedDB)."
+          : "Ready (PGlite, memory)."
+        : dataMode === "opfs"
+          ? "Ready (OPFS)."
+          : "Ready (memory)."
     hideStorageState()
     setControlsEnabled(true)
     if (!verifyMode) {
@@ -818,6 +849,20 @@ if (verifyMode) {
     request: async (path, init) => {
       await bootPromise
       const response = await apiFetch(path, init, false)
+      return { status: response.status, body: await response.text() }
+    },
+    dispose: async () => {
+      await client?.dispose()
+    }
+  }
+}
+
+if (search.get("presetTest") === "1") {
+  window.__miraPreset = {
+    ready: bootPromise,
+    request: async (path, init) => {
+      await bootPromise
+      const response = await apiFetch(path, init, true)
       return { status: response.status, body: await response.text() }
     },
     dispose: async () => {

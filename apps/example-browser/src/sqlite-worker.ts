@@ -1,5 +1,5 @@
 import type { WorkerScope } from "@gettersethya/mira/browser"
-import { startSqliteWorker } from "@gettersethya/mira/browser"
+import { startSqliteWorker } from "@gettersethya/mira/browser/sqlite-wasm"
 
 import { resolveDatabaseName } from "./database-name.js"
 

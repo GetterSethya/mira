@@ -1,8 +1,9 @@
 # Mira browser example
 
-A runnable, in-tab Mira backend: one dedicated request worker serves the
-generated collection routes, and (in OPFS mode) a second dedicated worker owns
-the SQLite database. The page talks to the request worker through the
+A runnable, in-tab Mira backend: a dedicated request worker serves the generated
+collection routes with SQLite WASM in memory or OPFS, or PGlite in memory or
+IndexedDB. SQLite OPFS uses a second dedicated worker; PGlite runs in the request
+worker. The page talks to the request worker through the
 `@gettersethya/mira/browser/client` bridge.
 
 The example defines two collections:
@@ -36,11 +37,15 @@ or run the script directly:
 node apps/example-browser/scripts/build.ts
 ```
 
-The build bundles `src/page.ts` and both workers with esbuild, copies
-`index.html`, and copies the `wa-sqlite.wasm` asset from `@effect/wa-sqlite`
-next to the emitted workers in `dist/`. `wa-sqlite.mjs` resolves the WASM file
-with `new URL("wa-sqlite.wasm", import.meta.url)`, so the asset has to live in
-`dist/` itself.
+The build bundles `src/page.ts`, the SQLite request worker, the PGlite request
+worker, and the SQLite worker with esbuild, copies `index.html`, and copies
+`wa-sqlite.wasm` plus `pglite.wasm`, `pglite.data`, and `initdb.wasm` next to
+the emitted entries in `dist/`. The two request workers are separate entries, so
+a SQLite build does not load PGlite and a PGlite build does not load SQLite WASM.
+`wa-sqlite.mjs` resolves the WASM file with `new URL("wa-sqlite.wasm",
+import.meta.url)`, and PGlite resolves its assets relative to its chunk, so the
+assets have to live in `dist/` itself. A real host should compress and cache
+the PGlite assets with versioned URLs; the demo server is `no-store`.
 
 ## Serve
 
@@ -60,14 +65,22 @@ worker-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; 
 Any other static server works if it sends the same MIME types and CSP and serves
 from `dist/`.
 
-## Memory vs OPFS
+## Database presets
 
-- `http://127.0.0.1:4173/` uses **OPFS**. The page creates the SQLite worker,
-  acquires the origin-wide `mira-browser-db` Web Lock, and the rows survive a
-  reload. Only one tab can own the database at a time; a second tab shows a
-  blocked state and does not start the worker.
+- `http://127.0.0.1:4173/` uses **SQLite WASM on OPFS**. The page creates the
+  SQLite worker, acquires the origin-wide `mira-browser-db` Web Lock, and the rows
+  survive a reload. Only one tab can own the database at a time; a second tab shows
+  a blocked state and does not start the worker.
 - `http://127.0.0.1:4173/?mode=memory` uses **memory SQLite**. No SQLite worker
   is created and every reload starts with an empty database.
+- `http://127.0.0.1:4173/?preset=pglite` uses **PGlite on IndexedDB**. It runs in
+  the request worker, takes the same Web Lock, and survives a reload.
+- `http://127.0.0.1:4173/?preset=pglite&mode=memory` uses **memory PGlite**.
+
+The page sends the preset's kind (`sqlite-wasm-opfs`, `pglite-idb`, ...) and the
+database name to the request worker. A mismatch fails boot with
+`BrowserDatabaseKindMismatchError` or `BrowserDatabaseNameMismatchError` before
+any eviction marker is written.
 
 OPFS data belongs to the origin and can be evicted by the browser under storage
 pressure. After the first successful OPFS boot the page writes
@@ -85,7 +98,7 @@ with a presence probe of `opfs/` and `files/<appId>/`:
   are evidence of a prior app.
 - All three absent: first boot. Serve and write the marker after `ready`.
 
-An eviction starts no worker, so collection, file, and telemetry requests cannot
+An eviction opens no database, so collection, file, and telemetry requests cannot
 run. The page shows a warning, disables every data control, and offers Reset.
 Reset reacquires the Web Lock, re-probes, and deletes only while the state is
 still evicted: `opfs/`, `files/<appId>/`, then the marker. The page reloads after
@@ -107,8 +120,9 @@ together.
 `posts.attachment` is `Field.file({ required: false, protected: true, mimeTypes:
 ["image/png", "image/jpeg", "image/webp", "text/plain"] })`. A record stores a
 bare generated key such as `<uuid>.png`; the bytes live in the Origin Private File
-System under `files/<appId>/`, next to the SQLite driver's `opfs/` directory.
-Changing `appId` orphans that scope's files.
+System under `files/<appId>/`. SQLite WASM keeps its database in the sibling
+`opfs/` directory; PGlite keeps rows in IndexedDB and files in OPFS. Changing
+`appId` orphans that scope's files.
 
 - The request-body ceiling is 9 MiB (`DEFAULT_BROWSER_MAX_UPLOAD_BYTES`). A
   collection's effective multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB +
@@ -149,11 +163,11 @@ as a page navigation.
 ## Telemetry
 
 The request worker enables `telemetry: { mode: "shared" }`. Logs and spans are
-written to the same OPFS database as the posts and are capped at 10,000 logs and
-5,000 spans. Use the **Read telemetry** button to show the log and span counts;
-the read flushes the queue first, so it includes the request you just made. Use
-**Run retention** to delete rows older than now. One retention call deletes at
-most 1,000 rows from each table.
+written to the same database as the posts: OPFS for SQLite WASM, IndexedDB for
+PGlite. They are capped at 10,000 logs and 5,000 spans. Use the **Read telemetry**
+button to show the log and span counts; the read flushes the queue first, so it
+includes the request you just made. Use **Run retention** to delete rows older
+than now. One retention call deletes at most 1,000 rows from each table.
 
 A quota-limited telemetry write is dropped with a console error and does not
 stop the app. If the shared store cannot initialize because the origin is full,
@@ -190,6 +204,20 @@ Chrome through `playwright-core`, and asserts by visible text:
 13. deleting the record makes a later read return `404`.
 
 It uses no screenshots. Run `build` first; the smoke test serves `dist/`.
+
+## Preset acceptance test
+
+```sh
+pnpm --filter mira-example-browser verify:presets
+```
+
+The script walks the emitted page and worker graphs (the page imports no preset, each request
+worker excludes the other driver and the page client, and the PGlite chunks keep their
+`ENVIRONMENT_IS_NODE` guard), checks `wa-sqlite.wasm`, `pglite.wasm`, `pglite.data`, and
+`initdb.wasm`, and runs auth, create/update/delete, list/cursor, bulk, boolean, telemetry, and
+reload persistence on all four presets: SQLite WASM OPFS, SQLite memory, PGlite IndexedDB, and
+PGlite memory. It also runs a kind-mismatch case that proves the eviction probe does not run before
+the worker-kind check. Run `build` first.
 
 ## File quota smoke
 
@@ -258,6 +286,10 @@ the example, not part of the `@gettersethya/mira` API.
 - Firefox and Safari.
 - Opening the OPFS database from Node or Bun, or exporting it. The OPFS VFS is
   an access-handle pool, not one portable file.
+- Using the browser presets on Node or Bun. `SqliteWasmDatabase` and
+  `PgliteBrowserDatabase` are browser-only; use the server presets there.
+- PGlite eviction detection. The `idb://` store has no marker or Reset, and rows
+  in IndexedDB and files in OPFS can be evicted independently.
 - Crons, SMTP, image transforms, thumbnails, and S3-compatible storage.
 
 ## Security
