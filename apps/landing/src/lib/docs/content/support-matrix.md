@@ -67,13 +67,15 @@ Install the base package once. The same package works on Node and Bun; pick the 
 pnpm add @gettersethya/mira effect@4.0.0
 ```
 
-PGlite and SQLite WASM need optional peer packages:
+PGlite and SQLite WASM need their adapter package; the engine comes with it:
 
 ```install
-pnpm add @effect/sql-pglite @electric-sql/pglite
+pnpm add @effect/sql-pglite
 # or, for the browser SQLite WASM preset:
-pnpm add @effect/sql-sqlite-wasm @effect/wa-sqlite
+pnpm add @effect/sql-sqlite-wasm
 ```
+
+`@electric-sql/pglite` is a dependency of `@effect/sql-pglite`; the browser preset needs only the adapter. Add the engine explicitly for the Node PGlite preset or if your bundler cannot resolve the transitive package. `@effect/wa-sqlite` is a peer of `@effect/sql-sqlite-wasm` that pnpm installs; add it explicitly only if peer auto-install is off or your build resolves the asset itself.
 
 Each wiring snippet uses `NodePlatform` and the root entry. On Bun, import `BunPlatform` and the same preset names from `@gettersethya/mira/bun`.
 

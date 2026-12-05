@@ -232,8 +232,8 @@ The public contract records what #32/#95 already proved:
 - The worker client exposes `updateValues: never`; the repository and bulk paths do not use it.
 - The OPFS VFS reports `journal_mode = delete`, not WAL. `withBrowserSqlitePragmas` does not run
   `wal_checkpoint`, and the docs say so.
-- `@effect/wa-sqlite@0.1.2` and `@effect/sql-sqlite-wasm@4.0.0` stay optional peers; the app copies
-  `wa-sqlite.wasm` next to the worker.
+- `@effect/sql-sqlite-wasm@4.0.0` stays an optional peer; its `@effect/wa-sqlite` peer is installed
+  with the adapter, and the app copies `wa-sqlite.wasm` next to the worker.
 
 The preset is exported from `@gettersethya/mira/browser/sqlite-wasm`, never from the driver-free
 `@gettersethya/mira/browser` barrel, the Node entry, or the Bun entry. A PGlite-only app therefore
@@ -252,8 +252,7 @@ Both return `BrowserMiraDatabase` with `Dialect = postgresDialect`, `durable` tr
 
 - lives on `@gettersethya/mira/browser/pglite`, so a SQLite-only app never imports it; the driver is
   a static part of that subpath, and the barrel stays driver-free;
-- uses `PGlite.create({ dataDir, parsers: { 20: BigInt } })` and `PgliteClient.layerFrom(...)`;
-- closes PGlite with `Effect.acquireRelease`;
+- uses `PgliteClient.layer({ dataDir, parsers })` from `@effect/sql-pglite`; the engine is the adapter's dependency, so the app installs only the adapter;
 - validates `name` with the database-name pattern;
 - has no `node:fs`, `node:os`, file lock, or version marker;
 - accepts the page Web Lock as its only cross-tab guard.

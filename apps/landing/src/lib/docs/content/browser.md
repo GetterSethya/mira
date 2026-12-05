@@ -61,10 +61,17 @@ The browser runtime is driver-free. Install the package and the optional peer fo
 ```install
 pnpm add @gettersethya/mira effect@4.0.0
 # SQLite WASM:
-pnpm add @effect/sql-sqlite-wasm@4.0.0 @effect/wa-sqlite@0.1.2
+pnpm add @effect/sql-sqlite-wasm@4.0.0
 # or PGlite:
-pnpm add @effect/sql-pglite@4.0.0 @electric-sql/pglite@0.5.17
+pnpm add @effect/sql-pglite@4.0.0
 ```
+
+`@effect/wa-sqlite` is the SQLite engine peer of `@effect/sql-sqlite-wasm`; pnpm installs
+it automatically. Add it explicitly only if peer auto-install is disabled or your build script
+resolves the `wa-sqlite.wasm` asset itself. `@electric-sql/pglite` is a dependency of
+`@effect/sql-pglite`, so the browser PGlite preset needs only the adapter; add the engine
+explicitly only if your bundler cannot resolve the transitive package or you also use the Node
+PGlite preset. The two presets are alternatives: install one adapter, not both.
 
 | Subpath | Contents |
 |---|---|
@@ -211,16 +218,18 @@ Mira does not copy assets into your build output. Your bundler emits the page an
 and the page references them with `new URL("./request-worker.js", import.meta.url)` and
 `new URL("./sqlite-worker.js", import.meta.url)`.
 
-**SQLite WASM.** Copy `wa-sqlite.wasm` from `@effect/wa-sqlite@0.1.2` next to the emitted SQLite
-worker. The bundled `wa-sqlite.mjs` resolves the binary with
+**SQLite WASM.** Copy `wa-sqlite.wasm` from the engine package installed with
+`@effect/sql-sqlite-wasm` (add `@effect/wa-sqlite@0.1.2` if peer auto-install is off) next to the
+emitted SQLite worker. The bundled `wa-sqlite.mjs` resolves the binary with
 `new URL("wa-sqlite.wasm", import.meta.url)`, so the file must sit at that exact relative path. Emit
 one copy, not a hashed duplicate.
 
-**PGlite.** Copy `pglite.wasm`, `pglite.data`, and `initdb.wasm` from
-`@electric-sql/pglite@0.5.17` next to the emitted PGlite request-worker chunk. Mark `node:module`
-external in the browser bundler; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard. The
-driver's Emscripten bundle also contains Node-only `require("node:fs")` branches behind that guard;
-the browser never executes them. Compress and cache these assets with versioned URLs in production.
+**PGlite.** Copy `pglite.wasm`, `pglite.data`, and `initdb.wasm` from the engine package installed
+with `@effect/sql-pglite` (add `@electric-sql/pglite@0.5.17` if your bundler cannot resolve the
+transitive package) next to the emitted PGlite request-worker chunk. Mark `node:module` external in
+the browser bundler; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard. The driver's
+Emscripten bundle also contains Node-only `require("node:fs")` branches behind that guard; the
+browser never executes them. Compress and cache these assets with versioned URLs in production.
 `pglite.data` is several MiB and is fetched on each cold load, not only the first boot.
 
 Serve `.js` and `.mjs` as `text/javascript`, `.wasm` as `application/wasm`, and the PGlite data file

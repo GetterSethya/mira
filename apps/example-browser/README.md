@@ -47,6 +47,10 @@ import.meta.url)`, and PGlite resolves its assets relative to its chunk, so the
 assets have to live in `dist/` itself. A real host should compress and cache
 the PGlite assets with versioned URLs; the demo server is `no-store`.
 
+The example installs both adapters and engines because it demos both presets and
+copies their assets. A real app installs one adapter; its engine comes with it
+(the SQLite engine is a peer of the adapter, the PGlite engine is a dependency).
+
 ## Serve
 
 ```sh

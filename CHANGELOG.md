@@ -42,8 +42,10 @@ published by CI.
   runs SQLite WASM and PGlite in Chrome, and the support matrix gains a Browser
   column. PGlite needs `pglite.wasm`, `pglite.data`, and `initdb.wasm` served
   next to its chunk and `node:module` external; the ~17 MB raw / 5.9 MB gzip
-  payload must be compressed and cached in production. PGlite eviction, version,
-  quota, and multi-app work are tracked in #108-#112.
+  payload must be compressed and cached in production. The browser PGlite
+  preset uses `PgliteClient.layer`; a browser app installs `@effect/sql-pglite`
+  only, because the engine is its dependency. PGlite eviction, version, quota,
+  and multi-app work are tracked in #108-#112.
 - **Browser OPFS file storage (#90).** A browser app with a `Field.file()`
   collection field now stores bytes in the Origin Private File System under
   `files/<appId>/` and serves them through the record-addressed

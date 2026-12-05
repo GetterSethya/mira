@@ -85,7 +85,6 @@
   "peerDependencies": {
     "@effect/sql-pglite": "~4.0.0",
     "@effect/sql-sqlite-wasm": "~4.0.0",
-    "@effect/wa-sqlite": "~0.1.2",
     "@electric-sql/pglite": "~0.5.17",
     "effect": "~4.0.0"
   },
@@ -94,9 +93,6 @@
       "optional": true
     },
     "@effect/sql-sqlite-wasm": {
-      "optional": true
-    },
-    "@effect/wa-sqlite": {
       "optional": true
     },
     "@electric-sql/pglite": {

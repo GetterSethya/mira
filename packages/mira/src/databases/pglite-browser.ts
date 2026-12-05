@@ -1,6 +1,5 @@
-import { PGlite } from "@electric-sql/pglite"
 import * as Pglite from "@effect/sql-pglite"
-import { Effect, Layer } from "effect"
+import { Layer } from "effect"
 
 import type { BrowserMiraDatabase, PgliteBrowserConfig } from "@/browser/database-plan.js"
 import { pgliteBrowserMetadata, pgliteDataDir } from "@/browser/database-plan.js"
@@ -15,23 +14,20 @@ import { postgresDialect } from "@/dialect/dialect-postgres.js"
  * the Node or Bun entries or the driver-free browser barrel. `mode: "idb"`
  * persists in IndexedDB; `mode: "memory"` is ephemeral.
  *
- * The app must serve `pglite.wasm`, `pglite.data`, and `initdb.wasm` next to the
- * emitted preset chunk. A browser bundler must mark `node:module` external;
- * PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard.
+ * The preset uses `PgliteClient.layer` from `@effect/sql-pglite`, so the app
+ * installs the adapter, not the engine. `@electric-sql/pglite` is the adapter's
+ * dependency; its WASM/data assets still need to be served next to the emitted
+ * preset chunk. A browser bundler must mark `node:module` external; PGlite's
+ * import is behind its `ENVIRONMENT_IS_NODE` guard.
  */
 export const PgliteBrowserDatabase = (
   config: PgliteBrowserConfig
 ): BrowserMiraDatabase => {
   const dataDir = pgliteDataDir(config)
-  const acquire = Effect.gen(function* () {
-    const pg = yield* Effect.acquireRelease(
-      Effect.promise(() => PGlite.create({ dataDir, parsers: pgliteParsers })),
-      (instance) => Effect.promise(() => instance.close())
-    )
-    return yield* Pglite.PgliteClient.fromClient({ liveClient: pg })
-  })
-
-  const layer = Pglite.PgliteClient.layerFrom(acquire).pipe(
+  const layer = Pglite.PgliteClient.layer({
+    dataDir,
+    parsers: pgliteParsers
+  }).pipe(
     Layer.merge(Layer.succeed(Dialect, postgresDialect)),
     Layer.orDie
   )
