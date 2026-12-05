@@ -1,5 +1,5 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import type { BrowserMiraDatabase, RuleBinding } from "@gettersethya/mira/browser"
+import type { BrowserMiraDatabase, BrowserWorkerInit, RuleBinding } from "@gettersethya/mira/browser"
 import { BrowserPlatform, browserSharedTelemetry, browserStorage, makeBrowserApp, Mira } from "@gettersethya/mira/browser"
 import { Data } from "effect"
 
@@ -74,10 +74,9 @@ class TestBootError extends Data.TaggedError("TestBootError")<{
 }> {}
 
 export interface ExampleAppInit {
-  readonly appId: string
+  readonly workerInit: BrowserWorkerInit
   readonly database: BrowserMiraDatabase
   readonly params: URLSearchParams
-  readonly maxStoreBytes: number | undefined
 }
 
 /** The shared app wiring for the SQLite and PGlite request workers. */
@@ -95,18 +94,12 @@ export const createExampleApp = (init: ExampleAppInit) => {
     Mira.builder()
       .platform(BrowserPlatform)
       .database(init.database)
-      .storage(
-        browserStorage({
-          appId: init.appId,
-          durable: init.database.browser.durable,
-          ...(init.maxStoreBytes === undefined ? {} : { maxStoreBytes: init.maxStoreBytes })
-        })
-      )
+      .storage(browserStorage.fromWorker(init.workerInit))
       .collections(collections)
       .rules(rules)
       .migrations({ allowDestructive: selected?.allowDestructive ?? false })
       .telemetry(browserSharedTelemetry())
       .build(),
-    { appId: init.appId }
+    init.workerInit
   )
 }

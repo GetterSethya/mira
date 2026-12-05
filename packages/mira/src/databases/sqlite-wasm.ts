@@ -49,10 +49,10 @@ export type SqliteWasmDatabaseConfig = SqliteWasmMemoryConfig | SqliteWasmOpfsCo
  *       Mira.builder()
  *         .platform(BrowserPlatform)
  *         .database(database)
- *         .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+ *         .storage(browserStorage.fromWorker(init))
  *         .collections([Posts])
  *         .build(),
- *       { appId: init.appId }
+ *       init
  *     )
  *   }
  * })

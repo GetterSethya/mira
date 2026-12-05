@@ -10,6 +10,8 @@ import { Effect, Layer } from "effect"
 
 import type { MiraStorage } from "@/app/types.js"
 import { assertAppId, DEFAULT_BROWSER_MAX_STORE_BYTES } from "@/browser/config.js"
+import type { BrowserWorkerInit } from "@/browser/database-plan.js"
+import { isDurableBrowserKind } from "@/browser/database-plan.js"
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import type { BrowserFileStore, FileTree } from "@/storage/file-store.js"
 import { makeBrowserFileStore } from "@/storage/file-store.js"
@@ -76,11 +78,28 @@ export const BrowserStorage = (options: BrowserStorageOptions): MiraStorage<neve
  * `durable` must match the database preset: `true` for SQLite OPFS or PGlite
  * IDB, `false` for either memory mode. The storage layer itself needs no
  * `FileSystem` or `Path`; it owns its tree.
+ *
+ * In the request worker, use `browserStorage.fromWorker(init)` so the page
+ * handshake supplies the app id, durability, and store budget.
  */
-export const browserStorage = (options: BrowserStoragePresetOptions): MiraStorage<never> =>
-  BrowserStorage({
-    appId: options.appId,
-    tree: options.durable ? makeOpfsFileTree() : makeMemoryFileTree(),
-    durable: options.durable,
-    ...(options.maxStoreBytes === undefined ? {} : { maxStoreBytes: options.maxStoreBytes })
-  })
+export const browserStorage: ((
+  options: BrowserStoragePresetOptions
+) => MiraStorage<never>) & {
+  fromWorker(init: BrowserWorkerInit): MiraStorage<never>
+} = Object.assign(
+  (options: BrowserStoragePresetOptions): MiraStorage<never> =>
+    BrowserStorage({
+      appId: options.appId,
+      tree: options.durable ? makeOpfsFileTree() : makeMemoryFileTree(),
+      durable: options.durable,
+      ...(options.maxStoreBytes === undefined ? {} : { maxStoreBytes: options.maxStoreBytes })
+    }),
+  {
+    fromWorker: (init: BrowserWorkerInit): MiraStorage<never> =>
+      browserStorage({
+        appId: init.appId,
+        durable: isDurableBrowserKind(init.databaseKind),
+        ...(init.maxStoreBytes === undefined ? {} : { maxStoreBytes: init.maxStoreBytes })
+      })
+  }
+)

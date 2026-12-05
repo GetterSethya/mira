@@ -17,11 +17,11 @@
  *       Mira.builder()
  *         .platform(BrowserPlatform)
  *         .database(database)
- *         .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+ *         .storage(browserStorage.fromWorker(init))
  *         .collections([Posts])
  *         .rules([postRules])
  *         .build(),
- *       { appId: init.appId }
+ *       init
  *     )
  *   }
  * })
@@ -71,6 +71,7 @@ export type {
   BrowserDatabaseOptions,
   BrowserDatabasePlan,
   BrowserMiraDatabase,
+  BrowserWorkerInit,
   PgliteBrowserConfig
 } from "./database-plan.js"
 export { planBrowserDatabase, pgliteDataDir } from "./database-plan.js"

@@ -27,6 +27,10 @@ export const BROWSER_DATABASE_KINDS = [
 export type BuiltinBrowserDatabaseKind = (typeof BROWSER_DATABASE_KINDS)[number]
 export type BrowserDatabaseKind = BuiltinBrowserDatabaseKind | (string & {})
 
+/** `true` when the page-kind names a persistent store. */
+export const isDurableBrowserKind = (kind: BrowserDatabaseKind | undefined): boolean =>
+  kind === "sqlite-wasm-opfs" || kind === "pglite-idb"
+
 /**
  * A database preset that the browser app can build.
  *

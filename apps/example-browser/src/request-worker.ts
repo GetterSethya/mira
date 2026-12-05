@@ -16,10 +16,9 @@ startRequestWorker(self, {
   build: (init) => {
     const database = SqliteWasmDatabase.fromWorker(init)
     return createExampleApp({
-      appId: init.appId,
+      workerInit: init,
       database,
-      params,
-      maxStoreBytes: init.maxStoreBytes
+      params
     })
   }
 })

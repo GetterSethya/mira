@@ -4,8 +4,23 @@ import {
   BrowserDatabaseKindMismatchError,
   BrowserDatabaseLockRequiredError
 } from "@/browser/host.js"
+import { browserStorage } from "@/browser/storage.js"
 import { PgliteBrowserDatabase } from "@/databases/pglite-browser.js"
 import { SqliteWasmDatabase } from "@/databases/sqlite-wasm.js"
+
+describe("browserStorage.fromWorker", () => {
+  it("derives durability from the page kind", () => {
+    expect(
+      browserStorage.fromWorker({ appId: "app", databaseKind: "sqlite-wasm-opfs" }).browser
+        ?.durable
+    ).toBe(true)
+    expect(
+      browserStorage.fromWorker({ appId: "app", databaseKind: "pglite-idb" }).browser
+        ?.durable
+    ).toBe(true)
+    expect(browserStorage.fromWorker({ appId: "app" }).browser?.durable).toBe(false)
+  })
+})
 
 describe("SqliteWasmDatabase.fromWorker", () => {
   it("uses memory when the page declared no database", () => {

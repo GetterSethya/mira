@@ -107,16 +107,11 @@ startRequestWorker(self, {
       Mira.builder()
         .platform(BrowserPlatform)
         .database(database)
-        .storage(
-          browserStorage({
-            appId: init.appId,
-            durable: database.browser.durable
-          })
-        )
+        .storage(browserStorage.fromWorker(init))
         .collections([Posts])
         .rules([postsRules])
         .build(),
-      { appId: init.appId }
+      init
     )
   }
 })
@@ -140,16 +135,11 @@ startRequestWorker(self, {
       Mira.builder()
         .platform(BrowserPlatform)
         .database(database)
-        .storage(
-          browserStorage({
-            appId: init.appId,
-            durable: database.browser.durable
-          })
-        )
+        .storage(browserStorage.fromWorker(init))
         .collections([Posts])
         .rules([postsRules])
         .build(),
-      { appId: init.appId }
+      init
     )
   }
 })
@@ -401,7 +391,7 @@ const database = SqliteWasmDatabase.fromWorker(init)
 const app = Mira.builder()
   .platform(BrowserPlatform)
   .database(database)
-  .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+  .storage(browserStorage.fromWorker(init))
   .collections([Posts])
   .rules([postAccess])
   .telemetry(browserSharedTelemetry())
