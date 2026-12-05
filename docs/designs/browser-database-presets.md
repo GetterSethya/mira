@@ -9,6 +9,35 @@
 - **Reviews:** Seven Goldfish reports (builder, skeptic, operator, oracle, safety, red team, DX) in `.egm/browser-39-agnostic-2026-12-05/reviews/`; the council record is in `.egm/browser-39-agnostic-2026-12-05/council/`.
 - **Predecessors:** [#32](https://github.com/GetterSethya/mira/issues/32) browser scope, [#88](https://github.com/GetterSethya/mira/issues/88)/[#89](https://github.com/GetterSethya/mira/issues/89) telemetry and rebuild, [#90](https://github.com/GetterSethya/mira/issues/90) files, [#92](https://github.com/GetterSethya/mira/issues/92) eviction
 
+## Revision: DX council (2026-12-05)
+
+The first draft kept a `createBrowserApp(config)` wrapper around the builder. The DX council
+rejected it as a second composition model and double maintenance. The shipped shape is:
+
+```ts
+const database = SqliteWasmDatabase.fromWorker(init)
+
+startRequestWorker(self, {
+  build: (init) =>
+    makeBrowserApp(
+      Mira.builder()
+        .platform(BrowserPlatform)
+        .database(database)
+        .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+        .collections([Posts])
+        .rules([postRules])
+        .build(),
+      { appId: init.appId }
+    )
+})
+```
+
+The page composes nothing; it creates the bridge (`createBrowserClient`) and passes
+`bridge.httpClient` to `createMiraClient(location.origin, { type: "server", transport })`.
+`MiraPlatform<S>` and `MiraStorage<R>` are generic, so `BrowserPlatform` no longer needs a
+`FileSystem.layerNoop`. `.platform()` must precede `.storage()`. The rest of this document is the
+original design record; where it says `createBrowserApp`, read the builder-first shape above.
+
 ## Overview
 
 The browser runtime shipped in #32/#91 is not database-agnostic: `createBrowserApp` accepts a

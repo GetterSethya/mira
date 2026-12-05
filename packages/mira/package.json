@@ -66,6 +66,7 @@
   },
   "dependencies": {
     "@cf-wasm/photon": "^0.3.5",
+    "@effect/platform-browser": "4.0.0",
     "@effect/platform-bun": "4.0.0",
     "@effect/platform-node": "4.0.0",
     "@effect/platform-node-shared": "4.0.0",

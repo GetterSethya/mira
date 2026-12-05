@@ -25,7 +25,7 @@ import type {
   ViewResultContext} from "@/hooks/types.js"
 import type { Repository } from "@/repository/index.js"
 
-import type { PlatformServices } from "./types.js"
+import type { CorePlatformServices } from "./types.js"
 
 export interface RecordHook<T> {
   readonly collections?: ReadonlyArray<string>
@@ -90,7 +90,7 @@ export const onCollectionSuccess = <T>(
  * database directly.
  */
 export type PluginRouteServices =
-  | PlatformServices
+  | CorePlatformServices
   | AppConfig
   | Dialect
   | Repository
@@ -137,7 +137,7 @@ export interface MiraPlugin<R = never> {
   readonly onCronSuccess?: CronObserverHook<CronResultContext>
   readonly onCronError?: CronObserverHook<CronErrorContext>
 
-  readonly layer?: Layer.Layer<never, never, PlatformServices | AppConfig | Repository>
+  readonly layer?: Layer.Layer<never, never, CorePlatformServices | AppConfig | Repository>
   /**
    * Plugin routes, either a static array or a function of the final collection
    * list (app config + plugin collections + admin collections, rules applied).

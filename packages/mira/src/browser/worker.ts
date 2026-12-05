@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect"
 
 import type { BrowserApp } from "./app.js"
+import type { BrowserWorkerInit } from "./database-plan.js"
 import { errorTag, errorText, readPort } from "./worker-messages.js"
 import {
   BridgeRequestSchema,
@@ -21,16 +22,12 @@ export interface WorkerScope {
 }
 
 export interface RequestWorkerOptions {
-  /** Build the app after the page has transferred the database port, if any. */
-  createApp(init: {
-    appId: string
-    databaseName?: string
-    databaseKind?: string
-    locked?: boolean
-    port?: MessagePort
-    maxUploadBytes?: number
-    maxStoreBytes?: number
-  }): BrowserApp | Promise<BrowserApp>
+  /**
+   * Build and adapt the app. Compose it with `Mira.builder()` and pass the
+   * result through `browserApp(...)`; the adapter owns the kind handshake, the
+   * request queue, and the lifecycle.
+   */
+  build(init: BrowserWorkerInit): BrowserApp | Promise<BrowserApp>
 }
 
 const readString = (value: unknown, key: string): string | undefined => {
@@ -66,31 +63,13 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
   let draining = false
   let proceedResolve: (() => void) | undefined
 
-  const boot = (
-    appId: string,
-    databaseName: string | undefined,
-    databaseKind: string | undefined,
-    locked: boolean | undefined,
-    port: MessagePort | undefined,
-    maxUploadBytes: number | undefined,
-    maxStoreBytes: number | undefined
-  ): Promise<BrowserApp> => {
+  const boot = (init: BrowserWorkerInit): Promise<BrowserApp> => {
     if (booting !== undefined) return booting
     const proceed = new Promise<void>((resolve) => {
       proceedResolve = resolve
     })
     booting = Promise.resolve()
-      .then(() =>
-        options.createApp({
-          appId,
-          ...(databaseName === undefined ? {} : { databaseName }),
-          ...(databaseKind === undefined ? {} : { databaseKind }),
-          ...(locked === undefined ? {} : { locked }),
-          ...(port === undefined ? {} : { port }),
-          ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
-          ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
-        })
-      )
+      .then(() => options.build(init))
       .then((created) => {
         app = created
         scope.postMessage({ type: "database-kind", kind: created.databaseKind })
@@ -199,15 +178,21 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         scope.postMessage({ type: "error", error: { tag: "BrowserBootError", message: "Missing appId" } })
         return
       }
-      void boot(
+      const databaseName = readString(data, "databaseName")
+      const databaseKind = readString(data, "databaseKind")
+      const locked = readBoolean(data, "locked")
+      const port = readPort(data)
+      const maxUploadBytes = readNumber(data, "maxUploadBytes")
+      const maxStoreBytes = readNumber(data, "maxStoreBytes")
+      void boot({
         appId,
-        readString(data, "databaseName"),
-        readString(data, "databaseKind"),
-        readBoolean(data, "locked"),
-        readPort(data),
-        readNumber(data, "maxUploadBytes"),
-        readNumber(data, "maxStoreBytes")
-      ).catch(() => undefined)
+        ...(databaseName === undefined ? {} : { databaseName }),
+        ...(databaseKind === undefined ? {} : { databaseKind }),
+        ...(locked === undefined ? {} : { locked }),
+        ...(port === undefined ? {} : { port }),
+        ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
+        ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
+      }).catch(() => undefined)
       return
     }
 

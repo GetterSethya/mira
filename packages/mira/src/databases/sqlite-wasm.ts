@@ -1,7 +1,11 @@
 import { SqliteClient } from "@effect/sql-sqlite-wasm"
 import { Effect, Layer } from "effect"
 
-import type { BrowserMiraDatabase } from "@/browser/database-plan.js"
+import type { BrowserMiraDatabase, BrowserWorkerInit } from "@/browser/database-plan.js"
+import {
+  BrowserDatabaseKindMismatchError,
+  BrowserDatabaseLockRequiredError
+} from "@/browser/host.js"
 import { withBrowserSqlitePragmas } from "@/databases/pragmas.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
@@ -37,29 +41,91 @@ export type SqliteWasmDatabaseConfig = SqliteWasmMemoryConfig | SqliteWasmOpfsCo
  * transferred `MessagePort`.
  *
  * @example
- * // Worker side, memory mode
- * createBrowserApp({ database: SqliteWasmDatabase({ mode: "memory" }), ... })
- *
- * @example
- * // Worker side, OPFS mode (port received from the page)
- * createBrowserApp({ database: SqliteWasmDatabase({ mode: "opfs", worker: port }), ... })
+ * // Worker side: the page handshake chooses memory or OPFS.
+ * startRequestWorker(self, {
+ *   build: (init) => {
+ *     const database = SqliteWasmDatabase.fromWorker(init)
+ *     return makeBrowserApp(
+ *       Mira.builder()
+ *         .platform(BrowserPlatform)
+ *         .database(database)
+ *         .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+ *         .collections([Posts])
+ *         .build(),
+ *       { appId: init.appId }
+ *     )
+ *   }
+ * })
  */
-export const SqliteWasmDatabase = (config: SqliteWasmDatabaseConfig): BrowserMiraDatabase => {
-  const clientLayer =
-    config.mode === "memory"
-      ? SqliteClient.layerMemory({}).pipe(Layer.orDie)
-      : SqliteClient.layer({ worker: Effect.succeed(config.worker) }).pipe(Layer.orDie)
+export const SqliteWasmDatabase: ((
+  config: SqliteWasmDatabaseConfig
+) => BrowserMiraDatabase) & {
+  fromWorker(init: BrowserWorkerInit): BrowserMiraDatabase
+} = Object.assign(
+  (config: SqliteWasmDatabaseConfig): BrowserMiraDatabase => {
+    const clientLayer =
+      config.mode === "memory"
+        ? SqliteClient.layerMemory({}).pipe(Layer.orDie)
+        : SqliteClient.layer({ worker: Effect.succeed(config.worker) }).pipe(Layer.orDie)
 
-  return {
-    layer: withBrowserSqlitePragmas(
-      Layer.mergeAll(clientLayer, Layer.succeed(Dialect, sqliteDialect))
-    ),
-    browser: {
-      durable: config.mode === "opfs",
-      kind: config.mode === "opfs" ? "sqlite-wasm-opfs" : "sqlite-wasm-memory",
-      ...(config.mode === "opfs" && config.databaseName !== undefined
-        ? { name: config.databaseName }
-        : {})
+    return {
+      layer: withBrowserSqlitePragmas(
+        Layer.mergeAll(clientLayer, Layer.succeed(Dialect, sqliteDialect))
+      ),
+      browser: {
+        durable: config.mode === "opfs",
+        kind: config.mode === "opfs" ? "sqlite-wasm-opfs" : "sqlite-wasm-memory",
+        ...(config.mode === "opfs" && config.databaseName !== undefined
+          ? { name: config.databaseName }
+          : {})
+      }
+    }
+  },
+  {
+    fromWorker: (init: BrowserWorkerInit): BrowserMiraDatabase => {
+      const kind = init.databaseKind
+      if (
+        kind !== undefined &&
+        kind !== "sqlite-wasm-opfs" &&
+        kind !== "sqlite-wasm-memory"
+      ) {
+        throw new BrowserDatabaseKindMismatchError({
+          expected: "sqlite-wasm-opfs",
+          received: kind,
+          message: `The page descriptor is "${kind}" but the SQLite preset expects "sqlite-wasm-opfs" or "sqlite-wasm-memory".`
+        })
+      }
+      if (kind === "sqlite-wasm-memory") {
+        if (init.locked === true || init.port !== undefined) {
+          throw new BrowserDatabaseKindMismatchError({
+            expected: "sqlite-wasm-memory",
+            received: init.locked === true ? "locked" : "port",
+            message: "A memory SQLite preset cannot accept a page lock or a database port."
+          })
+        }
+        return SqliteWasmDatabase({ mode: "memory" })
+      }
+      if (kind === "sqlite-wasm-opfs" || init.locked === true) {
+        if (init.port === undefined) {
+          throw new BrowserDatabaseLockRequiredError({
+            message:
+              "The page declared a durable SQLite database but did not transfer a database port."
+          })
+        }
+        return SqliteWasmDatabase({
+          mode: "opfs",
+          worker: init.port,
+          ...(init.databaseName === undefined ? {} : { databaseName: init.databaseName })
+        })
+      }
+      if (init.port !== undefined) {
+        throw new BrowserDatabaseKindMismatchError({
+          expected: "sqlite-wasm-opfs",
+          received: "port",
+          message: "A database port arrived without a page database descriptor."
+        })
+      }
+      return SqliteWasmDatabase({ mode: "memory" })
     }
   }
-}
+)

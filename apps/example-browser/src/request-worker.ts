@@ -12,30 +12,14 @@ declare const self: ExampleWorkerScope
 
 const params = new URLSearchParams(self.location.search)
 
-// The page omits the SQLite worker in memory mode, so a missing port already
-// means memory. The explicit marker also covers a page that starts the SQLite
-// worker URL without a transferred port during local debugging.
-const forcedMemory = params.get("mode") === "memory"
-
 startRequestWorker(self, {
-  createApp: ({ appId, databaseName, databaseKind, locked, port, maxUploadBytes, maxStoreBytes }) => {
-    const database =
-      forcedMemory || port === undefined
-        ? SqliteWasmDatabase({ mode: "memory" })
-        : SqliteWasmDatabase({
-            mode: "opfs",
-            worker: port,
-            ...(databaseName === undefined ? {} : { databaseName })
-          })
+  build: (init) => {
+    const database = SqliteWasmDatabase.fromWorker(init)
     return createExampleApp({
-      appId,
-      databaseName,
-      databaseKind,
-      locked,
+      appId: init.appId,
       database,
       params,
-      maxUploadBytes,
-      maxStoreBytes
+      maxStoreBytes: init.maxStoreBytes
     })
   }
 })

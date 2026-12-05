@@ -11,22 +11,15 @@ interface ExampleWorkerScope extends WorkerScope {
 declare const self: ExampleWorkerScope
 
 const params = new URLSearchParams(self.location.search)
-const forcedMemory = params.get("mode") === "memory"
 
 startRequestWorker(self, {
-  createApp: ({ appId, databaseName, databaseKind, locked, maxUploadBytes, maxStoreBytes }) => {
-    const database = PgliteBrowserDatabase(
-      forcedMemory ? { mode: "memory" } : { mode: "idb", name: databaseName ?? appId }
-    )
+  build: (init) => {
+    const database = PgliteBrowserDatabase.fromWorker(init)
     return createExampleApp({
-      appId,
-      databaseName,
-      databaseKind,
-      locked,
+      appId: init.appId,
       database,
       params,
-      maxUploadBytes,
-      maxStoreBytes
+      maxStoreBytes: init.maxStoreBytes
     })
   }
 })

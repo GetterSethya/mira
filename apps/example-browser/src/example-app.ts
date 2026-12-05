@@ -1,6 +1,6 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import type { BrowserMiraDatabase, RuleBinding } from "@gettersethya/mira/browser"
-import { createBrowserApp } from "@gettersethya/mira/browser"
+import { BrowserPlatform, browserSharedTelemetry, browserStorage, makeBrowserApp, Mira } from "@gettersethya/mira/browser"
 import { Data } from "effect"
 
 import {
@@ -75,12 +75,8 @@ class TestBootError extends Data.TaggedError("TestBootError")<{
 
 export interface ExampleAppInit {
   readonly appId: string
-  readonly databaseName: string | undefined
-  readonly databaseKind: string | undefined
-  readonly locked: boolean | undefined
   readonly database: BrowserMiraDatabase
   readonly params: URLSearchParams
-  readonly maxUploadBytes: number | undefined
   readonly maxStoreBytes: number | undefined
 }
 
@@ -95,18 +91,22 @@ export const createExampleApp = (init: ExampleAppInit) => {
   const collections = selected?.collections ?? [Users, Posts, PresetProbe]
   const rules = selected?.rules ?? [userRules, postRules, presetProbeRules]
 
-  return createBrowserApp({
-    appId: init.appId,
-    ...(init.databaseName === undefined ? {} : { databaseName: init.databaseName }),
-    lockHeld: init.locked === true,
-    ...(init.databaseKind === undefined ? {} : { databaseKind: init.databaseKind }),
-    auth: selected === undefined ? "bearer" : "off",
-    database: init.database,
-    collections,
-    rules,
-    migrations: { allowDestructive: selected?.allowDestructive ?? false },
-    telemetry: { mode: "shared" },
-    ...(init.maxUploadBytes === undefined ? {} : { maxUploadBytes: init.maxUploadBytes }),
-    ...(init.maxStoreBytes === undefined ? {} : { maxStoreBytes: init.maxStoreBytes })
-  })
+  return makeBrowserApp(
+    Mira.builder()
+      .platform(BrowserPlatform)
+      .database(init.database)
+      .storage(
+        browserStorage({
+          appId: init.appId,
+          durable: init.database.browser.durable,
+          ...(init.maxStoreBytes === undefined ? {} : { maxStoreBytes: init.maxStoreBytes })
+        })
+      )
+      .collections(collections)
+      .rules(rules)
+      .migrations({ allowDestructive: selected?.allowDestructive ?? false })
+      .telemetry(browserSharedTelemetry())
+      .build(),
+    { appId: init.appId }
+  )
 }

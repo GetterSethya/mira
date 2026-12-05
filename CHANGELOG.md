@@ -302,6 +302,16 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Breaking: browser composition is builder-first (#39).** The browser app is now a real
+  `Mira.builder().platform(BrowserPlatform).database(...).storage(browserStorage(...)).build()`;
+  `createBrowserApp` and `CreateBrowserAppConfig` are removed. `startRequestWorker` takes a
+  `{ build }` callback and `makeBrowserApp` adapts the built app. `BrowserPlatform` uses
+  `@effect/platform-browser` for `CryptoService` and `runMain`, and no longer supplies a no-op
+  `FileSystem`/`Path`: `MiraPlatform<S>` and `MiraStorage<R>` are generic, and `.platform()` must
+  precede `.storage()`. `createMiraClient` gains a `transport` option and `BrowserClient` exposes
+  `httpClient`, so the page uses the typed collection client instead of raw `fetch(Request)`.
+  `SqliteWasmDatabase.fromWorker` and `PgliteBrowserDatabase.fromWorker` validate the page
+  handshake; PGlite mode comes from `databaseKind`, never `locked`.
 - **Breaking: browser client configuration (#39).** `createBrowserClient` no
   longer takes `sqliteWorkerUrl` or `lockName`; pass
   `database: browserSqliteWasm({ workerUrl })` or `database: browserPglite()`.

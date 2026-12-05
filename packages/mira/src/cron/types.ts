@@ -1,12 +1,12 @@
 import type { Cron, Effect, Schedule } from "effect"
 import { Data } from "effect"
 
-import type { PlatformServices } from "@/app/types.js"
+import type { CorePlatformServices } from "@/app/types.js"
 import type { CollectionService } from "@/collection-service/collection-service.js"
 import type { AppConfig } from "@/config/index.js"
 import type { Repository } from "@/repository/index.js"
 
-export interface CronDef<R = PlatformServices | AppConfig | Repository | CollectionService, E = unknown> {
+export interface CronDef<R = CorePlatformServices | AppConfig | Repository | CollectionService, E = unknown> {
   readonly name: string
   readonly description?: string
   readonly schedule: Schedule.Schedule<unknown, unknown, Cron.CronParseError>

@@ -24,6 +24,9 @@ import {
 } from "@/http/bridge.js"
 import type { BridgeOutbound, BridgeResponse } from "@/http/bridge.js"
 import { Effect } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClientError, InvalidUrlError, TransportError } from "effect/http/HttpClientError"
+import { fromWeb } from "effect/http/HttpClientResponse"
 
 export {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
@@ -116,6 +119,12 @@ export interface BrowserClient {
    */
   readonly storageWarning: string | undefined
   fetch(request: Request): Promise<Response>
+  /**
+   * Effect `HttpClient` over the same bridge. Pass it to
+   * `createMiraClient(baseUrl, { type: "server", transport })` to get typed
+   * collection accessors; the base URL must be absolute.
+   */
+  readonly httpClient: HttpClient.HttpClient
   /**
    * Resolve a record-addressed file route against the page origin and fetch it
    * through the bridge. Stateless: it neither mints nor caches tokens.
@@ -704,6 +713,31 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     return fetchThroughBridge(new Request(`${pageOrigin()}${route}`))
   }
 
+  const httpClient: HttpClient.HttpClient = HttpClient.make((request, _url, signal) =>
+    Effect.gen(function* () {
+      const absolute = HttpClientRequest.setUrl(
+        request,
+        new URL(request.url, pageOrigin())
+      )
+      const web = yield* HttpClientRequest.toWeb(absolute, { signal }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new HttpClientError({
+              reason: new InvalidUrlError({ request: absolute, cause })
+            })
+        )
+      )
+      const response = yield* Effect.tryPromise({
+        try: () => fetchThroughBridge(web),
+        catch: (cause) =>
+          new HttpClientError({
+            reason: new TransportError({ request: absolute, cause })
+          })
+      })
+      return fromWeb(absolute, response)
+    })
+  )
+
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
@@ -744,6 +778,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       return storageWarning
     },
     fetch: fetchThroughBridge,
+    httpClient,
     fetchFile,
     clearFiles: sendClearFiles,
     dispose,

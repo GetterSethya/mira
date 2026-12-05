@@ -15,6 +15,7 @@ import { ConsoleTelemetryLayer } from "@/telemetry/index-core.js"
 import { MiraApp } from "./app.js"
 import type { RuleBinding } from "./define-rule.js"
 import type {
+  CorePlatformServices,
   DatabaseServices,
   MiraDatabase,
   MiraEmail,
@@ -32,16 +33,20 @@ import type {
  *
  * @see MiraBuilder — builds this config
  */
-export interface MiraAppConfig<Telemetry = never> {
-  platform: MiraPlatform
+export interface MiraAppConfig<
+  Telemetry = never,
+  PlatformR = PlatformServices,
+  StorageR extends PlatformR = never
+> {
+  platform: MiraPlatform<PlatformR>
   database: MiraDatabase
-  storage: MiraStorage
+  storage: MiraStorage<StorageR>
   email: MiraEmail
   collections: ReadonlyArray<AnyCollectionDef>
   rules?: ReadonlyArray<RuleBinding>
   // oxlint-disable-next-line typescript/no-explicit-any
   crons: ReadonlyArray<CronDef<any>>
-  telemetry: Layer.Layer<Telemetry, never, PlatformServices | DatabaseServices>
+  telemetry: Layer.Layer<Telemetry, never, CorePlatformServices | DatabaseServices>
   cors: CorsConfig
   migrations?: MigrateOptions
   rateLimits?: MiraRateLimits
@@ -52,7 +57,9 @@ export interface MiraAppConfig<Telemetry = never> {
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any
-function isMiraAppConfig(config: Partial<MiraAppConfig<any>>): config is MiraAppConfig<any> {
+function isMiraAppConfig<Telemetry, PlatformR, StorageR extends PlatformR>(
+  config: Partial<MiraAppConfig<Telemetry, PlatformR, StorageR>>
+): config is MiraAppConfig<Telemetry, PlatformR, StorageR> {
   return (
     config.platform !== undefined &&
     config.database !== undefined &&
@@ -103,18 +110,21 @@ function isMiraAppConfig(config: Partial<MiraAppConfig<any>>): config is MiraApp
  * @see MiraApp — the assembled application
  * @see Mira.builder — entry point
  */
-export class MiraBuilder<Has extends string = never, R = never, Telemetry = never> {
-  // oxlint-disable-next-line typescript/no-explicit-any
-  readonly #config: Partial<MiraAppConfig<any>>
+export class MiraBuilder<
+  Has extends string = never,
+  R = never,
+  Telemetry = never,
+  PlatformR = PlatformServices,
+  StorageR extends PlatformR = never
+> {
+  readonly #config: Partial<MiraAppConfig<Telemetry, PlatformR, StorageR>>
 
-  // oxlint-disable-next-line typescript/no-explicit-any
-  constructor(config: Partial<MiraAppConfig<any>> = {}) {
+  constructor(config: Partial<MiraAppConfig<Telemetry, PlatformR, StorageR>> = {}) {
     this.#config = config
   }
 
   /** @internal for tests only */
-  // oxlint-disable-next-line typescript/no-explicit-any
-  _getPartialConfig(): Partial<MiraAppConfig<any>> {
+  _getPartialConfig(): Partial<MiraAppConfig<Telemetry, PlatformR, StorageR>> {
     return this.#config
   }
 
@@ -127,8 +137,12 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param p - A MiraPlatform preset (e.g., NodePlatform)
    * @returns A new builder with "platform" added to the phantom type
    */
-  platform(p: MiraPlatform): MiraBuilder<Has | "platform", R, Telemetry> {
-    return new MiraBuilder({ ...this.#config, platform: p })
+  platform<P>(p: MiraPlatform<P>): MiraBuilder<Has | "platform", R, Telemetry, P, never> {
+    const { storage: storageBeforePlatform, ...rest } = this.#config
+    if (storageBeforePlatform !== undefined) {
+      throw new Error("Call .platform() before .storage().")
+    }
+    return new MiraBuilder<Has | "platform", R, Telemetry, P, never>({ ...rest, platform: p })
   }
 
   /**
@@ -138,7 +152,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param d - A MiraDatabase preset (e.g., SqliteDatabase({ filename: "data.db" }))
    * @returns A new builder with "database" added to the phantom type
    */
-  database(d: MiraDatabase): MiraBuilder<Has | "database", R, Telemetry> {
+  database(d: MiraDatabase): MiraBuilder<Has | "database", R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, database: d })
   }
 
@@ -149,8 +163,8 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param s - A MiraStorage preset (e.g., LocalFileStorage({ directory: "./uploads" }))
    * @returns A new builder with "storage" added to the phantom type
    */
-  storage(s: MiraStorage): MiraBuilder<Has | "storage", R, Telemetry> {
-    return new MiraBuilder({ ...this.#config, storage: s })
+  storage<S extends PlatformR>(s: MiraStorage<S>): MiraBuilder<Has | "storage", R, Telemetry, PlatformR, S> {
+    return new MiraBuilder<Has | "storage", R, Telemetry, PlatformR, S>({ ...this.#config, storage: s })
   }
 
   /**
@@ -159,7 +173,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param e - A MiraEmail preset (e.g., SmtpEmail({ ... }))
    * @returns A new builder with "email" added to the phantom type
    */
-  email(e: MiraEmail): MiraBuilder<Has | "email", R, Telemetry> {
+  email(e: MiraEmail): MiraBuilder<Has | "email", R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, email: e })
   }
 
@@ -191,7 +205,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param t - An `EmailTemplatesConfig`
    * @returns A new builder (same phantom type — templates are optional)
    */
-  emailTemplates(t: EmailTemplatesConfig): MiraBuilder<Has, R, Telemetry> {
+  emailTemplates(t: EmailTemplatesConfig): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, emailTemplates: t })
   }
 
@@ -207,7 +221,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param r - A `MiraRateLimits` object
    * @returns A new builder (same phantom type — rate limits are optional)
    */
-  rateLimits(r: MiraRateLimits): MiraBuilder<Has, R, Telemetry> {
+  rateLimits(r: MiraRateLimits): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, rateLimits: r })
   }
 
@@ -239,7 +253,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *   // ... required steps
    *   .cache({ enabled: false })
    */
-  cache(c: MiraCacheConfig): MiraBuilder<Has, R, Telemetry> {
+  cache(c: MiraCacheConfig): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, cache: c })
   }
 
@@ -266,7 +280,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *   // ... required steps
    *   .schemaCompiler({ mode: "jit" })
    */
-  schemaCompiler(c: MiraSchemaCompilerConfig): MiraBuilder<Has, R, Telemetry> {
+  schemaCompiler(c: MiraSchemaCompilerConfig): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, schemaCompiler: c })
   }
 
@@ -296,7 +310,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *   // ... required steps
    *   .batchMutation({ windowMs: 2, maxBatchSize: 100, create: {}, update: {}, delete: {} })
    */
-  batchMutation(c: MiraBatchMutationConfig): MiraBuilder<Has, R, Telemetry> {
+  batchMutation(c: MiraBatchMutationConfig): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, batchMutation: c })
   }
 
@@ -308,7 +322,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *            or ViewCollection.define()
    * @returns A new builder with "collections" added to the phantom type
    */
-  collections(c: ReadonlyArray<AnyCollectionDef>): MiraBuilder<Has | "collections", R, Telemetry> {
+  collections(c: ReadonlyArray<AnyCollectionDef>): MiraBuilder<Has | "collections", R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, collections: c })
   }
 
@@ -320,7 +334,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param r - Array of RuleBinding from Mira.defineRule(collection, cb)
    * @returns A new builder (same phantom type — rules is optional)
    */
-  rules(r: ReadonlyArray<RuleBinding>): MiraBuilder<Has, R, Telemetry> {
+  rules(r: ReadonlyArray<RuleBinding>): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     const seen = new Set<string>()
     for (const rb of r) {
       if (seen.has(rb.collectionName)) {
@@ -338,7 +352,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @param c - Array of CronDef objects with name, schedule, and handler
    * @returns A new builder (same phantom type — crons is optional)
    */
-  crons<R2>(c: ReadonlyArray<CronDef<R2>>): MiraBuilder<Has, R | R2, Telemetry> {
+  crons<R2>(c: ReadonlyArray<CronDef<R2>>): MiraBuilder<Has, R | R2, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, crons: c })
   }
 
@@ -352,8 +366,8 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @returns A new builder with "telemetry" added to the phantom type
    */
   telemetry<T2>(
-    l: Layer.Layer<T2, never, PlatformServices | DatabaseServices>
-  ): MiraBuilder<Has | "telemetry", R, T2> {
+    l: Layer.Layer<T2, never, CorePlatformServices | DatabaseServices>
+  ): MiraBuilder<Has | "telemetry", R, T2, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, telemetry: l })
   }
 
@@ -369,7 +383,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *
    * @throws If `credentials: true` is combined with a wildcard origin
    */
-  cors(c: CorsConfig): MiraBuilder<Has, R, Telemetry> {
+  cors(c: CorsConfig): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     assertValidCorsConfig(c)
     return new MiraBuilder({ ...this.#config, cors: c })
   }
@@ -392,7 +406,7 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    *   .migrations({ allowDestructive: true, logLevel: 3 })
    *   .build()
    */
-  migrations(m: MigrateOptions): MiraBuilder<Has, R, Telemetry> {
+  migrations(m: MigrateOptions): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, migrations: m })
   }
 
@@ -407,12 +421,14 @@ export class MiraBuilder<Has extends string = never, R = never, Telemetry = neve
    * @throws If build() is called before all required steps are completed
    *         (caught at compile time by the phantom type)
    */
-  build(this: MiraBuilder<"platform" | "database" | "storage" | "collections", R, Telemetry>): MiraApp<R, Telemetry> {
+  build(
+    this: MiraBuilder<"platform" | "database" | "storage" | "collections", R, Telemetry, PlatformR, StorageR>
+  ): MiraApp<R, Telemetry, PlatformR, StorageR> {
     const config = this._getPartialConfig()
-    if (!isMiraAppConfig(config)) {
+    if (!isMiraAppConfig<Telemetry, PlatformR, StorageR>(config)) {
       throw new Error("build() called on incomplete builder")
     }
-    return new MiraApp<R, Telemetry>({
+    return new MiraApp<R, Telemetry, PlatformR, StorageR>({
       platform: config.platform,
       database: config.database,
       storage: config.storage,

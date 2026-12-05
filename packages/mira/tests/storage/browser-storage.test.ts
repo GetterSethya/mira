@@ -57,15 +57,15 @@ const guard = (
 describe("BrowserStorage factory", () => {
   it("builds a storage layer and a store", () => {
     const tree = makeMemoryFileTree()
-    const result = makeBrowserStorage({ appId: "app-a", tree })
+    const result = makeBrowserStorage({ appId: "app-a", tree, durable: false })
     assert.strictEqual(result.store.url("a.png"), "a.png")
     assert.notStrictEqual(result.storage.layer, undefined)
-    assert.notStrictEqual(BrowserStorage({ appId: "app-a", tree }).layer, undefined)
+    assert.notStrictEqual(BrowserStorage({ appId: "app-a", tree, durable: false }).layer, undefined)
   })
 
   it("rejects an invalid app id", () => {
-    assert.throws(() => BrowserStorage({ appId: "App A", tree: makeMemoryFileTree() }))
-    assert.throws(() => makeBrowserStorage({ appId: "", tree: makeMemoryFileTree() }))
+    assert.throws(() => BrowserStorage({ appId: "App A", tree: makeMemoryFileTree(), durable: false }))
+    assert.throws(() => makeBrowserStorage({ appId: "", tree: makeMemoryFileTree(), durable: false }))
   })
 })
 

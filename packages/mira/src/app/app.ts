@@ -44,6 +44,7 @@ import { enableSchemaJit } from "@/schema-compiler/index.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/types.js"
 
 import type { MiraAppConfig } from "./builder.js"
+import type { BrowserAppDescriptor, CorePlatformServices, PlatformServices } from "./types.js"
 import type { RuleBinding } from "./define-rule.js"
 import type { MiraPlugin, PluginRouteServices } from "./plugin.js"
 
@@ -201,17 +202,22 @@ export interface WebHandlerOptions {
  * @see MiraBuilder — builds MiraApp
  * @see Mira — entry point: Mira.builder()
  */
-export class MiraApp<R = never, Telemetry = never> {
-  readonly #config: MiraAppConfig<Telemetry>
+export class MiraApp<
+  R = never,
+  Telemetry = never,
+  PlatformR = PlatformServices,
+  StorageR extends PlatformR = never
+> {
+  readonly #config: MiraAppConfig<Telemetry, PlatformR, StorageR>
   readonly #extras: Array<AnyMiraPlugin>
-  constructor(config: MiraAppConfig<Telemetry>) {
+  constructor(config: MiraAppConfig<Telemetry, PlatformR, StorageR>) {
     this.#config = config
     this.#extras = []
     if (config.schemaCompiler?.mode === "jit") enableSchemaJit()
   }
 
   /** @internal for tests only */
-  _getConfig(): MiraAppConfig<Telemetry> {
+  _getConfig(): MiraAppConfig<Telemetry, PlatformR, StorageR> {
     return this.#config
   }
 
@@ -236,7 +242,7 @@ export class MiraApp<R = never, Telemetry = never> {
    * @example
    * app.extend(MiraDashboard).serve()
    */
-  extend(plugin: AnyMiraPlugin): MiraApp<R, Telemetry> {
+  extend(plugin: AnyMiraPlugin): MiraApp<R, Telemetry, PlatformR, StorageR> {
     this.#extras.push(plugin)
     return this
   }
@@ -250,6 +256,33 @@ export class MiraApp<R = never, Telemetry = never> {
    */
   get collections(): ReadonlyArray<AnyCollectionDef> {
     return this.#getAllCollections()
+  }
+
+  /**
+   * Browser-only descriptor. `undefined` for a Node/Bun app.
+   *
+   * The request-worker adapter reads this instead of reaching into the private
+   * config: the database kind for the page handshake, the durability for the
+   * storage match, the router feature flags, and the whole-store clear.
+   */
+  get browser(): BrowserAppDescriptor | undefined {
+    const database = this.#config.database.browser
+    const storage = this.#config.storage.browser
+    if (database === undefined || storage === undefined) return undefined
+    const collections = this.#getAllCollections()
+    const hasAuth = collections.some((c) => c.schema["x-collection-kind"] === "auth")
+    const hasFiles = collections.some((c) =>
+      Object.values(c.schema.properties).some((prop) => prop["x-kind"] === "file")
+    )
+    const clearFiles = this.#config.storage.clearFiles
+    return {
+      appId: storage.appId,
+      databaseKind: database.kind,
+      durable: database.durable,
+      hasAuth,
+      hasFiles,
+      ...(clearFiles === undefined ? {} : { clearFiles })
+    }
   }
 
   #getAllCollections(): ReadonlyArray<AnyCollectionDef> {
@@ -325,8 +358,12 @@ export class MiraApp<R = never, Telemetry = never> {
     // not hide `TelemetryStore`, because the telemetry layer uses
     // `Layer.provideMerge` internally.
     const telemetryLayer = telemetry.pipe(Layer.provide(database.layer))
+    // `StorageR extends PlatformR`, so advertising the storage requirement here
+    // is the same set as the platform's own output. This lets the generic
+    // builder discharge both without a no-op filesystem.
+    const platformLayer: Layer.Layer<PlatformR | StorageR | CorePlatformServices> = platform.layer
     const foundation = Layer.mergeAll(database.layer, storage.layer, thumbnailLayer, telemetryLayer).pipe(
-      Layer.provideMerge(platform.layer)
+      Layer.provideMerge(platformLayer)
     )
 
     // Rate limiting: the store is the swap point. The default is SQL-backed.

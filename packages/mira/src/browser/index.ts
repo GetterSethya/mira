@@ -5,47 +5,55 @@
  * platform, or any Node SQL driver: a bundler that tree-shakes the server entry
  * would still fail on `node:` imports.
  *
- * Worker side:
+ * Worker side: compose with the public builder, then adapt the built app.
  * ```ts
- * import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+ * import { browserStorage, BrowserPlatform, makeBrowserApp, Mira, startRequestWorker } from "@gettersethya/mira/browser"
  * import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
  *
  * startRequestWorker(self, {
- *   createApp: ({ appId, databaseName, databaseKind, locked, port }) => createBrowserApp({
- *     appId,
- *     databaseName,
- *     databaseKind,
- *     lockHeld: locked === true,
- *     database: port === undefined
- *       ? SqliteWasmDatabase({ mode: "memory" })
- *       : SqliteWasmDatabase({ mode: "opfs", worker: port, databaseName }),
- *     collections: [Posts],
- *     rules: [postRules]
- *   })
+ *   build: (init) => {
+ *     const database = SqliteWasmDatabase.fromWorker(init)
+ *     return makeBrowserApp(
+ *       Mira.builder()
+ *         .platform(BrowserPlatform)
+ *         .database(database)
+ *         .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+ *         .collections([Posts])
+ *         .rules([postRules])
+ *         .build(),
+ *       { appId: init.appId }
+ *     )
+ *   }
  * })
  * ```
  *
- * Page side:
+ * Page side: the bridge is the transport; `createMiraClient` is still the client.
  * ```ts
+ * import { createMiraClient } from "@gettersethya/mira-client"
  * import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
  *
- * const client = await createBrowserClient({
+ * const bridge = await createBrowserClient({
  *   appId: "example",
  *   databaseName: "example",
  *   database: browserSqliteWasm({ workerUrl: new URL("./sqlite-worker.js", import.meta.url) }),
  *   requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
  * })
+ * const mira = createMiraClient(location.origin, { type: "server", transport: bridge.httpClient })
+ *   .withCollections({ posts: Posts })
+ * mira.auth.setToken(token)
+ * const { items } = await mira.posts.getList({ limit: 20 }).raw()
  * ```
  */
 
 export type {
   BrowserApp,
   BrowserTelemetry,
-  BrowserTelemetryOptions,
-  CreateBrowserAppConfig
+  BrowserTelemetryOptions
 } from "./app.js"
 export type { BrowserTelemetryQuery } from "./telemetry.js"
-export { createBrowserApp } from "./app.js"
+export { Mira } from "@/app/index.js"
+export type { BrowserAppDescriptor } from "@/app/types.js"
+export { browserSharedTelemetry, makeBrowserApp } from "./app.js"
 export {
   assertBrowserHost,
   BrowserDatabaseKindMismatchError,
@@ -77,8 +85,8 @@ export {
   DEFAULT_BROWSER_MAX_STORE_BYTES,
   DEFAULT_BROWSER_MAX_UPLOAD_BYTES
 } from "./config.js"
-export type { BrowserStorageOptions } from "./storage.js"
-export { BrowserStorage, makeBrowserStorage } from "./storage.js"
+export type { BrowserStorageOptions, BrowserStoragePresetOptions } from "./storage.js"
+export { BrowserStorage, browserStorage, makeBrowserStorage } from "./storage.js"
 export type { RequestWorkerOptions, WorkerScope } from "./worker.js"
 export { startRequestWorker } from "./worker.js"
 export {

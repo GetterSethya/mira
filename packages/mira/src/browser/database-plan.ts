@@ -44,8 +44,7 @@ export interface BrowserMiraDatabase extends MiraDatabase {
 }
 
 /** Page-side database concerns. The runtime core owns everything else. */
-export interface BrowserDatabaseOptions {
-  /** The store this descriptor describes. Sent to the request worker. */
+export interface BrowserDatabaseOptions {  /** The store this descriptor describes. Sent to the request worker. */
   readonly kind: BrowserDatabaseKind
   /** Dedicated worker for a database that needs one. Omit for PGlite. */
   readonly workerUrl?: string | URL
@@ -55,6 +54,17 @@ export interface BrowserDatabaseOptions {
   readonly lockName: string
   /** Eviction adapter. Omit to disable detection. */
   readonly eviction?: BrowserEvictionAdapter
+}
+
+/** Init payload the page sends to the request worker. */
+export interface BrowserWorkerInit {
+  readonly appId: string
+  readonly databaseName?: string
+  readonly databaseKind?: BrowserDatabaseKind
+  readonly locked?: boolean
+  readonly port?: MessagePort
+  readonly maxUploadBytes?: number
+  readonly maxStoreBytes?: number
 }
 
 /** The runtime's decisions about a page descriptor. */

@@ -4,7 +4,7 @@ This page records the browser slice from [#32](https://github.com/GetterSethya/m
 
 ## What the in-tab backend is
 
-An in-tab backend is a `BrowserApp` created by `createBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request): Promise<Response>`. Internally that facade calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
+An in-tab backend is a real `MiraApp` built with the public builder and adapted by `makeBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request): Promise<Response>`. The adapter calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
 
 There is no `serve()` and no `extend()`. `BrowserPlatform` deliberately throws `BrowserServeUnsupportedError` if a listener is requested, because a browser cannot bind a port. There is also no Service Worker in this slice: it cannot own an OPFS database, and it cannot mint an `HttpOnly` cookie.
 
@@ -21,7 +21,7 @@ Page (main thread)
   |  postMessage request / response
   v
 Request worker (dedicated)
-  |  createBrowserApp
+  |  Mira.builder().platform(BrowserPlatform)
   |  buildWebHandler() -> HttpRouter.toWebHandler
   |  CollectionService, Repository, Dialect, Telemetry
   |  PGlite (idb:// or memory) in-process
@@ -75,7 +75,7 @@ PGlite preset. The two presets are alternatives: install one adapter, not both.
 
 | Subpath | Contents |
 |---|---|
-| `@gettersethya/mira/browser` | `createBrowserApp`, `startRequestWorker`, bridge and boot errors. Driver-free. |
+| `@gettersethya/mira/browser` | `Mira`, `BrowserPlatform`, `browserStorage`, `makeBrowserApp`, `startRequestWorker`, bridge and boot errors. Driver-free. |
 | `@gettersethya/mira/browser/client` | `createBrowserClient`, `browserSqliteWasm`, `browserPglite`, eviction errors. Page-only. |
 | `@gettersethya/mira/browser/sqlite-wasm` | `SqliteWasmDatabase`, `startSqliteWorker`, SQLite config types. |
 | `@gettersethya/mira/browser/pglite` | `PgliteBrowserDatabase`, `PgliteBrowserConfig`. |
@@ -89,45 +89,75 @@ runs in the same worker.
 
 ```ts
 // request-worker.ts (SQLite WASM)
-import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+import {
+  browserStorage,
+  BrowserPlatform,
+  makeBrowserApp,
+  Mira,
+  startRequestWorker
+} from "@gettersethya/mira/browser"
 import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
 import { Posts } from "./collections.js"
 import { postsRules } from "./rules.js"
 
 startRequestWorker(self, {
-  createApp: ({ appId, databaseName, databaseKind, locked, port }) =>
-    createBrowserApp({
-      appId,
-      databaseName,
-      databaseKind,
-      lockHeld: locked === true,
-      database: port === undefined
-        ? SqliteWasmDatabase({ mode: "memory" })
-        : SqliteWasmDatabase({ mode: "opfs", worker: port, databaseName }),
-      collections: [Posts],
-      rules: [postsRules]
-    })
+  build: (init) => {
+    const database = SqliteWasmDatabase.fromWorker(init)
+    return makeBrowserApp(
+      Mira.builder()
+        .platform(BrowserPlatform)
+        .database(database)
+        .storage(
+          browserStorage({
+            appId: init.appId,
+            durable: database.browser.durable
+          })
+        )
+        .collections([Posts])
+        .rules([postsRules])
+        .build(),
+      { appId: init.appId }
+    )
+  }
 })
 ```
 
 ```ts
 // pglite-request-worker.ts
-import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+import {
+  browserStorage,
+  BrowserPlatform,
+  makeBrowserApp,
+  Mira,
+  startRequestWorker
+} from "@gettersethya/mira/browser"
 import { PgliteBrowserDatabase } from "@gettersethya/mira/browser/pglite"
 
 startRequestWorker(self, {
-  createApp: ({ appId, databaseName, databaseKind, locked }) =>
-    createBrowserApp({
-      appId,
-      databaseName,
-      databaseKind,
-      lockHeld: locked === true,
-      database: PgliteBrowserDatabase({ mode: "idb", name: databaseName ?? appId }),
-      collections: [Posts],
-      rules: [postsRules]
-    })
+  build: (init) => {
+    const database = PgliteBrowserDatabase.fromWorker(init)
+    return makeBrowserApp(
+      Mira.builder()
+        .platform(BrowserPlatform)
+        .database(database)
+        .storage(
+          browserStorage({
+            appId: init.appId,
+            durable: database.browser.durable
+          })
+        )
+        .collections([Posts])
+        .rules([postsRules])
+        .build(),
+      { appId: init.appId }
+    )
+  }
 })
 ```
+
+`fromWorker` reads the page's `databaseKind` and `databaseName`, rejects a mismatch, and never
+silently turns a durable declaration into memory. `makeBrowserApp` only adds the web handler,
+the ready probe, the telemetry routes, and the lifecycle; the builder owns composition.
 
 The request worker compares `databaseKind` with the preset's `browser.kind` and `databaseName` with
 the preset's named store. A mismatch fails with `BrowserDatabaseKindMismatchError` or
@@ -147,28 +177,40 @@ The page creates the client and passes the page descriptor that matches the pres
 
 ```ts
 // page.ts (SQLite WASM)
+import { createMiraClient } from "@gettersethya/mira-client"
 import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
+import { Posts } from "./collections.js"
 
 const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
 sqliteWorkerUrl.searchParams.set("db", "example")
 
-const client = await createBrowserClient({
+const bridge = await createBrowserClient({
   appId: "example",
   databaseName: "example",
   database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
   requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
 })
 
-await client.ready
+// The base URL must be absolute; the bridge transport rejects relative URLs.
+const mira = createMiraClient(location.origin, {
+  type: "server",
+  transport: bridge.httpClient
+}).withCollections({ posts: Posts })
 
-const response = await client.fetch(
+mira.auth.setToken(session.token)
+
+const created = await mira.posts.create().raw({ title: "Hello" })
+const { items, nextCursor } = await mira.posts.getList({ limit: 20 }).raw()
+
+// Raw escape hatch stays available.
+const response = await bridge.fetch(
   new Request(new URL("/api/collections/posts", location.origin))
 )
 ```
 
 ```ts
 // page.ts (PGlite; no SQLite worker)
-const client = await createBrowserClient({
+const bridge = await createBrowserClient({
   appId: "example",
   databaseName: "example",
   database: browserPglite(),
@@ -192,8 +234,8 @@ The worker entry imports `@gettersethya/mira/browser` and one preset subpath. Th
 `@gettersethya/mira/browser/client`: it carries the bridge, the page descriptors, and the eviction
 adapter, not the Mira service graph or the database drivers.
 
-`createBrowserApp` also accepts `migrations` and `auth`. `migrations` forwards `allowDestructive` and
-the boot log level. An auth collection requires `auth: "bearer"`; see [Auth](#auth).
+The builder owns `migrations` and auth collections. An auth collection mounts its routes through
+`app.browser.hasAuth`; see [Auth](#auth).
 
 ### Database presets
 
@@ -238,7 +280,7 @@ as `application/octet-stream`. The workers use module type, so
 
 ## Auth
 
-Auth is bearer-only. Set `auth: "bearer"` on `createBrowserApp` to mount password login, `/api/auth/me`, logout, and logout-all. Log in through the bridge and keep the returned token in memory:
+Auth is bearer-only. An auth collection in the builder mounts password login, `/api/auth/me`, logout, and logout-all; no separate `auth` flag is needed. Log in through the bridge and keep the returned token in memory:
 
 ```ts
 const login = await client.fetch(
@@ -351,19 +393,19 @@ Schema introspection is not exposed. Import your collection definitions in the a
 Console telemetry is the default. To keep logs and spans across reloads, opt in when you build the app:
 
 ```ts
-import { createBrowserApp } from "@gettersethya/mira/browser"
+import { browserSharedTelemetry, browserStorage, BrowserPlatform, Mira } from "@gettersethya/mira/browser"
 import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
 
-createBrowserApp({
-  appId: "example",
-  database: SqliteWasmDatabase({ mode: "opfs", worker: port, databaseName: "example" }),
-  databaseName: "example",
-  databaseKind: "sqlite-wasm-opfs",
-  lockHeld: true,
-  collections: [Posts],
-  rules: [postAccess],
-  telemetry: { mode: "shared" }
-})
+const database = SqliteWasmDatabase.fromWorker(init)
+
+const app = Mira.builder()
+  .platform(BrowserPlatform)
+  .database(database)
+  .storage(browserStorage({ appId: init.appId, durable: database.browser.durable }))
+  .collections([Posts])
+  .rules([postAccess])
+  .telemetry(browserSharedTelemetry())
+  .build()
 ```
 
 The request worker normally passes `databaseName`/`databaseKind`/`locked` from the page init; the snippet shows the matching direct durable boot. `port` is the `MessagePort` the page transferred to the request worker.
@@ -401,7 +443,7 @@ OPFS survives reloads, but it is still subject to browser quota and eviction. Tr
 
 The page records that a SQLite WASM OPFS boot succeeded in `localStorage` and `sessionStorage` under `mira:opfs-initialized:<appId>`. The value is the configured `databaseName`, which defaults to `appId` and must match `[a-z0-9._-]{1,64}`. The page sends the same `databaseName` to the request worker, and `SqliteWasmDatabase({ mode: "opfs", ..., databaseName })` must name the same store. A second page client with a different name fails closed with `BrowserEvictionCheckError` or `BrowserDatabaseNameMismatchError` instead of reusing the marker.
 
-The page descriptor also sends its `kind` (`sqlite-wasm-opfs`, `pglite-idb`, ...). `createBrowserApp` rejects a mismatch with `BrowserDatabaseKindMismatchError` before `ready`, so a SQLite OPFS adapter cannot write a marker for a memory or PGlite store. PGlite has no eviction adapter: its IndexedDB store has no marker, and an eviction starts an empty database with no warning.
+The page descriptor also sends its `kind` (`sqlite-wasm-opfs`, `pglite-idb`, ...). `SqliteWasmDatabase.fromWorker` and `PgliteBrowserDatabase.fromWorker` reject a mismatch with `BrowserDatabaseKindMismatchError` before `ready`, so a SQLite OPFS adapter cannot write a marker for a memory or PGlite store. PGlite has no eviction adapter: its IndexedDB store has no marker, and an eviction starts an empty database with no warning.
 
 On boot, `createBrowserClient` reads the marker and probes presence of the driver's `opfs/` directory and the app's `files/<appId>/` namespace without creating either. It then takes one of five paths:
 
