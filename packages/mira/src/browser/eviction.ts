@@ -23,7 +23,7 @@ import {
   shouldWriteMarker,
   writeEvictionMarker
 } from "@/storage/eviction-policy.js"
-import { probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import { probeAnyPgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
 
 export type {
   BrowserEvictionAdapter,
@@ -57,12 +57,19 @@ export const sqliteWasmEviction = (
         tree,
         appId,
         databaseName,
-        pglitePort === undefined ? undefined : () => probePgliteStore(pglitePort, databaseName)
+        pglitePort === undefined ? undefined : () => probeAnyPgliteStore(pglitePort)
       ),
     decide: (input) => decideOpfsBoot(input),
     shouldWrite: (decision, marker) => shouldWriteMarker(decision, marker, "sqlite-wasm-opfs"),
     matchesDatabase: (value, databaseName) => markerMatchesDatabase(value, databaseName),
-    reset: (options) => resetBrowserStorage({ ...options, tree })
+    reset: (options) =>
+      resetBrowserStorage({
+        ...options,
+        tree,
+        ...(pglitePort === undefined
+          ? {}
+          : { foreignProbe: () => probeAnyPgliteStore(pglitePort) })
+      })
   }
 }
 

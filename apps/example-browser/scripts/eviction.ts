@@ -509,9 +509,15 @@ try {
       transaction.onerror = () => reject(transaction.error)
     })
     database.close()
-  }, `/pglite/${DATABASE_NAME}`)
+  }, "/pglite/other-name")
   await reversePage.reload({ waitUntil: "load" })
   await waitStatus(reversePage, "Storage check failed.")
+  check(
+    (await reversePage.locator("#storage-message").textContent())?.includes(
+      "PGlite IndexedDB store"
+    ) === true,
+    "reverse foreign message names the wrong store"
+  )
   check(
     await reversePage.locator("#reload-storage").isVisible(),
     "reverse foreign store has no Reload"
@@ -539,12 +545,25 @@ try {
 
   await pglitePage.goto(pgliteUrl, { waitUntil: "load" })
   await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  const runtimeVersion = await pglitePage.evaluate(() => {
+    const value: unknown = Reflect.get(globalThis, "__miraDatabaseVersion")
+    return typeof value === "string" ? value : undefined
+  })
+  check(
+    typeof runtimeVersion === "string" && /^\d+\.\d+/.test(runtimeVersion),
+    "PGlite runtime version is missing"
+  )
   const firstPglite = markerOf((await markers(pglitePage)).local)
+  const firstPgliteSession = markerOf((await markers(pglitePage)).session)
   check(firstPglite?.databaseName === PGLITE_DATABASE_NAME, "PGlite marker lost the database name")
   check(firstPglite?.kind === "pglite-idb", "PGlite marker kind is wrong")
   check(
-    typeof firstPglite?.serverVersion === "string" && firstPglite.serverVersion.length > 0,
-    "PGlite marker has no server version"
+    firstPglite?.serverVersion === runtimeVersion,
+    "PGlite marker serverVersion is not the runtime version"
+  )
+  check(
+    firstPgliteSession?.serverVersion === runtimeVersion,
+    "PGlite session marker serverVersion is not the runtime version"
   )
   check(typeof firstPglite?.instanceId === "string", "PGlite marker has no instance id")
   check((await idbNames(pglitePage)).includes(pgliteIdb), "PGlite IndexedDB store was not created")
@@ -574,8 +593,9 @@ try {
   await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
   check((await listPosts(pglitePage)) === "No posts yet.", "version Reset did not start empty")
   const afterVersionReset = requireMarker((await markers(pglitePage)).local)
-  check(afterVersionReset.serverVersion !== "0.0.0", "version Reset kept the tampered version")
+  check(afterVersionReset.serverVersion === runtimeVersion, "version Reset wrote the wrong server version")
   check(afterVersionReset.kind === "pglite-idb", "version Reset wrote the wrong marker kind")
+  check(afterVersionReset.instanceId !== stored.instanceId, "version Reset kept the boot generation")
   check(
     !(await opfsEntries(pglitePage)).some((entry) => entry.startsWith("files/example-browser/")),
     "PGlite Reset kept the app files"
@@ -594,8 +614,8 @@ try {
   await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
   const adopted = requireMarker((await markers(pglitePage)).local)
   check(
-    typeof adopted.serverVersion === "string" && adopted.serverVersion !== "0.0.0",
-    "PGlite adoption did not write the server version"
+    adopted.serverVersion === runtimeVersion,
+    "PGlite adoption did not write the runtime server version"
   )
   check(adopted.kind === "pglite-idb", "PGlite adoption wrote the wrong kind")
   check(
@@ -693,8 +713,8 @@ try {
   const afterEvictionReset = requireMarker((await markers(pglitePage)).local)
   check(
     afterEvictionReset.kind === "pglite-idb" &&
-      typeof afterEvictionReset.serverVersion === "string",
-    "PGlite Reset did not write a versioned marker"
+      afterEvictionReset.serverVersion === runtimeVersion,
+    "PGlite Reset did not write the runtime version"
   )
 
   await registerAndLogin(pglitePage, `pglite-split-${email}`)
@@ -703,6 +723,12 @@ try {
   await dispose(pglitePage)
   await waitNoLock(pglitePage)
   await removeAppFiles(pglitePage, APP_ID)
+  check(
+    !(await opfsEntries(pglitePage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "OPFS split kept the app files"
+  )
   await pglitePage.reload({ waitUntil: "load" })
   await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
   check(

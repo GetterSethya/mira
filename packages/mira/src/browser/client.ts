@@ -122,6 +122,8 @@ export interface BrowserClient {
   readonly ready: Promise<void>
   /** Logical database label. Defaults to the app id. */
   readonly databaseName: string
+  /** The runtime PostgreSQL version reported by the worker, when it has one. */
+  readonly databaseVersion: string | undefined
   /**
    * The marker write warning, or a marker read warning when the database is
    * present. `undefined` when detection is healthy or disabled.
@@ -159,12 +161,17 @@ interface PendingRequest {
   readonly cleanup: () => void
 }
 
-const bootMessage = (reason: BrowserBootRefusal, markerMessage: string | undefined): string => {
+const bootMessage = (
+  reason: BrowserBootRefusal,
+  markerMessage: string | undefined,
+  adapterKind: string
+): string => {
   if (reason === "foreign-store") {
-    return (
-      "A SQLite OPFS store is present on this origin, but the page descriptor is PGlite. " +
-      "Use the matching preset or clear site data; Reset is not offered."
-    )
+    return adapterKind.startsWith("pglite-")
+      ? "A SQLite OPFS store is present on this origin, but the page descriptor is PGlite. " +
+          "Use the matching preset or clear site data; Reset is not offered."
+      : "A PGlite IndexedDB store is present on this origin, but the page descriptor is SQLite. " +
+          "Use the matching preset or clear site data; Reset is not offered."
   }
   if (reason === "kind") {
     return (
@@ -173,7 +180,10 @@ const bootMessage = (reason: BrowserBootRefusal, markerMessage: string | undefin
     )
   }
   if (reason === "database") {
-    return "The origin is initialized for a different database; one logical database per app is supported."
+    return (
+      "The origin is initialized for a different database; one logical database per app is supported. " +
+      "Reload or clear site data."
+    )
   }
   const detail = markerMessage === undefined ? "" : `: ${markerMessage}`
   return `The eviction marker could not be read or is not trustworthy${detail}. Reload or clear site data.`
@@ -271,6 +281,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   }
 
   let storageWarning: string | undefined
+  let databaseVersion: string | undefined
   let decision: EvictionDecision = "existing"
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- oxlint's type program does not resolve the `@/*` alias for the excluded `src/browser` file; `tsc` resolves `EvictionMarker`
   let evictionMarker: EvictionMarker | null = null
@@ -496,11 +507,28 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
     const marker = adapter.readMarker(storages, config.appId)
     let presence
+    let probeTimer: ReturnType<typeof setTimeout> | undefined
+    const probeTimeout = new Promise<never>((_resolve, reject) => {
+      probeTimer = setTimeout(() => {
+        reject(
+          new BrowserEvictionCheckError({
+            appId: config.appId,
+            databaseName,
+            message: `The storage probe did not settle within ${readyTimeoutMs} ms. Reload to retry.`
+          })
+        )
+      }, readyTimeoutMs)
+    })
     try {
-      presence = await adapter.probe(config.appId, databaseName)
+      presence = await Promise.race([
+        adapter.probe(config.appId, databaseName),
+        probeTimeout
+      ])
     } catch (error) {
       stopWorkers()
       throw error
+    } finally {
+      if (probeTimer !== undefined) clearTimeout(probeTimer)
     }
 
     const boot = decideBrowserBoot({
@@ -518,7 +546,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         databaseName,
         message: bootMessage(
           boot.reason,
-          marker.ok ? undefined : marker.message
+          marker.ok ? undefined : marker.message,
+          adapter.kind
         )
       })
     }
@@ -559,6 +588,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
   const ready = (async () => {
     const runtimeVersion = await workerReady
+    databaseVersion = runtimeVersion
     if (disposed) return
     if (adapter === undefined || detection !== "on") return
 
@@ -862,6 +892,9 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   return {
     ready,
     databaseName,
+    get databaseVersion() {
+      return databaseVersion
+    },
     get storageWarning() {
       return storageWarning
     },

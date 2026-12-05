@@ -165,6 +165,8 @@ export interface ResetBrowserStorageOptions {
   readonly storages: ReadonlyArray<StorageLike>
   readonly lock: () => Promise<() => void>
   readonly authorization: BrowserStorageResetAuthorization
+  /** A store of another family on the origin, such as any PGlite IndexedDB store. */
+  readonly foreignProbe?: () => Promise<boolean>
 }
 
 export interface ResetPgliteStorageOptions extends ResetBrowserStorageOptions {
@@ -355,7 +357,13 @@ export const resetBrowserStorage = async (
 ): Promise<void> =>
   runReset(
     options,
-    () => probeOpfs(options.tree, options.appId, options.databaseName),
+    () =>
+      probeOpfs(
+        options.tree,
+        options.appId,
+        options.databaseName,
+        options.foreignProbe
+      ),
     resetPlan(options.appId),
     undefined,
     "sqlite-wasm-opfs"

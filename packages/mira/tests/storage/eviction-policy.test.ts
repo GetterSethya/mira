@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -174,6 +175,12 @@ describe("marker codec", () => {
       ok: false,
       reason: "corrupt"
     })
+  })
+
+  it("rejects an unsupported marker version", () => {
+    const encodeUnknown = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+    const raw = encodeUnknown({ version: 2, databaseName: "a.b", kind: "pglite-idb" })
+    expect(decodeEvictionMarker(raw)).toMatchObject({ ok: false, reason: "corrupt" })
   })
 })
 

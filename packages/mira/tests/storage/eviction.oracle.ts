@@ -215,7 +215,7 @@ oracleProperty({
       "the kind is unknown or the adapter is PGlite and the marker has no serverVersion.",
     authority:
       "docs/designs/browser-opfs-eviction.md#boot-decision and " +
-      "docs/designs/browser-pglite-eviction.md#m2-boot-decision-and-marker-upgrade.",
+      "docs/designs/browser-pglite-eviction.md#proposed-laws.",
     limits:
       "The oracle receives the three presences as booleans. The OPFS probe that computes them is a " +
       "unit and Chrome e2e limit."

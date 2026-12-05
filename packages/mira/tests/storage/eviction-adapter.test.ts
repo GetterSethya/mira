@@ -6,7 +6,7 @@ import { encodeEvictionMarker, writeEvictionMarker, type EvictionMarker, type St
 import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
 import { evictionMarkerKey } from "@/storage/paths.js"
-import { probePgliteStore } from "@/storage/pglite-idb.js"
+import { probeAnyPgliteStore, probePgliteStore } from "@/storage/pglite-idb.js"
 import { makeMemoryFileTree } from "@/storage/memory-tree.js"
 import type { PgliteIdbPort } from "@/storage/pglite-idb.js"
 
@@ -266,6 +266,30 @@ describe("probeOpfs", () => {
     await expect(
       probeOpfs(tree, appId, databaseName, () => probePgliteStore(idb.port, databaseName))
     ).resolves.toMatchObject({ foreignDatabasePresent: true })
+  })
+
+  it("reports any PGlite store as a foreign store", async () => {
+    const port: PgliteIdbPort = {
+      list: async () => ["/pglite/other"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+    await expect(probeAnyPgliteStore(port)).resolves.toBe(true)
+  })
+
+  it("ignores non-PGlite names and empty PGlite stores", async () => {
+    const nonPglite: PgliteIdbPort = {
+      list: async () => ["other-db"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+    const emptyPglite: PgliteIdbPort = {
+      list: async () => ["/pglite/empty"],
+      count: async () => 0,
+      delete: async () => undefined
+    }
+    await expect(probeAnyPgliteStore(nonPglite)).resolves.toBe(false)
+    await expect(probeAnyPgliteStore(emptyPglite)).resolves.toBe(false)
   })
 })
 
@@ -542,6 +566,88 @@ describe("resetPgliteStorage", () => {
     expect(idb.deleted).toEqual([])
   })
 
+  it("refuses a marker for another database", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const local = makeStorage()
+    writeEvictionMarker([local.storage], appId, marker("other.db", "pglite-idb", "18.7"))
+
+    await expect(
+      resetPglite(tree, idb, {
+        local,
+        authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
+    expect(idb.deleted).toEqual([])
+  })
+
+  it("refuses when the marker cannot be read", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const storage: StorageLike = {
+      getItem: () => {
+        throw new Error("read failed")
+      },
+      setItem: () => undefined,
+      removeItem: () => undefined
+    }
+
+    await expect(
+      resetPgliteStorage({
+        appId,
+        databaseName,
+        tree,
+        port: idb.port,
+        storages: [storage],
+        lock: makeLock().lock,
+        authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
+    expect(idb.deleted).toEqual([])
+  })
+
+  it("attempts every storage when one marker removal fails", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const local = makeStorage({ removeThrows: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker(databaseName, "pglite-idb", "18.7"))
+
+    await expect(
+      resetPglite(tree, idb, {
+        local,
+        session,
+        authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "marker" })
+    expect(local.values.has(markerKey)).toBe(true)
+    expect(session.values.has(markerKey)).toBe(false)
+  })
+
+  it("refuses a SQLite adapter reset while a differently named PGlite store exists", async () => {
+    const tree = makeMemoryFileTree()
+    const local = makeStorage()
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker())
+    const port: PgliteIdbPort = {
+      list: async () => ["/pglite/other"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+    const adapter = sqliteWasmEviction(tree, port)
+
+    await expect(
+      adapter.reset({
+        appId,
+        databaseName,
+        storages: [local.storage, session.storage],
+        lock: makeLock().lock,
+        authorization: { kind: "evicted" }
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
+    expect(local.values.has(markerKey)).toBe(true)
+  })
+
   it("refuses a version mismatch from a different boot generation", async () => {
     const tree = makeMemoryFileTree()
     const idb = makeIdb()
@@ -620,6 +726,44 @@ describe("sqliteWasmEviction", () => {
     await expect(adapter.probe(appId, databaseName)).resolves.toMatchObject({
       foreignDatabasePresent: true
     })
+  })
+
+  it("reports a differently named PGlite store as foreign", async () => {
+    const tree = makeMemoryFileTree()
+    const port: PgliteIdbPort = {
+      list: async () => ["/pglite/other"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+    const adapter = sqliteWasmEviction(tree, port)
+    await expect(adapter.probe(appId, databaseName)).resolves.toMatchObject({
+      foreignDatabasePresent: true
+    })
+  })
+
+  it("refuses a SQLite reset while a differently named PGlite store exists", async () => {
+    const tree = makeMemoryFileTree()
+    const local = makeStorage()
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker())
+    const port: PgliteIdbPort = {
+      list: async () => ["/pglite/other"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+
+    await expect(
+      resetBrowserStorage({
+        appId,
+        databaseName,
+        tree,
+        storages: [local.storage, session.storage],
+        lock: makeLock().lock,
+        authorization: { kind: "evicted" },
+        foreignProbe: () => probeAnyPgliteStore(port)
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
+    expect(local.values.has(markerKey)).toBe(true)
   })
 
   it("probes the injected tree and resets under the injected lock", async () => {

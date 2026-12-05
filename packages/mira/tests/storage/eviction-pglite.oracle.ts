@@ -96,7 +96,7 @@ const checkAll = (
 // ---------------------------------------------------------------------------
 
 interface BootHistory {
-  readonly marker: "absent" | "legacy" | "versioned" | "unreadable" | "disagree"
+  readonly marker: "absent" | "legacy" | "versioned" | "unreadable" | "disagree" | "corrupt"
   readonly databaseName: string
   readonly markerOther: boolean
   readonly markerKind: "unknown" | "sqlite-wasm-opfs" | "pglite-idb"
@@ -109,7 +109,7 @@ interface BootHistory {
 }
 
 const bootArb: fc.Arbitrary<BootHistory> = fc.record({
-  marker: fc.constantFrom("absent", "legacy", "versioned", "unreadable", "disagree"),
+  marker: fc.constantFrom("absent", "legacy", "versioned", "unreadable", "disagree", "corrupt"),
   databaseName: databaseNameArb,
   markerOther: fc.boolean(),
   markerKind: fc.constantFrom("unknown", "sqlite-wasm-opfs", "pglite-idb"),
@@ -139,7 +139,7 @@ const bootModel = (input: BootHistory): { readonly action: string; readonly warn
   if (input.marker === "disagree") {
     return { action: "check-error:marker", warning: false }
   }
-  if (input.marker === "unreadable") {
+  if (input.marker === "unreadable" || input.marker === "corrupt") {
     if (!input.databasePresent || input.versionRequired) {
       return { action: "check-error:marker", warning: false }
     }
@@ -172,6 +172,9 @@ const bootMarker = (input: BootHistory): MarkerRead => {
   }
   if (input.marker === "disagree") {
     return { ok: false, reason: "disagree", message: "disagree" }
+  }
+  if (input.marker === "corrupt") {
+    return { ok: false, reason: "corrupt", message: "corrupt" }
   }
   const value: EvictionMarker = {
     version: 1,
@@ -348,6 +351,19 @@ oracleProperty({
           ...base,
           marker: "disagree",
           adapterKind: "sqlite-wasm-opfs",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "corrupt",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "corrupt",
+          adapterKind: "sqlite-wasm-opfs",
+          versionRequired: false,
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false
@@ -700,10 +716,12 @@ const expectedIdbName = (input: PresenceHistory) => `/pglite/${input.databaseNam
 const listedName = (input: PresenceHistory) =>
   input.listOther ? "/pglite/other.db" : expectedIdbName(input)
 
-const presenceModel = (input: PresenceHistory): { readonly present: boolean } | { readonly threw: true } => {
-  if (input.listFails) return { threw: true }
+const presenceModel = (
+  input: PresenceHistory
+): { readonly present: boolean } | { readonly threw: true; readonly error: string } => {
+  if (input.listFails) return { threw: true, error: "list failed" }
   const listed = input.listed && !input.listOther
-  if (input.countFails && listed) return { threw: true }
+  if (input.countFails && listed) return { threw: true, error: "count failed" }
   return { present: listed && input.store && input.keys > 0 }
 }
 
@@ -814,8 +832,9 @@ oracleProperty({
     observe("reach", "threw" in expected ? "error" : expected.present ? "present" : "absent")
     try {
       observe("present", await probePgliteStore(makePort(input), input.databaseName))
-    } catch {
+    } catch (error) {
       observe("threw", true)
+      observe("error", error instanceof Error ? error.message : String(error))
     }
   },
   check: (_input, trace, expected) => checkAll("M5", trace, expected),

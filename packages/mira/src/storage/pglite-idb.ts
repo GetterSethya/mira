@@ -6,7 +6,7 @@
  * `indexedDB` implementation lives under `src/browser`, so this file stays
  * testable in Node and owns no DOM type.
  */
-import { pgliteIdbName } from "./paths.js"
+import { PGLITE_IDB_PREFIX, pgliteIdbName } from "./paths.js"
 
 /** The object store PGlite creates inside `/pglite/<name>`. */
 export const PGLITE_FILE_DATA_STORE = "FILE_DATA"
@@ -27,4 +27,19 @@ export const probePgliteStore = async (
   const listed = await port.list()
   if (!listed.includes(name)) return false
   return (await port.count(name, PGLITE_FILE_DATA_STORE)) > 0
+}
+
+/**
+ * True when any PGlite store exists on the origin, regardless of its name.
+ *
+ * A SQLite app shares the app file namespace and marker key with a PGlite app
+ * on the same origin, so a differently named PGlite store is still foreign.
+ */
+export const probeAnyPgliteStore = async (port: PgliteIdbPort): Promise<boolean> => {
+  const listed = await port.list()
+  for (const name of listed) {
+    if (!name.startsWith(PGLITE_IDB_PREFIX)) continue
+    if ((await port.count(name, PGLITE_FILE_DATA_STORE)) > 0) return true
+  }
+  return false
 }

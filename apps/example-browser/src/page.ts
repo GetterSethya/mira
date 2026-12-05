@@ -142,6 +142,7 @@ declare global {
     __miraVerify?: VerifyHandle
     __miraPreset?: VerifyHandle
     __miraDispose?: () => Promise<void>
+    __miraDatabaseVersion?: string
   }
 }
 
@@ -821,6 +822,9 @@ const boot = async () => {
     })
     client = created
     await created.ready
+    if (created.databaseVersion !== undefined) {
+      window.__miraDatabaseVersion = created.databaseVersion
+    }
     if (created.storageWarning !== undefined) showStorageWarning(created.storageWarning)
     else hideStorageWarning()
 

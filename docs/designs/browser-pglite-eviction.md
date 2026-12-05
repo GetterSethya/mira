@@ -1,7 +1,7 @@
 # Browser PGlite Eviction and Version Marker (#108)
 
 - **Author:** Getter Sethya
-- **Status:** Draft, final review
+- **Status:** Approved for implementation
 - **Date:** 2026-12-05
 - **Issue:** [#108](https://github.com/GetterSethya/mira/issues/108)
 - **Parent:** [#39](https://github.com/GetterSethya/mira/issues/39)
@@ -197,7 +197,9 @@ type MarkerRead =
 ## Boot Sequence
 
 1. The page validates the host, app id, database name, and descriptor.
-2. The page acquires the Web Lock and starts the request worker.
+2. The page acquires the Web Lock and starts the request worker. The store probe
+   is bounded by the ready timeout; a probe that never settles becomes a
+   `BrowserEvictionCheckError` with Reload.
 3. The worker builds the app, reports `database-kind`, and waits for `proceed`.
 4. The page reads the marker, probes the store, and decides:
    - A known marker `kind` that differs from the adapter's kind fails with
@@ -205,9 +207,11 @@ type MarkerRead =
      store on one app key must never look like an eviction, because Reset would
      delete the shared files and marker while leaving the other database in
      place.
-   - A foreign store family on the origin (PGlite sees the SQLite `opfs/`
-     directory) also fails with `BrowserEvictionCheckError`. This covers a
-     legacy plain marker that has no `kind`.
+   - A foreign store family on the origin also fails with
+     `BrowserEvictionCheckError`: PGlite sees the SQLite `opfs/` directory, and
+     SQLite sees any `/pglite/` IndexedDB store, regardless of its name. The
+     SQLite Reset re-probe uses the same origin-wide check. This covers a legacy
+     plain marker that has no `kind`.
    - `first-boot`: proceed.
    - `adopt`: proceed and write the marker after `ready`.
    - `existing`: proceed; compare the version after `ready`.
@@ -283,6 +287,13 @@ including a `blocked` open, throws `BrowserEvictionCheckError`; the page falls
 back to Reload, not Reset. The only `blocked`-to-absent case is the
 `onupgradeneeded` race after `list()` said the database existed.
 
+The SQLite adapter uses the reverse helper `probeAnyPgliteStore(port)`: any
+listed `/pglite/` database with a `FILE_DATA` key is a foreign store, regardless
+of its name. The same helper is the SQLite Reset's `foreignProbe`, so a SQLite
+Reset cannot delete the shared files or marker while a differently named PGlite
+store survives. A listed non-PGlite name and an empty `/pglite/` store are not
+foreign.
+
 `indexedDB.databases()` is Chromium-only. The browser runtime already requires a
 Chromium-based browser for Web Locks and OPFS. The probe fails closed when the
 API is absent.
@@ -340,15 +351,16 @@ control.
 - `src/storage/eviction-adapter-types.ts`: the adapter interface with the new
   marker type, a required `kind`, and reset authorization. `shouldWrite` takes
   the current marker so an adapter can upgrade a legacy marker.
-- `src/storage/pglite-idb.ts`: the DOM-free `PgliteIdbPort` and
-  `probePgliteStore`.
+- `src/storage/pglite-idb.ts`: the DOM-free `PgliteIdbPort`, `probePgliteStore`,
+  and `probeAnyPgliteStore` (the origin-wide foreign store check, unit-tested).
 - `src/browser/pglite-idb.ts`: the default port over the page's raw
   `indexedDB`, with structural types so the Node project can pull it in.
 - `src/browser/eviction-adapter.ts`: `probePglite`, the reset executor with an
   `indexeddb` step, the authorization check, and `resetPgliteStorage`.
 - `src/browser/eviction.ts`: `sqliteWasmEviction` and `pgliteEviction`.
 - `src/browser/database.ts`: `browserPglite()` installs `pgliteEviction()`.
-- `src/browser/client.ts`: version comparison, the new error, and marker writes.
+- `src/browser/client.ts`: version comparison, the new error, marker writes, and
+  the `databaseVersion` diagnostic.
 - `src/browser/worker.ts`: call `start()` only after `proceed`, then include
   `databaseVersion` in the `ready` message.
 - `src/browser/app.ts`: lazy `start()`, the internal database-version request,
@@ -367,8 +379,9 @@ already owns.
 The marker codec, `readEvictionMarker`, and `writeEvictionMarker` are unit
 tests (`eviction-policy.test.ts`), not oracle laws. The gap check mutates the
 Schema declaration and the shared `errorMessage` helper, and those mutants are
-not observable through a public decision. The Chrome smoke proves the actual
-write, read, legacy fallback, disagreement, and corrupt-marker path.
+not observable through a public decision. The Chrome smoke proves write, read,
+legacy fallback, and disagreement; the codec unit tests prove the corrupt-marker
+decode.
 
 **M2 boot decision and marker upgrade.** For every marker presence, database
 presence, app-file presence, marker kind, marker-version presence, and adapter
@@ -418,7 +431,7 @@ the raw IndexedDB port implementation stay unit and Chrome limits.
   - `packages/mira/tests/storage/eviction-pglite.oracle.ts` (new): M2b, M3, M4,
     M5, M6.
   - `packages/mira/tests/storage/eviction.oracle.ts`: M2 and the strengthened
-    #92 histories. The existing laws stay `E1`-`E3`.
+    #92 histories. The boot law is `M2`; the other #92 laws stay `E2`/`E3`.
 - Config: `packages/mira/vitest.oracle.config.ts` already includes
   `tests/storage/*.oracle.ts`.
 - Owned files:
@@ -448,8 +461,8 @@ the raw IndexedDB port implementation stay unit and Chrome limits.
   a probe that treats a listed empty store as present, a stale instance allowed,
   and a present store allowed to reset.
 
-The marker codec, storage read/write, the `probePglite` composition, and the
-reset executor are unit tests: `eviction-policy.test.ts`,
+The marker codec, storage read/write, `probeAnyPgliteStore`, the `probePglite`
+composition, and the reset executor are unit tests: `eviction-policy.test.ts`,
 `eviction-boot.test.ts`, `eviction-adapter.test.ts`, and the Chrome smoke. The
 gap check mutates the Schema declaration and the shared `errorMessage` helpers,
 which no public decision observes; those are unit limits, not oracle laws.
@@ -480,7 +493,8 @@ which no public decision observes; those are unit limits, not oracle laws.
 7. The extended `pnpm --filter mira-example-browser eviction` Chrome smoke
    passes the SQLite and PGlite journeys:
    - first PGlite boot writes a marker with `kind: "pglite-idb"` and a
-     `serverVersion`;
+     `serverVersion` equal to `BrowserClient.databaseVersion`; the session
+     marker carries the same value;
    - a reload does not rewrite the marker;
    - clearing IndexedDB only produces `BrowserEvictionDetectedError`, leaves
      OPFS files intact, and creates no `/pglite/<name>` database and no PGlite
@@ -491,9 +505,12 @@ which no public decision observes; those are unit limits, not oracle laws.
    - rewriting the marker's `serverVersion` produces
      `BrowserDatabaseVersionMismatchError` with Reset, and Reset starts empty;
    - a marker with no version is adopted, shows the storage warning, and is
-     upgraded with the runtime version after boot;
+     upgraded with the runtime version after boot; a row created before the
+     adoption survives;
    - a blocked Reset shows "Reset failed" and Reload, and the retry succeeds
-     after the blocker is closed.
+     after the blocker is closed;
+   - the reverse SQLite boot creates `/pglite/other-name` and refuses with a
+     message that names the PGlite store, not the SQLite one.
 8. `pnpm lint`.
 9. Goldfish design and implementation-readiness reviews score at least 90, and
    the council mean is at least 90.
@@ -525,7 +542,12 @@ which no public decision observes; those are unit limits, not oracle laws.
   documents the same limit.
 - **Cross-tab race.** The Web Lock serializes tabs, but a tab that bypasses the
   page client can still hold the IndexedDB connection. `onblocked` fails Reset
-  instead of claiming success.
+  instead of claiming success. The authorized delete can still complete after
+  the UI reports the failure; the next boot sees an eviction or an empty store,
+  never an unauthorized loss.
+- **Memory preset and the lock.** `browserPglite({ mode: "memory" })` still
+  carries the durable lock name and can block a durable tab on the same origin.
+  #111 owns the lock-scope policy.
 - **Marker disagreement.** If localStorage and sessionStorage hold different
   markers, the page fails closed rather than guessing which is current. The
   user recovers by clearing site data; Reset is not offered because the true
@@ -570,27 +592,31 @@ operator 76. Findings and repairs: `.egm/browser-108-pglite-eviction-2026-12-05/
 
 ### Round 2 (2026-12-05)
 
-- Lazy `start()`; the worker calls it only after `proceed`. S8 confirmed the
-  eager start.
-- Marker `kind`, `serverVersion`, and `instanceId`; foreign kind, foreign
-  SQLite `opfs/`, and foreign PGlite IndexedDB stores refuse boot and Reset.
+- Lazy `start()`; the worker calls it only after `proceed`.
+- Marker `kind`, `serverVersion`, and `instanceId`.
 - PGlite IndexedDB probe and reset plan; generation-bound, resumable Reset.
-- Disagreeing or unreadable PGlite markers fail closed; an unreadable SQLite
-  marker over a present store adopts with a warning.
+- Disagreeing or unreadable PGlite markers fail closed.
 - Version mismatch fails boot with `BrowserDatabaseVersionMismatchError` and
   Reset; a versionless PGlite marker is adopted, warned, and rewritten.
-- `decideBrowserBoot` is owned by oracle M2b and fixed examples.
-- The Chrome smoke covers SQLite and PGlite, including post-Reset file deletion,
-  OPFS split, disagreement, cross-kind, versionless adoption, blocked Reset,
-  and the reverse SQLite-foreign-store check.
-- Laws: M2, M2b, M3, M4, M5, M6. Codec, storage, probe composition, and reset
-  executor are unit/Chrome limits. The final gap check is `0 gaps` for 515
-  mutants with 189 killed and 326 unowned warnings.
+- `decideBrowserBoot` is oracle M2b.
+- The Chrome smoke covers both runtimes, Reset file deletion, OPFS split,
+  disagreement, cross-kind, versionless adoption, blocked Reset, and the reverse
+  foreign-store check.
+- Laws: M2, M2b, M3, M4, M5, M6. Codec, storage, `probeAnyPgliteStore`, probe
+  composition, and reset executor are unit/Chrome limits.
 
-### Council round 2
+### Round 3 (2026-12-05)
 
-Safety 93, oracle 91, operator 93; mean 92.3, minimum 91. Target 90 met.
-
-### Final Goldfish
-
-Pending round 3.
+- The reverse foreign check is origin-wide: any `/pglite/` IndexedDB store,
+  regardless of name, refuses SQLite boot and SQLite Reset.
+- The store probe is bounded by the ready timeout.
+- `BrowserClient.databaseVersion` exposes the runtime `server_version`, and the
+  Chrome smoke asserts the marker value against it on first boot, after Reset,
+  and after adoption.
+- Versionless adoption asserts row survival; the OPFS split asserts the app
+  files are gone; the SQLite Reset step is shown on failure.
+- Final Goldfish: safety 95 READY, oracle 91 READY, operator 91 READY.
+- Council round 2: safety 93, oracle 91, operator 93; mean 92.3, minimum 91.
+- Final gap check: 528 mutants, 189 killed, `0 gaps`, 339 unowned warnings for
+  the stated unit limits.
+- Final tests: Mira 1820 passed, 138 skipped; dashboard 65; benchmarks 3.
