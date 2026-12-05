@@ -48,6 +48,14 @@
     "./browser/client": {
       "types": "./dist/browser/client.d.ts",
       "default": "./dist/browser/client.js"
+    },
+    "./browser/sqlite-wasm": {
+      "types": "./dist/browser/sqlite-wasm.d.ts",
+      "default": "./dist/browser/sqlite-wasm.js"
+    },
+    "./browser/pglite": {
+      "types": "./dist/browser/pglite.d.ts",
+      "default": "./dist/browser/pglite.js"
     }
   },
   "scripts": {
@@ -58,6 +66,7 @@
   },
   "dependencies": {
     "@cf-wasm/photon": "^0.3.5",
+    "@effect/platform-browser": "4.0.0",
     "@effect/platform-bun": "4.0.0",
     "@effect/platform-node": "4.0.0",
     "@effect/platform-node-shared": "4.0.0",
@@ -77,7 +86,6 @@
   "peerDependencies": {
     "@effect/sql-pglite": "~4.0.0",
     "@effect/sql-sqlite-wasm": "~4.0.0",
-    "@effect/wa-sqlite": "~0.1.2",
     "@electric-sql/pglite": "~0.5.17",
     "effect": "~4.0.0"
   },
@@ -86,9 +94,6 @@
       "optional": true
     },
     "@effect/sql-sqlite-wasm": {
-      "optional": true
-    },
-    "@effect/wa-sqlite": {
       "optional": true
     },
     "@electric-sql/pglite": {

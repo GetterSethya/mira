@@ -1,7 +1,7 @@
-import { Data, Effect, Layer } from "effect"
-import { FileSystem, Path } from "effect"
+import { BrowserCrypto, BrowserRuntime } from "@effect/platform-browser"
+import { Crypto, Data, Effect, Layer } from "effect"
 
-import type { MiraPlatform } from "@/app/types.js"
+import type { CorePlatformServices, MiraPlatform } from "@/app/types.js"
 import { CryptoService } from "@/crypto/crypto.js"
 import { MailTransport } from "@/email/types.js"
 import { AuthService } from "@/http/auth.js"
@@ -24,25 +24,48 @@ const unsupportedServe = () =>
   new BrowserServeUnsupportedError({
     message:
       "Mira cannot bind a network listener in a browser. Use MiraApp.buildWebHandler() " +
-      "or createBrowserApp() from @gettersethya/mira/browser instead of serve()."
+      "or startRequestWorker() from @gettersethya/mira/browser instead of serve()."
   })
 
 /**
- * Web Crypto-backed platform layer for the in-tab browser backend.
+ * Services the browser platform actually provides.
  *
- * Provides `CryptoService` (Web Crypto), PBKDF2 `AuthService`, a no-op
- * `FileSystem`/`Path`, a `MailTransport` that dies when used, and an
- * `HttpServerFactory` that refuses to build a listener.
+ * `FileSystem` and `Path` are deliberately absent: the browser file backend is
+ * its own OPFS `FileTree`, not an Effect `FileSystem`. The generic
+ * `MiraPlatform<S>` / `MiraStorage<R>` pair lets the builder accept this
+ * without a no-op filesystem.
  */
-export const BrowserPlatformLayer = Layer.mergeAll(
-  Layer.succeed(
-    CryptoService,
-    CryptoService.of({
-      randomBytesSync: (size) => crypto.getRandomValues(new Uint8Array(size)),
-      randomBytes: (size) => Effect.sync(() => crypto.getRandomValues(new Uint8Array(size))),
-      randomUUID: () => Effect.sync(() => crypto.randomUUID())
+export type BrowserPlatformServices = CorePlatformServices
+
+/**
+ * `BrowserCrypto.layer` backs Mira's `CryptoService`.
+ *
+ * `effect/Crypto` fails with `PlatformError`; `CryptoService` is infallible, so
+ * the adapter dies on an unavailable Web Crypto implementation. The sync path
+ * reads the platform `WebCrypto` reference for callbacks that cannot yield.
+ */
+const CryptoServiceLive = Layer.effect(
+  CryptoService,
+  Effect.gen(function* () {
+    const crypto = yield* Crypto.Crypto
+    const webCrypto = yield* BrowserCrypto.WebCrypto
+    return CryptoService.of({
+      randomBytesSync: (size) => webCrypto.getRandomValues(new Uint8Array(size)),
+      randomBytes: (size) => crypto.randomBytes(size).pipe(Effect.orDie),
+      randomUUID: () => crypto.randomUUIDv4.pipe(Effect.orDie)
     })
-  ),
+  })
+).pipe(Layer.provide(BrowserCrypto.layer))
+
+/**
+ * Web platform layer for the in-tab browser backend.
+ *
+ * Provides `BrowserCrypto`-backed `CryptoService`, PBKDF2 `AuthService`, a
+ * `MailTransport` that dies when used, and an `HttpServerFactory` that refuses
+ * to build a listener. It does not provide `FileSystem` or `Path`.
+ */
+export const BrowserPlatformLayer: Layer.Layer<BrowserPlatformServices> = Layer.mergeAll(
+  CryptoServiceLive,
   Layer.succeed(AuthService, AuthService.of(browserPasswordLayer)),
   Layer.succeed(
     MailTransport,
@@ -81,23 +104,19 @@ export const BrowserPlatformLayer = Layer.mergeAll(
         throw unsupportedServe()
       }
     })
-  ),
-  FileSystem.layerNoop({}),
-  Path.layer
+  )
 )
 
 /**
  * Platform preset for the in-tab browser backend.
  *
- * `runMain` exists only to satisfy the platform contract; the browser API never
- * calls it. The app handler is created through `MiraApp.buildWebHandler()`.
- * The thumbnail backend is the no-op layer: the browser never loads Photon and
- * `?thumb=` returns the original bytes.
+ * `runMain` is `BrowserRuntime.runMain`; `serve()` still refuses because a tab
+ * has no listener. The app handler is created through
+ * `MiraApp.buildWebHandler()`. The thumbnail backend is the no-op layer: the
+ * browser never loads Photon and `?thumb=` returns the original bytes.
  */
-export const BrowserPlatform: MiraPlatform = {
+export const BrowserPlatform: MiraPlatform<BrowserPlatformServices> = {
   layer: BrowserPlatformLayer,
-  runMain: () => {
-    throw unsupportedServe()
-  },
+  runMain: BrowserRuntime.runMain,
   thumbnailLayer: ThumbnailServiceNoopLive
 }

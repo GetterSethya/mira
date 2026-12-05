@@ -9,6 +9,7 @@ import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { postgresDialect } from "@/dialect/dialect-postgres.js"
 import { applyStatementTimeout } from "./pragmas.js"
+import { pgliteParsers } from "./pglite-int8.js"
 import {
   pgliteMarkerPath,
   quarantinePgliteMarker,
@@ -33,15 +34,6 @@ import {
 } from "./pglite-lock.js"
 
 type PgliteClientService = PgliteClientModule.PgliteClient
-
-// PostgreSQL int8 (OID 20). PGlite defaults to a JS number below 2^53, which
-// breaks Mira's decimal-string seqId and cursor contract. Parse it as a bigint
-// to match @effect/sql-pg; Mira's postgresDialect normalizer converts it to the
-// canonical decimal string.
-const PGLITE_INT8_OID = 20
-const pgliteParsers: Record<number, (value: string) => bigint> = {
-  [PGLITE_INT8_OID]: (value) => BigInt(value)
-}
 
 export interface PgliteDatabaseConfig {
   readonly dataDir?: string | undefined

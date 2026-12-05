@@ -1,10 +1,10 @@
-Run a Mira app inside one Chromium tab. The **in-tab backend** keeps the collection, rule, migration, and cursor behavior you already use, but it binds no port and owns no network listener. A dedicated request worker builds the app, serves its generated collection routes through `buildWebHandler()`, and talks to WASM SQLite through a second worker when OPFS is enabled.
+Run a Mira app inside one Chromium tab. The **in-tab backend** keeps the collection, rule, migration, and cursor behavior you already use, but it binds no port and owns no network listener. A dedicated request worker builds the app, serves its generated collection routes through `buildWebHandler()`, and talks to SQLite WASM through a second worker when OPFS is enabled, or runs PGlite in the request worker.
 
 This page records the browser slice from [#32](https://github.com/GetterSethya/mira/issues/32). Read it with the [support matrix](../support-matrix/), which stays the canonical runtime and database table.
 
 ## What the in-tab backend is
 
-An in-tab backend is a `BrowserApp` created by `createBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request): Promise<Response>`. Internally that facade calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
+An in-tab backend is a real `MiraApp` built with the public builder and adapted by `makeBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request): Promise<Response>`. The adapter calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
 
 There is no `serve()` and no `extend()`. `BrowserPlatform` deliberately throws `BrowserServeUnsupportedError` if a listener is requested, because a browser cannot bind a port. There is also no Service Worker in this slice: it cannot own an OPFS database, and it cannot mint an `HttpOnly` cookie.
 
@@ -21,11 +21,12 @@ Page (main thread)
   |  postMessage request / response
   v
 Request worker (dedicated)
-  |  createBrowserApp
+  |  Mira.builder().platform(BrowserPlatform)
   |  buildWebHandler() -> HttpRouter.toWebHandler
   |  CollectionService, Repository, Dialect, Telemetry
+  |  PGlite (idb:// or memory) in-process
   |
-  |  SQLite client messages
+  |  SQLite client messages (OPFS only)
   v
 SQLite worker (dedicated)
   |  OpfsWorker + AccessHandlePoolVFS
@@ -33,7 +34,9 @@ SQLite worker (dedicated)
 OPFS database (or memory VFS)
 ```
 
-The page owns both workers and creates the `MessageChannel`. It transfers one port to the request worker and, in OPFS mode, one to the SQLite worker. It also acquires the Web Lock before starting the database worker.
+The page owns the request worker and, for SQLite OPFS, the SQLite worker and the `MessageChannel`.
+It transfers one port to the request worker and one to the SQLite worker. It also acquires the Web
+Lock before starting either worker. PGlite needs no second worker; it runs inside the request worker.
 
 The request worker owns the Mira service layer and serializes requests. One request per app instance runs at a time. The SQLite worker owns the OPFS access-handle pool. Memory mode starts no SQLite worker and moves no OPFS data.
 
@@ -46,82 +49,196 @@ The bridge sends method, URL, header pairs, and a byte body in both directions. 
 | Secure context | HTTPS or `http://localhost`. Web Crypto, OPFS, and Web Locks are unavailable elsewhere. |
 | Hostname | `localhost`, `127.0.0.1`, or `[::1]`. `allowPublicOrigin: true` suppresses the hostname check only; it is an accident guard, not a boundary. |
 | Browser | Chromium 121+ is the policy floor because sync access handles and Web Locks exist there. The tested build is Chrome 158. `channel: "chrome"` is the CI path. |
-| Database | Origin-local and browser-only. A browser database is not promised to open in Node or Bun, and there is no export or import path in this slice. |
+| Database | Origin-local and browser-only. SQLite WASM persists in OPFS; PGlite persists in IndexedDB (`idb://`). A browser database is not promised to open in Node or Bun, and there is no export or import path in this slice. |
 | App id | `appId` must match `[a-z0-9-]{1,32}` and is used as the database label and diagnostic name. |
 
 Firefox and Safari are not supported in this slice. Chromium-only support is a documented limit, not a claim of cross-browser parity.
 
 ## Setup
 
-Install the Mira package, Effect, and the two optional browser peers:
+The browser runtime is driver-free. Install the package and the optional peer for the preset you use:
 
 ```install
-pnpm add @gettersethya/mira effect@4.0.0 @effect/sql-sqlite-wasm@4.0.0 @effect/wa-sqlite@0.1.2
+pnpm add @gettersethya/mira effect@4.0.0
+# SQLite WASM:
+pnpm add @effect/sql-sqlite-wasm@4.0.0
+# or PGlite:
+pnpm add @effect/sql-pglite@4.0.0
 ```
 
-The browser entry is `@gettersethya/mira/browser`. Do not import the root entry or `@gettersethya/mira/bun` in browser code: they carry the Node or Bun platform and database presets.
+`@effect/wa-sqlite` is the SQLite engine peer of `@effect/sql-sqlite-wasm`; pnpm installs
+it automatically. Add it explicitly only if peer auto-install is disabled or your build script
+resolves the `wa-sqlite.wasm` asset itself. `@electric-sql/pglite` is a dependency of
+`@effect/sql-pglite`, so the browser PGlite preset needs only the adapter; add the engine
+explicitly only if your bundler cannot resolve the transitive package or you also use the Node
+PGlite preset. The two presets are alternatives: install one adapter, not both.
 
-The request worker builds the app. The caller passes the transferred port only in OPFS mode:
+| Subpath | Contents |
+|---|---|
+| `@gettersethya/mira/browser` | `Mira`, `BrowserPlatform`, `browserStorage`, `makeBrowserApp`, `startRequestWorker`, bridge and boot errors. Driver-free. |
+| `@gettersethya/mira/browser/client` | `createBrowserClient`, `browserSqliteWasm`, `browserPglite`, eviction errors. Page-only. |
+| `@gettersethya/mira/browser/sqlite-wasm` | `SqliteWasmDatabase`, `startSqliteWorker`, SQLite config types. |
+| `@gettersethya/mira/browser/pglite` | `PgliteBrowserDatabase`, `PgliteBrowserConfig`. |
+
+Do not import the root entry or `@gettersethya/mira/bun` in browser code: they carry the Node or Bun
+platform and server presets. The four subpaths also keep the two drivers apart: a SQLite-only app
+never imports PGlite, and a PGlite-only app never imports SQLite WASM.
+
+The request worker builds the app. SQLite WASM receives a transferred port only in OPFS mode; PGlite
+runs in the same worker.
 
 ```ts
-// request-worker.ts
-import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+// request-worker.ts (SQLite WASM)
+import {
+  browserStorage,
+  BrowserPlatform,
+  makeBrowserApp,
+  Mira,
+  startRequestWorker
+} from "@gettersethya/mira/browser"
+import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
 import { Posts } from "./collections.js"
 import { postsRules } from "./rules.js"
 
 startRequestWorker(self, {
-  createApp: ({ port }) =>
-    createBrowserApp({
-      appId: "example",
-      database: port === undefined ? { mode: "memory" } : { mode: "opfs", worker: port },
-      collections: [Posts],
-      rules: [postsRules]
-    })
+  build: (init) => {
+    const database = SqliteWasmDatabase.fromWorker(init)
+    return makeBrowserApp(
+      Mira.builder()
+        .platform(BrowserPlatform)
+        .database(database)
+        .storage(browserStorage.fromWorker(init))
+        .collections([Posts])
+        .rules([postsRules])
+        .build(),
+      init
+    )
+  }
 })
 ```
 
-The SQLite worker is a small entry that hands its port to the driver:
+```ts
+// pglite-request-worker.ts
+import {
+  browserStorage,
+  BrowserPlatform,
+  makeBrowserApp,
+  Mira,
+  startRequestWorker
+} from "@gettersethya/mira/browser"
+import { PgliteBrowserDatabase } from "@gettersethya/mira/browser/pglite"
+
+startRequestWorker(self, {
+  build: (init) => {
+    const database = PgliteBrowserDatabase.fromWorker(init)
+    return makeBrowserApp(
+      Mira.builder()
+        .platform(BrowserPlatform)
+        .database(database)
+        .storage(browserStorage.fromWorker(init))
+        .collections([Posts])
+        .rules([postsRules])
+        .build(),
+      init
+    )
+  }
+})
+```
+
+`fromWorker` reads the page's `databaseKind` and `databaseName`, rejects a mismatch, and never
+silently turns a durable declaration into memory. `makeBrowserApp` only adds the web handler,
+the ready probe, the telemetry routes, and the lifecycle; the builder owns composition.
+
+The request worker compares `databaseKind` with the preset's `browser.kind` and `databaseName` with
+the preset's named store. A mismatch fails with `BrowserDatabaseKindMismatchError` or
+`BrowserDatabaseNameMismatchError` before `ready`, so a descriptor/preset mismatch never writes an
+eviction marker for the wrong store.
+
+Only SQLite WASM OPFS needs a second worker:
 
 ```ts
 // sqlite-worker.ts
-import { startSqliteWorker } from "@gettersethya/mira/browser"
+import { startSqliteWorker } from "@gettersethya/mira/browser/sqlite-wasm"
 
 startSqliteWorker(self, { dbName: "example" })
 ```
 
-The page creates the client. Omitting `sqliteWorkerUrl` selects memory mode. Supplying it starts the SQLite worker and takes the Web Lock before boot:
+The page creates the client and passes the page descriptor that matches the preset:
 
 ```ts
-// page.ts
-import { createBrowserClient } from "@gettersethya/mira/browser/client"
+// page.ts (SQLite WASM)
+import { createMiraClient } from "@gettersethya/mira-client"
+import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
+import { Posts } from "./collections.js"
 
-const client = await createBrowserClient({
+const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
+sqliteWorkerUrl.searchParams.set("db", "example")
+
+const bridge = await createBrowserClient({
   appId: "example",
-  requestWorkerUrl: new URL("./request-worker.js", import.meta.url),
-  sqliteWorkerUrl: new URL("./sqlite-worker.js", import.meta.url)
+  databaseName: "example",
+  database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
+  requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
 })
 
-await client.ready
+// The base URL must be absolute; the bridge transport rejects relative URLs.
+const mira = createMiraClient(location.origin, {
+  type: "server",
+  transport: bridge.httpClient
+}).withCollections({ posts: Posts })
 
-const response = await client.fetch(
+mira.auth.setToken(session.token)
+
+const created = await mira.posts.create().raw({ title: "Hello" })
+const { items, nextCursor } = await mira.posts.getList({ limit: 20 }).raw()
+
+// Raw escape hatch stays available.
+const response = await bridge.fetch(
   new Request(new URL("/api/collections/posts", location.origin))
 )
 ```
 
-`client.ready` resolves when the request worker has created the app. `client.fetch` waits for it, so either await it once during bootstrap or let the first request wait. The first request also resolves the service layer and runs migrations, so it can take longer than later requests.
+```ts
+// page.ts (PGlite; no SQLite worker)
+const bridge = await createBrowserClient({
+  appId: "example",
+  databaseName: "example",
+  database: browserPglite(),
+  requestWorkerUrl: new URL("./pglite-request-worker.js", import.meta.url),
+  readyTimeoutMs: 60_000,
+  disposeTimeoutMs: 15_000
+})
+```
 
-The worker entry imports `@gettersethya/mira/browser`. The page imports `@gettersethya/mira/browser/client`: it carries only the bridge client and error types, so the page bundle does not pull the Mira service graph or the SQLite driver.
+`browserSqliteWasm` and `browserPglite` set the Web Lock and the descriptor kind. A durable preset
+without a descriptor fails with `BrowserDatabaseLockRequiredError`; the app never opens OPFS files or
+a PGlite `idb` store without the lock. The default lock is `mira-browser-db`; pass `lockName` only for
+a test or a separate verification database.
 
-`createBrowserApp` also accepts `migrations` and `auth`. `migrations` forwards `allowDestructive` and the boot log level. An auth collection requires `auth: "bearer"`; see [Auth](#auth).
+`client.ready` resolves when the request worker has created the app and written the eviction marker
+(SQLite OPFS). `client.fetch` waits for it, so either await it once during bootstrap or let the first
+request wait. The first request also resolves the service layer and runs migrations, so it can take
+longer than later requests.
 
-### Memory and OPFS modes
+The worker entry imports `@gettersethya/mira/browser` and one preset subpath. The page imports
+`@gettersethya/mira/browser/client`: it carries the bridge, the page descriptors, and the eviction
+adapter, not the Mira service graph or the database drivers.
 
-| Mode | Configuration | Behavior |
-|---|---|---|
-| Memory | `{ mode: "memory" }` and no `sqliteWorkerUrl` | No SQLite worker. Rows are lost on reload. |
-| OPFS | `{ mode: "opfs", worker: port }` and a `sqliteWorkerUrl` | The page creates the SQLite worker and `MessageChannel`, takes the Web Lock, and hands the port to the request worker. Rows survive reloads until eviction. |
+The builder owns `migrations` and auth collections. An auth collection mounts its routes through
+`app.browser.hasAuth`; see [Auth](#auth).
 
-The in-tab backend never switches an OPFS configuration to memory on its own. If OPFS fails, the page must show a warning and stop writing until the user resets, rather than silently pretending the database is durable.
+### Database presets
+
+| Preset | Import | Worker | Persistence | Eviction |
+|---|---|---|---|---|
+| SQLite WASM memory | `/browser/sqlite-wasm` | none | lost on reload | none |
+| SQLite WASM OPFS | `/browser/sqlite-wasm` | SQLite worker | OPFS | #92 marker, warning, Reset |
+| PGlite memory | `/browser/pglite` | none | lost on reload | none |
+| PGlite idb | `/browser/pglite` | none | IndexedDB | not detected |
+
+The in-tab backend never switches a durable configuration to memory on its own. If the store fails,
+the page must show a warning and stop writing until the user resets, rather than silently pretending
+the database is durable.
 
 ### Schema changes
 
@@ -129,15 +246,31 @@ Changing an existing column's type has no in-place SQLite form, so the migrator 
 
 ### Worker and WASM assets
 
-Mira does not copy assets into your build output. Your bundler emits the page and both worker entries, and the page references them with `new URL("./request-worker.js", import.meta.url)` and `new URL("./sqlite-worker.js", import.meta.url)`.
+Mira does not copy assets into your build output. Your bundler emits the page and the worker entries,
+and the page references them with `new URL("./request-worker.js", import.meta.url)` and
+`new URL("./sqlite-worker.js", import.meta.url)`.
 
-Copy `wa-sqlite.wasm` from `@effect/wa-sqlite@0.1.2` next to the emitted workers. The bundled `wa-sqlite.mjs` resolves the binary with `new URL("wa-sqlite.wasm", import.meta.url)`, so the file must sit at that exact relative path. Emit one copy, not a hashed duplicate.
+**SQLite WASM.** Copy `wa-sqlite.wasm` from the engine package installed with
+`@effect/sql-sqlite-wasm` (add `@effect/wa-sqlite@0.1.2` if peer auto-install is off) next to the
+emitted SQLite worker. The bundled `wa-sqlite.mjs` resolves the binary with
+`new URL("wa-sqlite.wasm", import.meta.url)`, so the file must sit at that exact relative path. Emit
+one copy, not a hashed duplicate.
 
-Serve `.js` and `.mjs` as `text/javascript` and `.wasm` as `application/wasm`. The workers use module type, so `new Worker(url, { type: "module" })` is the expected construction.
+**PGlite.** Copy `pglite.wasm`, `pglite.data`, and `initdb.wasm` from the engine package installed
+with `@effect/sql-pglite` (add `@electric-sql/pglite@0.5.17` if your bundler cannot resolve the
+transitive package) next to the emitted PGlite request-worker chunk. Mark `node:module` external in
+the browser bundler; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard. The driver's
+Emscripten bundle also contains Node-only `require("node:fs")` branches behind that guard; the
+browser never executes them. Compress and cache these assets with versioned URLs in production.
+`pglite.data` is several MiB and is fetched on each cold load, not only the first boot.
+
+Serve `.js` and `.mjs` as `text/javascript`, `.wasm` as `application/wasm`, and the PGlite data file
+as `application/octet-stream`. The workers use module type, so
+`new Worker(url, { type: "module" })` is the expected construction.
 
 ## Auth
 
-Auth is bearer-only. Set `auth: "bearer"` on `createBrowserApp` to mount password login, `/api/auth/me`, logout, and logout-all. Log in through the bridge and keep the returned token in memory:
+Auth is bearer-only. An auth collection in the builder mounts password login, `/api/auth/me`, logout, and logout-all; no separate `auth` flag is needed. Log in through the bridge and keep the returned token in memory:
 
 ```ts
 const login = await client.fetch(
@@ -162,7 +295,7 @@ The browser client SDK's default cookie mode does not work against the in-tab ba
 
 ## Files
 
-A browser app that declares a `Field.file()` collection field stores uploads in the Origin Private File System. The bytes live under `files/<appId>/`, next to the SQLite driver's `opfs/` directory, and the record stores a bare generated key such as `4f1c….png`. The browser storage maps that key under the app namespace; the serve route resolves it per record.
+A browser app that declares a `Field.file()` collection field stores uploads in the Origin Private File System. The bytes live under `files/<appId>/` in OPFS. SQLite WASM keeps its database in the sibling `opfs/` directory; PGlite keeps rows in IndexedDB and files in OPFS. The record stores a bare generated key such as `4f1c….png`. The browser storage maps that key under the app namespace; the serve route resolves it per record.
 
 ```ts
 const Posts = BaseCollection.define("posts", {
@@ -185,7 +318,7 @@ const Posts = BaseCollection.define("posts", {
 - Other storage I/O: `502 { error: "storage_error", reason }`.
 - Missing key or record: `404`.
 
-The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered to one quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` and the page's **Clear all files** action delete `files/<appId>/` and reset usage. That is destructive: it also deletes files that surviving records still reference, and those reads return 404. It does not clear the database. Eviction detection, the warning, and Reset ship in #92, and Reset also deletes this namespace. Usage display remains a follow-up.
+The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered to one quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` and the page's **Clear all files** action delete `files/<appId>/` and reset usage. That is destructive: it also deletes files that surviving records still reference, and those reads return 404. It does not clear the database. For SQLite WASM, eviction detection, the warning, and Reset ship in #92, and Reset also deletes this namespace. PGlite has no eviction marker in v1. Usage display remains a follow-up.
 
 **Protected files.** A protected field requires `auth: "bearer"` and a collection `view` rule. Mint a five-minute token with `POST /api/files/token` and pass it to `BrowserClient.fetchFile`:
 
@@ -205,7 +338,7 @@ A missing, invalid, or cross-collection token returns `403`, as does a collectio
 
 **Allowlist and rejection.** A browser file field must declare a non-empty `mimeTypes` allowlist and may not allow `text/html`, `application/xhtml+xml`, `image/svg+xml`, `application/javascript`, `text/javascript`, `application/xml`, or `text/xml`. The file route serves any of those as `application/octet-stream`. The key extension comes from the validated upload MIME, not the client filename, so an `image/png` upload named `x.html` still serves as `image/png`. The browser app rejects a JSON create/update, a bulk JSON record, or a multipart text part named for a file field with `422`; file values enter only through multipart file parts. That divergence is deliberate: it stops one user copying another record's key into their own record or a public field.
 
-**Memory mode.** A memory database uses an in-memory file tree. An upload and read work within the session, and a reload loses the rows and the files together. OPFS is used only when the database is OPFS-backed.
+**Memory mode.** A memory database uses an in-memory file tree. An upload and read work within the session, and a reload loses the rows and the files together. A durable preset (SQLite OPFS or PGlite `idb`) uses OPFS for files; PGlite keeps its rows in IndexedDB.
 
 **Thumbnails.** `?thumb=` is ignored. The browser platform supplies the no-op thumbnail service, so the original bytes are returned and no thumbnail key is written.
 
@@ -235,7 +368,11 @@ Show a persistent banner: in-tab demo, no security boundary, do not use real dat
 | Crons | No scheduled jobs or retention cron. |
 | Multi-tab writes | One tab owns the OPFS database through the Web Lock. A second tab shows a blocked state. |
 | Firefox and Safari | Chromium only. |
-| Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's OPFS database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
+| Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
+| PGlite eviction | PGlite `idb://` has no marker or Reset. An evicted store starts empty, and rows in IndexedDB and files in OPFS can be evicted independently. |
+| PGlite version and quota | `idb://` has no version marker; an engine upgrade can orphan the store. A quota failure surfaces as a PGlite error. Follow-ups [#108](https://github.com/GetterSethya/mira/issues/108)/[#109](https://github.com/GetterSethya/mira/issues/109). |
+| PGlite boot budget | PGlite's first boot can exceed the 20 s client default; pass `readyTimeoutMs: 60_000` and `disposeTimeoutMs: 15_000` as the PGlite page snippet does. |
+| Node and Bun browser presets | `SqliteWasmDatabase` and `PgliteBrowserDatabase` are browser-only. Use the server presets on Node and Bun. |
 | Browser export and import | No portable database file. OPFS is an access-handle pool, not a single file. |
 | OPFS table rebuild | Verified by `pnpm --filter mira-example-browser verify:rebuild`: rows, indexes, views, and the autoincrement high-water mark survive an `alterColumn` rebuild, the connection still reports `PRAGMA journal_mode = delete`, and a failed rebuild rolls back. |
 
@@ -246,16 +383,24 @@ Schema introspection is not exposed. Import your collection definitions in the a
 Console telemetry is the default. To keep logs and spans across reloads, opt in when you build the app:
 
 ```ts
-createBrowserApp({
-  appId: "example",
-  database: { mode: "opfs", worker: port },
-  collections: [Posts],
-  rules: [postAccess],
-  telemetry: { mode: "shared" }
-})
+import { browserSharedTelemetry, browserStorage, BrowserPlatform, Mira } from "@gettersethya/mira/browser"
+import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
+
+const database = SqliteWasmDatabase.fromWorker(init)
+
+const app = Mira.builder()
+  .platform(BrowserPlatform)
+  .database(database)
+  .storage(browserStorage.fromWorker(init))
+  .collections([Posts])
+  .rules([postAccess])
+  .telemetry(browserSharedTelemetry())
+  .build()
 ```
 
-The shared store creates `logs` and `spans` in the same OPFS database as application data. It does not create a second connection or a second database.
+The request worker normally passes `databaseName`/`databaseKind`/`locked` from the page init; the snippet shows the matching direct durable boot. `port` is the `MessagePort` the page transferred to the request worker.
+
+The shared store creates `logs` and `spans` in the same database as application data (OPFS for SQLite WASM, IndexedDB for PGlite). It does not create a second connection or a second database.
 
 The page reads through the client:
 
@@ -269,7 +414,7 @@ const deleted = await client.telemetry.maintain({ olderThanDays: 30 })
 - Caps are enforced on write: 10,000 log rows and 5,000 span rows, oldest first. A failed trim leaves the rows for the next append.
 - `maintain()` is manual because the browser has no daily cron. One call deletes at most 1,000 rows from each table; repeat it if you need a full pass.
 - A quota failure is a typed `TelemetryQuotaExceededError` in the store. The worker drops that batch and keeps serving. A quota failure during boot degrades to console telemetry instead of taking the app down.
-- If the origin is evicted, the next boot starts no worker: `createBrowserClient` rejects with `BrowserEvictionDetectedError` instead of starting an empty database, and the page shows the warning and Reset. The marker, visible warning, and Reset ship in [#92](https://github.com/GetterSethya/mira/issues/92); see [Eviction and Reset](#eviction-and-reset).
+- If the origin is evicted, the next boot opens no database: `createBrowserClient` rejects with `BrowserEvictionDetectedError` instead of starting an empty database, and the page shows the warning and Reset. The marker, visible warning, and Reset ship in [#92](https://github.com/GetterSethya/mira/issues/92); see [Eviction and Reset](#eviction-and-reset).
 
 Mounted routes are list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`. With `auth: "bearer"`, the four password session routes are also mounted.
 
@@ -286,25 +431,27 @@ OPFS survives reloads, but it is still subject to browser quota and eviction. Tr
 
 ### Eviction and Reset
 
-The page records that an OPFS boot succeeded in `localStorage` and `sessionStorage` under `mira:opfs-initialized:<appId>`. The value is the configured `databaseName`, which defaults to `appId` and must match `[a-z0-9._-]{1,64}`. Pass the same value to the SQLite worker: the marker binds one logical database to the app, so a second page client with a different name fails closed with `BrowserEvictionCheckError` instead of reusing the marker.
+The page records that a SQLite WASM OPFS boot succeeded in `localStorage` and `sessionStorage` under `mira:opfs-initialized:<appId>`. The value is the configured `databaseName`, which defaults to `appId` and must match `[a-z0-9._-]{1,64}`. The page sends the same `databaseName` to the request worker, and `SqliteWasmDatabase({ mode: "opfs", ..., databaseName })` must name the same store. A second page client with a different name fails closed with `BrowserEvictionCheckError` or `BrowserDatabaseNameMismatchError` instead of reusing the marker.
+
+The page descriptor also sends its `kind` (`sqlite-wasm-opfs`, `pglite-idb`, ...). `SqliteWasmDatabase.fromWorker` and `PgliteBrowserDatabase.fromWorker` reject a mismatch with `BrowserDatabaseKindMismatchError` before `ready`, so a SQLite OPFS adapter cannot write a marker for a memory or PGlite store. PGlite has no eviction adapter: its IndexedDB store has no marker, and an eviction starts an empty database with no warning.
 
 On boot, `createBrowserClient` reads the marker and probes presence of the driver's `opfs/` directory and the app's `files/<appId>/` namespace without creating either. It then takes one of five paths:
 
 | Marker | `opfs/` | `files/<appId>/` | Decision | Action |
 |---|---|---|---|---|
 | present | entries | any | existing | Start the workers and do not rewrite the marker. |
-| present | empty or absent | any | evicted | Start no worker; reject with `BrowserEvictionDetectedError`. |
+| present | empty or absent | any | evicted | Open no database; reject with `BrowserEvictionDetectedError`. |
 | absent | entries | any | adopt | Start the workers and write the marker after `ready`. |
-| absent | empty or absent | entries | evicted | Start no worker; surviving files are evidence of a prior app. |
+| absent | empty or absent | entries | evicted | Open no database; surviving files are evidence of a prior app. |
 | absent | empty or absent | empty or absent | first boot | Start the workers and write the marker after `ready`. |
 
-An evicted boot starts neither worker, so collection requests, file routes, and telemetry reads and writes have no client to run through. `BrowserEvictionDetectedError` carries `reset()` and a message that names the app and database without claiming a cause.
+An evicted boot opens no database. The request worker only reports the preset kind and is terminated, and the SQLite worker receives no port, so collection requests, file routes, and telemetry reads and writes have no client to run through. `BrowserEvictionDetectedError` carries `reset()` and a message that names the app and database without claiming a cause.
 
 `reset()` is the only recovery entry point. It reacquires the Web Lock, re-runs the probe, and proceeds only when the current state is still evicted. It deletes the driver's `opfs/` directory, the app's `files/<appId>/` namespace, and the marker, in that order; `files/` entries for another app survive. The page then calls `location.reload()`, which destroys the old client, acquires the lock fresh, writes the marker, and creates a new schema including the shared telemetry tables. Reset is destructive: rows and app files that survive a partial eviction are deleted too. A `BrowserStorageResetError` names the failing step (`lock`, `probe`, `state`, `database`, `files`, or `marker`) and leaves the marker last, so a retry still sees the eviction when an earlier step fails.
 
 The other boot failures offer Reload, not Reset:
 
-- An unreadable marker with no database, a failed probe, or a marker that names a different database rejects with `BrowserEvictionCheckError`. The page shows the message and a Reload control, keeps writes disabled, and starts no worker.
+- An unreadable marker with no database, a failed probe, or a marker that names a different database rejects with `BrowserEvictionCheckError`. The page shows the message and a Reload control, keeps writes disabled, and opens no database.
 - An unreadable marker with a present database adopts the database and serves; `BrowserClient.storageWarning` carries the read failure and the page shows a visible warning. The next boot retries the write.
 - A marker write failure after a successful boot keeps the app serving with a visible `storageWarning`; the next boot retries the write.
 
@@ -316,9 +463,9 @@ The marker is a same-origin heuristic, not integrity evidence. Any script on the
 - A database evicted before this feature shipped has no marker and cannot be detected retroactively.
 - Eviction is detected at boot only. A running tab sees the normal write errors, not an eviction warning.
 
-One app and one logical database per origin are supported. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. Usage display and automatic reclamation remain follow-ups; this slice adds detection, the warning, and Reset.
+One app and one logical database per origin are supported. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. PGlite eviction is not detected; an evicted `idb://` store starts empty. Usage display and automatic reclamation remain follow-ups; this slice adds detection, the warning, and Reset for SQLite WASM.
 
-The client does not silently fall back to memory. Memory mode is chosen only when the page omits `sqliteWorkerUrl` and the request worker receives no port.
+The client does not silently fall back to memory. Memory mode is chosen only when the page omits the database descriptor and the request worker builds a memory preset.
 
 The page also releases the Web Lock on `pagehide` or `dispose`. On a bfcache `pageshow` with `event.persisted`, dispose the worker and show a reload prompt instead of keeping the database open after a restore.
 
@@ -339,12 +486,13 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 ## Support and issues
 
 - [#32](https://github.com/GetterSethya/mira/issues/32): browser runtime support and the scope decision.
+- [#39](https://github.com/GetterSethya/mira/issues/39): SQLite WASM and PGlite browser presets, the database-agnostic seam, and the page worker split.
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
-The browser runtime is `Limited` in the support matrix: the client SDK is supported today, while the in-tab backend is scoped in #32 and not shipped for production use.
+The browser runtime is `Limited` in the support matrix: the client SDK is supported, and the in-tab backend ships SQLite WASM and PGlite, but it has no security boundary and is not for production data.
 
 ## Next
 

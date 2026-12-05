@@ -118,12 +118,13 @@ const retryAfterFrom = (body: unknown, headers: Headers.Headers): number | undef
 function createExecute(
   baseUrl: string,
   authTokenRef: MutableRef.MutableRef<string | null> | null,
-  sendCredentials: boolean
+  sendCredentials: boolean,
+  transport?: HttpClient.HttpClient
 ): ExecuteFn {
   function execute<T>(req: HCR.HttpClientRequest): Effect.Effect<T, MiraError, HttpClient.HttpClient>
   function execute(req: HCR.HttpClientRequest): Effect.Effect<unknown, MiraError, HttpClient.HttpClient> {
     const raw = Effect.gen(function* () {
-      const http = yield* HttpClient.HttpClient
+      const http = transport === undefined ? yield* HttpClient.HttpClient : transport
       const token = authTokenRef ? MutableRef.get(authTokenRef) : null
 
       const finalReq = HCR.prependUrl(baseUrl)(token ? HCR.setHeader(req, "Authorization", `Bearer ${token}`) : req)
@@ -183,7 +184,8 @@ function mapValues(obj: Record<string, unknown>, fn: (value: unknown, key: strin
 function createMiraClientInternal(
   baseUrl = "/",
   type: "browser" | "server" = "browser",
-  defaultRetryOptions?: RetryOptions
+  defaultRetryOptions?: RetryOptions,
+  transport?: HttpClient.HttpClient
 ) {
   const fileTokenCacheRef = MutableRef.make(new Map<string, { token: string; expiresAt: number }>())
 
@@ -198,7 +200,7 @@ function createMiraClientInternal(
   // Browser mode relies on the HttpOnly `mira_token` cookie, which the browser
   // only stores/sends on cross-origin requests when `credentials: "include"`.
   // Server/SSR mode authenticates via a Bearer token and never needs cookies.
-  const execute = createExecute(baseUrl, authTokenRef, type === "browser")
+  const execute = createExecute(baseUrl, authTokenRef, type === "browser", transport)
 
   const makeClientHandler = <T>(effect: Effect.Effect<T, MiraError, HttpClient.HttpClient>): ClientHandler<T> =>
     makeHandler(effect)
@@ -309,7 +311,7 @@ function createMiraClientInternal(
  */
 export function createMiraClient(
   baseUrl?: string,
-  opts?: { type?: "browser"; defaultRetryOptions?: RetryOptions }
+  opts?: { type?: "browser"; defaultRetryOptions?: RetryOptions; transport?: HttpClient.HttpClient }
 ): BrowserMiraClient
 
 /**
@@ -322,6 +324,9 @@ export function createMiraClient(
  * @param baseUrl - Base URL of the Mira server
  * @param opts.type - Must be "server"
  * @param opts.defaultRetryOptions - Optional default retry schedule
+ * @param opts.transport - Optional `HttpClient` transport. Use it for an in-tab
+ *   worker bridge or a test double; the client keeps auth, status, retry, and
+ *   error mapping.
  * @returns A ServerMiraClient with `auth: ServerAuth`
  *
  * @example
@@ -333,7 +338,7 @@ export function createMiraClient(
  */
 export function createMiraClient(
   baseUrl: string | undefined,
-  opts: { type: "server"; defaultRetryOptions?: RetryOptions }
+  opts: { type: "server"; defaultRetryOptions?: RetryOptions; transport?: HttpClient.HttpClient }
 ): ServerMiraClient
 
 /**
@@ -359,8 +364,12 @@ export function createMiraClient(
  */
 export function createMiraClient(
   baseUrl = "/",
-  opts: { type?: "browser" | "server"; defaultRetryOptions?: RetryOptions } = {}
+  opts: {
+    type?: "browser" | "server"
+    defaultRetryOptions?: RetryOptions
+    transport?: HttpClient.HttpClient
+  } = {}
 ) {
-  const { defaultRetryOptions, type = "browser" } = opts
-  return createMiraClientInternal(baseUrl, type, defaultRetryOptions)
+  const { defaultRetryOptions, type = "browser", transport } = opts
+  return createMiraClientInternal(baseUrl, type, defaultRetryOptions, transport)
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { sqliteWasmEviction } from "@/browser/eviction.js"
 import { probeOpfs, resetBrowserStorage } from "@/browser/eviction-adapter.js"
 import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import { writeEvictionMarker, type StorageLike } from "@/storage/eviction-policy.js"
@@ -314,5 +315,61 @@ describe("resetBrowserStorage", () => {
     await expect(reset(tree, { lock })).rejects.toMatchObject({
       _tag: "BrowserStorageResetError"
     })
+  })
+})
+
+describe("sqliteWasmEviction", () => {
+  it("delegates marker reads, writes, decisions, and matches", () => {
+    const adapter = sqliteWasmEviction(makeMemoryFileTree())
+    const local = makeStorage()
+    const session = makeStorage()
+
+    expect(adapter.readMarker([local.storage, session.storage], appId)).toEqual({
+      ok: true,
+      value: null
+    })
+    expect(adapter.writeMarker([local.storage, session.storage], appId, databaseName)).toEqual({
+      wrote: true
+    })
+    expect(local.values.get(markerKey)).toBe(databaseName)
+    expect(session.values.get(markerKey)).toBe(databaseName)
+    expect(adapter.matchesDatabase(databaseName, databaseName)).toBe(true)
+    expect(adapter.matchesDatabase("other", databaseName)).toBe(false)
+    expect(
+      adapter.decide({ markerPresent: false, databasePresent: false, filesPresent: false })
+    ).toBe("first-boot")
+    expect(adapter.shouldWrite("first-boot")).toBe(true)
+    expect(adapter.shouldWrite("existing")).toBe(false)
+  })
+
+  it("probes the injected tree and resets under the injected lock", async () => {
+    const tree = makeMemoryFileTree()
+    await addDatabaseEntry(tree)
+    await addAppFile(tree)
+    const adapter = sqliteWasmEviction(tree)
+
+    await expect(adapter.probe(appId, databaseName)).resolves.toEqual({
+      databasePresent: true,
+      filesPresent: true
+    })
+
+    const root = await tree.root()
+    await root.remove("opfs", true)
+    const local = makeStorage()
+    const session = makeStorage()
+    const lock = makeLock()
+    adapter.writeMarker([local.storage, session.storage], appId, databaseName)
+
+    await adapter.reset({
+      appId,
+      databaseName,
+      storages: [local.storage, session.storage],
+      lock: lock.lock
+    })
+
+    expect(await appFileExists(tree, "attachment.txt")).toBe(false)
+    expect(local.values.has(markerKey)).toBe(false)
+    expect(session.values.has(markerKey)).toBe(false)
+    expect(lock.releases()).toBe(1)
   })
 })

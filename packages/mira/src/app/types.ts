@@ -19,13 +19,27 @@ import type { ThumbnailService } from "@/thumbnail/types.js"
  *
  * @see MiraPlatform — requires a Layer providing these services
  */
-export type PlatformServices =
+/** Browser-only view of a built app, consumed by the worker adapter. */
+export interface BrowserAppDescriptor {
+  readonly appId: string
+  readonly databaseKind: string
+  readonly durable: boolean
+  readonly hasAuth: boolean
+  readonly hasFiles: boolean
+  readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+}
+
+/**
+ * The platform services Mira itself requires. `FileSystem` and `Path` are not
+ * here: a storage preset declares them only when it needs them.
+ */
+export type CorePlatformServices =
   | CryptoService
-  | FileSystem.FileSystem
-  | Path.Path
   | HttpServerFactory
   | AuthService
   | MailTransport
+
+export type PlatformServices = CorePlatformServices | FileSystem.FileSystem | Path.Path
 
 /**
  * Services that a database preset must provide.
@@ -43,8 +57,8 @@ export type DatabaseServices = SqlClient.SqlClient | Dialect
  * @see NodePlatform — Node.js implementation
  * @see MiraBuilder.platform — where MiraPlatform is used
  */
-export interface MiraPlatform {
-  layer: Layer.Layer<PlatformServices>
+export interface MiraPlatform<S = PlatformServices> {
+  layer: Layer.Layer<S | CorePlatformServices>
   runMain: (effect: Effect.Effect<never, never, never>) => void
   /**
    * Optional platform image backend. When a collection declares a file field the
@@ -65,6 +79,11 @@ export interface MiraPlatform {
  */
 export interface MiraDatabase {
   layer: Layer.Layer<DatabaseServices>
+  /** Browser-only metadata: database kind and durability. */
+  readonly browser?: {
+    readonly kind: string
+    readonly durable: boolean
+  }
   /**
    * Whether the app should run auto-migration during layer construction.
    * Defaults to true. Database presets that point at an embedded replica set
@@ -82,8 +101,15 @@ export interface MiraDatabase {
  * @see S3CompatibleStorage — S3-compatible implementation
  * @see MiraBuilder.storage — where MiraStorage is used
  */
-export interface MiraStorage {
-  layer: Layer.Layer<FileStorage, never, FileSystem.FileSystem | Path.Path>
+export interface MiraStorage<R = FileSystem.FileSystem | Path.Path> {
+  layer: Layer.Layer<FileStorage, never, R>
+  /** Browser-only metadata used by the worker adapter and `MiraApp.browser`. */
+  readonly browser?: {
+    readonly appId: string
+    readonly durable: boolean
+  }
+  /** Optional whole-store clear; the browser bridge exposes it as `clearFiles`. */
+  readonly clearFiles?: () => Promise<{ readonly deleted: number }>
 }
 
 /**
@@ -92,7 +118,7 @@ export interface MiraStorage {
  */
 export interface MiraEmail {
   /** `EmailService` is a referenced service; the layer output type is never. */
-  readonly layer: Layer.Layer<never, never, PlatformServices | AppConfig>
+  readonly layer: Layer.Layer<never, never, CorePlatformServices | AppConfig>
 }
 
 /**

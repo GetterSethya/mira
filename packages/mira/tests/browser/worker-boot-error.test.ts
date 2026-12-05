@@ -29,7 +29,7 @@ describe("startRequestWorker boot errors", () => {
     }
 
     startRequestWorker(scope, {
-      createApp: () => {
+      build: () => {
         throw error
       }
     })

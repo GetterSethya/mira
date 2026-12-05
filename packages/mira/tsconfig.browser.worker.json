@@ -9,6 +9,9 @@
     "src/browser/app.ts",
     "src/browser/password-pbkdf2.ts",
     "src/browser/worker.ts",
+    "src/browser/worker-messages.ts",
+    "src/browser/database-plan.ts",
+    "src/browser/eviction.ts",
     "src/platforms/browser.ts",
     "src/storage/eviction-policy.ts",
     "src/storage/file-store.ts",
@@ -16,6 +19,8 @@
     "src/storage/paths.ts",
     "src/storage/quota.ts",
     "src/databases/sqlite-wasm.ts",
+    "src/databases/sqlite-wasm-worker.ts",
+    "src/databases/pglite-browser.ts",
     "src/http/bridge.ts"
   ],
   "exclude": ["node_modules", "dist", "tests"]

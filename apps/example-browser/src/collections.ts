@@ -16,6 +16,12 @@ export const Posts = BaseCollection.define("posts", {
   })
 })
 
+/** A public collection the preset acceptance suite uses for CRUD and booleans. */
+export const PresetProbe = BaseCollection.define("preset_probe", {
+  title: Field.text({ required: true }),
+  done: Field.boolean({ required: false })
+})
+
 /**
  * Verification-only collections for the OPFS table rebuild check.
  *
@@ -149,6 +155,14 @@ export const postRules = defineRule(Posts, (R) => ({
   create: R.authId(Users).neq(R.literal("")),
   update: R.field("author").eq(R.authId(Users)),
   delete: R.field("author").eq(R.authId(Users))
+}))
+
+export const presetProbeRules = defineRule(PresetProbe, (R) => ({
+  list: R.public(),
+  view: R.public(),
+  create: R.public(),
+  update: R.public(),
+  delete: R.public()
 }))
 
 /** One binding covers every rebuild version because they share the name. */

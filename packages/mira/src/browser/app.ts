@@ -1,6 +1,7 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import { Effect, Layer } from "effect"
+import { Context, Layer } from "effect"
 import type { RuleBinding } from "@/app/define-rule.js"
+import type { WebHandlerOptions } from "@/app/app.js"
 
 import { applyRulesToCollections, Mira } from "@/app/index.js"
 import type { MigrateOptions } from "@/migrator/types.js"
@@ -10,6 +11,8 @@ import {
   DEFAULT_BROWSER_MAX_STORE_BYTES,
   DEFAULT_BROWSER_MAX_UPLOAD_BYTES
 } from "@/browser/config.js"
+import type { BrowserMiraDatabase } from "@/browser/database-plan.js"
+import { checkDatabaseBinding } from "@/browser/database-plan.js"
 import { assertBrowserFileCollections } from "@/browser/guards.js"
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import { makeBrowserStorage } from "@/browser/storage.js"
@@ -21,13 +24,14 @@ import type {
   TelemetryLogPage,
   TelemetrySpanPage
 } from "@/telemetry/store.js"
-import type { SqliteWasmDatabaseConfig } from "@/databases/sqlite-wasm.js"
-import { SqliteWasmDatabase } from "@/databases/sqlite-wasm.js"
 import { emailOptionsOf } from "@/http/auth-email.js"
 import { BrowserBootError } from "@/http/bridge.js"
 import { MAX_BRIDGE_BODY_BYTES } from "@/http/bridge.js"
 import {
   assertBrowserHost,
+  BrowserDatabaseKindMismatchError,
+  BrowserDatabaseLockRequiredError,
+  BrowserDatabaseNameMismatchError,
   BrowserTelemetryUnavailableError,
   BrowserUnsupportedFeatureError
 } from "@/browser/host.js"
@@ -48,6 +52,16 @@ import {
 const MAX_LOG_ROWS = 10_000
 const MAX_SPAN_ROWS = 5_000
 const TELEMETRY_BATCH_SIZE = 100
+
+/** Shared telemetry layer for a builder-first browser app. */
+export const browserSharedTelemetry = () =>
+  makeTelemetryLayer({
+    storage: {
+      mode: "shared",
+      caps: { logs: MAX_LOG_ROWS, spans: MAX_SPAN_ROWS }
+    },
+    flushBatchSize: TELEMETRY_BATCH_SIZE
+  }).pipe(Layer.catchCause(makeDegradedTelemetryLayerWithWarning))
 
 /** Persisted telemetry options for the in-tab backend. */
 export interface BrowserTelemetryOptions {
@@ -83,8 +97,21 @@ export interface CreateBrowserAppConfig {
   readonly appId: string
   /** Allow a non-loopback hostname. This is an accident guard, not a boundary. */
   readonly allowPublicOrigin?: boolean
-  /** Memory or OPFS SQLite. OPFS needs the transferred SQLite worker port. */
-  readonly database: SqliteWasmDatabaseConfig
+  /** A browser-capable database preset. Memory, SQLite WASM, PGlite, or custom. */
+  readonly database: BrowserMiraDatabase
+  /**
+   * Set by the request worker from the page init message. A durable preset
+   * requires the page Web Lock; the page descriptors set it.
+   */
+  readonly lockHeld?: boolean
+  /**
+   * Set by the request worker from the page init message. Must match the
+   * preset's `browser.kind` and named store; a mismatch fails boot before a
+   * marker is written.
+   */
+  readonly databaseKind?: string
+  /** Set by the request worker from the page init message. */
+  readonly databaseName?: string
   readonly collections: ReadonlyArray<AnyCollectionDef>
   readonly rules?: ReadonlyArray<RuleBinding>
   readonly migrations?: MigrateOptions
@@ -113,6 +140,8 @@ export interface CreateBrowserAppConfig {
  */
 export interface BrowserApp {
   readonly appId: string
+  /** The preset's store kind, reported to the page before `ready`. */
+  readonly databaseKind: string
   /** Resolves after the first handler request, which forces the layer build. */
   readonly ready: Promise<void>
   fetch(request: Request): Promise<Response>
@@ -124,6 +153,145 @@ export interface BrowserApp {
    * full file budget; it does not clear the database.
    */
   clearFiles(): Promise<{ readonly deleted: number }>
+}
+
+/** Minimal structural view of a built app, so the adapter is not generic. */
+export interface BrowserAppSource {
+  readonly browser:
+    | {
+        readonly appId: string
+        readonly databaseKind: string
+        readonly durable: boolean
+        readonly hasAuth: boolean
+        readonly hasFiles: boolean
+        readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+      }
+    | undefined
+  buildWebHandler(options?: WebHandlerOptions): BrowserWebHandler
+}
+
+export interface BrowserWebHandler {
+  handler(request: Request, context: Context.Context<never>): Promise<Response>
+  dispose(): Promise<void>
+}
+
+/**
+ * Adapt a builder result to the worker-facing facade. The builder is the
+ * composition; this call only adds the web handler and lifecycle.
+ */
+export const makeBrowserApp = (
+  app: BrowserAppSource,
+  options: {
+    readonly appId: string
+    readonly maxUploadBytes?: number
+    readonly telemetry?: "console" | "shared"
+  }
+): BrowserApp => {
+  const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_BROWSER_MAX_UPLOAD_BYTES
+  const descriptor = app.browser
+  if (descriptor === undefined) {
+    throw new BrowserUnsupportedFeatureError({
+      feature: "not-a-browser-app",
+      message:
+        "The built app has no browser database/storage descriptor. Use BrowserPlatform, " +
+        "a browser database preset, and browserStorage()."
+    })
+  }
+  if (
+    !Number.isFinite(maxUploadBytes) ||
+    maxUploadBytes <= 0 ||
+    maxUploadBytes > MAX_BRIDGE_BODY_BYTES
+  ) {
+    throw new BrowserUnsupportedFeatureError({
+      feature: "upload-ceiling",
+      message:
+        `maxUploadBytes must be greater than 0 and no larger than the ${MAX_BRIDGE_BODY_BYTES}-byte bridge cap ` +
+        `(received ${maxUploadBytes}).`
+    })
+  }
+
+  const telemetryMode = options.telemetry ?? "shared"
+  const internalTelemetryToken = telemetryMode === "shared" ? crypto.randomUUID() : undefined
+  const webHandler: BrowserWebHandler = app.buildWebHandler({
+    disableLogger: true,
+    routerFeatures: {
+      auth: descriptor.hasAuth,
+      files: descriptor.hasFiles,
+      emailAuth: false,
+      adminRoutes: false,
+      telemetryRoutes: false
+    },
+    ...(descriptor.hasFiles
+      ? { routerLimits: { maxUploadBytes, safeFileTypes: true, rejectFileStrings: true } }
+      : {}),
+    ...(internalTelemetryToken === undefined ? {} : { internalTelemetryToken })
+  })
+
+  const invoke = (request: Request) => webHandler.handler(request, Context.empty())
+  const ready = invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
+    .then((response) => {
+      if (response.status !== 200) {
+        throw new BrowserBootError({
+          message: `The request worker failed to boot (${response.status}).`
+        })
+      }
+      return undefined
+    })
+  ready.catch(() => undefined)
+
+  const telemetryToken = internalTelemetryToken
+  const readTelemetry = async (path: "logs" | "spans", query: BrowserTelemetryQuery) => {
+    if (telemetryToken === undefined) throw unsupportedTelemetry()
+    const response = await invoke(
+      new Request(telemetryUrl(path, query), {
+        headers: { "x-mira-telemetry-token": telemetryToken }
+      })
+    )
+    if (!response.ok) throw await telemetryFailure(response)
+    return response.text()
+  }
+
+  const clearFiles = descriptor.clearFiles
+  return {
+    appId: descriptor.appId,
+    databaseKind: descriptor.databaseKind,
+    ready,
+    fetch: (request) => invoke(request),
+    dispose: () => webHandler.dispose(),
+    clearFiles:
+      clearFiles ??
+      (() =>
+        Promise.reject(
+          new BrowserUnsupportedFeatureError({
+            feature: "clear-files",
+            message: "The app has no browser file storage to clear."
+          })
+        )),
+    telemetry:
+      telemetryMode === "shared" && telemetryToken !== undefined
+        ? {
+            logs: async (query) =>
+              toLogPage(await readTelemetry("logs", resolveTelemetryQuery(query, LOG_QUERY))),
+            spans: async (query) =>
+              toSpanPage(await readTelemetry("spans", resolveTelemetryQuery(query, SPAN_QUERY))),
+            maintain: async (options) => {
+              const days = options?.olderThanDays ?? DEFAULT_RETENTION_DAYS
+              const response = await invoke(
+                new Request(telemetryUrl("maintain", undefined, days), {
+                  method: "POST",
+                  headers: { "x-mira-telemetry-token": telemetryToken }
+                })
+              )
+              if (!response.ok) throw await telemetryFailure(response)
+              return toMaintainResult(await response.text())
+            }
+          }
+        : {
+            logs: () => Promise.reject(unsupportedTelemetry()),
+            spans: () => Promise.reject(unsupportedTelemetry()),
+            maintain: () => Promise.reject(unsupportedTelemetry())
+          }
+  }
 }
 
 const assertSupportedCollections = (
@@ -170,7 +338,7 @@ const assertSupportedCollections = (
 const unsupportedTelemetry = () =>
   new BrowserTelemetryUnavailableError({
     message:
-      'Persisted telemetry is not enabled. Pass telemetry: { mode: "shared" } to createBrowserApp().'
+      'Persisted telemetry is not enabled. Add .telemetry(browserSharedTelemetry()) to the builder.'
   })
 
 const collectionsHaveFileFields = (collections: ReadonlyArray<AnyCollectionDef>): boolean => {
@@ -196,13 +364,13 @@ const hasOpfsCapability = (): boolean => {
  *
  * The app serves the same collection routes as the server, minus files, email
  * auth, and admin routes. Booting this function does not start a worker: the
- * caller creates the request worker and, for OPFS, the SQLite worker plus the
- * `MessageChannel`, then passes the port here.
+ * caller creates the request worker and, for a database that needs one, the
+ * database worker plus the `MessageChannel`, then passes the port here.
  *
  * @example
  * const app = await createBrowserApp({
  *   appId: "example",
- *   database: { mode: "memory" },
+ *   database: SqliteWasmDatabase({ mode: "memory" }),
  *   collections: [Posts],
  *   rules: [postRules],
  *   telemetry: { mode: "shared" }
@@ -234,7 +402,37 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
   }
   const maxStoreBytes = config.maxStoreBytes ?? DEFAULT_BROWSER_MAX_STORE_BYTES
   const hasFileFields = collectionsHaveFileFields(collections)
-  const storageAvailable = config.database.mode === "memory" || hasOpfsCapability()
+  const durable = config.database.browser.durable
+  const binding = checkDatabaseBinding(config.database.browser, {
+    ...(config.databaseKind === undefined ? {} : { kind: config.databaseKind }),
+    ...(config.databaseName === undefined ? {} : { name: config.databaseName })
+  })
+  if (binding?.tag === "kind") {
+    throw new BrowserDatabaseKindMismatchError({
+      expected: binding.expected,
+      received: binding.received,
+      message:
+        `The page descriptor is "${binding.received}" but the request worker built "${binding.expected}". ` +
+        "Use the matching page helper."
+    })
+  }
+  if (binding?.tag === "name") {
+    throw new BrowserDatabaseNameMismatchError({
+      expected: binding.expected,
+      received: binding.received,
+      message:
+        `The preset opens "${binding.expected}" but the page describes "${binding.received}". ` +
+        "Use the same databaseName in the preset, the page, and the SQLite worker."
+    })
+  }
+  if (durable && config.lockHeld !== true) {
+    throw new BrowserDatabaseLockRequiredError({
+      message:
+        "A durable browser database requires the page Web Lock. " +
+        "Use browserSqliteWasm() or browserPglite() for the page descriptor."
+    })
+  }
+  const storageAvailable = !durable || hasOpfsCapability()
   assertBrowserFileCollections({
     collections,
     auth,
@@ -243,14 +441,20 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
     storageAvailable
   })
 
-  // The OPFS tree opens nothing until the first file operation; the memory
-  // tree matches the memory database's lifetime.
-  const tree = config.database.mode === "opfs" ? makeOpfsFileTree() : makeMemoryFileTree()
-  const { storage, store } = makeBrowserStorage({ appId: config.appId, tree, maxStoreBytes })
+  // A durable preset keeps files in OPFS; an ephemeral preset matches the
+  // memory database's lifetime. The tree opens nothing until the first file
+  // operation.
+  const tree = durable ? makeOpfsFileTree() : makeMemoryFileTree()
+  const { storage } = makeBrowserStorage({
+    appId: config.appId,
+    tree,
+    durable,
+    maxStoreBytes
+  })
 
   const builder = Mira.builder()
     .platform(BrowserPlatform)
-    .database(SqliteWasmDatabase(config.database))
+    .database(config.database)
     .storage(storage)
     .collections(collections)
     .rules(rules)
@@ -271,78 +475,9 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
           .build()
       : builder.migrations(config.migrations ?? {}).build()
 
-  const internalTelemetryToken = telemetryMode === "shared" ? crypto.randomUUID() : undefined
-  const webHandler = app.buildWebHandler({
-    disableLogger: true,
-    routerFeatures: {
-      auth: auth === "bearer",
-      files: hasFileFields,
-      emailAuth: false,
-      adminRoutes: false,
-      telemetryRoutes: false
-    },
-    ...(hasFileFields
-      ? { routerLimits: { maxUploadBytes, safeFileTypes: true, rejectFileStrings: true } }
-      : {}),
-    ...(internalTelemetryToken === undefined ? {} : { internalTelemetryToken })
-  })
-
-  // The first request forces `toWebHandler` to build the layer and run the
-  // migrations. The private ready route is mounted only when the token is set.
-  const ready = webHandler
-    .handler(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
-    .then((response) => {
-      if (response.status !== 200) {
-        throw new BrowserBootError({
-          message: `The request worker failed to boot (${response.status}).`
-        })
-      }
-      return undefined
-    })
-  ready.catch(() => undefined)
-
-  const telemetryToken = internalTelemetryToken
-  const readTelemetry = async (
-    path: "logs" | "spans",
-    query: BrowserTelemetryQuery
-  ) => {
-    if (telemetryToken === undefined) throw unsupportedTelemetry()
-    const response = await webHandler.handler(
-      new Request(telemetryUrl(path, query), {
-        headers: { "x-mira-telemetry-token": telemetryToken }
-      })
-    )
-    if (!response.ok) throw await telemetryFailure(response)
-    return response.text()
-  }
-
-  return {
+  return makeBrowserApp(app, {
     appId: config.appId,
-    ready,
-    fetch: (request) => webHandler.handler(request),
-    dispose: () => webHandler.dispose(),
-    clearFiles: async () => ({ deleted: await Effect.runPromise(store.clear()) }),
-    telemetry:
-      telemetryMode === "shared" && telemetryToken !== undefined
-        ? {
-            logs: async (query) => toLogPage(await readTelemetry("logs", resolveTelemetryQuery(query, LOG_QUERY))),
-            spans: async (query) => toSpanPage(await readTelemetry("spans", resolveTelemetryQuery(query, SPAN_QUERY))),
-            maintain: async (options) => {
-              const days = options?.olderThanDays ?? DEFAULT_RETENTION_DAYS
-              const response = await webHandler.handler(
-                new Request(telemetryUrl("maintain", undefined, days), {
-                  method: "POST",
-                  headers: { "x-mira-telemetry-token": telemetryToken }
-                })
-              )
-              if (!response.ok) throw await telemetryFailure(response)
-              return toMaintainResult(await response.text())
-            }
-          }
-        : {
-            logs: () => Promise.reject(unsupportedTelemetry()),
-            spans: () => Promise.reject(unsupportedTelemetry()),
-            maintain: () => Promise.reject(unsupportedTelemetry())
-          }
-  }
+    maxUploadBytes,
+    telemetry: telemetryMode
+  })
 }

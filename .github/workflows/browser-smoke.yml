@@ -61,6 +61,9 @@ jobs:
       - name: Build browser example
         run: pnpm --filter mira-example-browser build
 
+      - name: Verify browser database presets
+        run: pnpm --filter mira-example-browser verify:presets
+
       # The smoke uses playwright-core with channel "chrome", which attaches to
       # the Google Chrome already installed on the GitHub-hosted runner. Do not
       # install browsers here.
