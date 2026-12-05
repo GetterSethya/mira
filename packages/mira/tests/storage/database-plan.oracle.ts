@@ -55,9 +55,15 @@ interface PresetHistory {
 }
 
 const fakeAdapter: BrowserEvictionAdapter = {
+  kind: "sqlite-wasm-opfs",
   readMarker: () => ({ ok: true, value: null }),
   writeMarker: () => ({ wrote: true }),
-  probe: () => Promise.resolve({ databasePresent: false, filesPresent: false }),
+  probe: () =>
+    Promise.resolve({
+      databasePresent: false,
+      filesPresent: false,
+      foreignDatabasePresent: false
+    }),
   decide: () => "first-boot",
   shouldWrite: () => true,
   matchesDatabase: () => true,

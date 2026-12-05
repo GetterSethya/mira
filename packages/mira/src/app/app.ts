@@ -25,6 +25,7 @@ import { ipAnnotationMiddleware } from "@/http/ip-middleware.js"
 import { makePortRetryServerLayer } from "@/http/port-retry.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import type { RouterFeatures, RouterLimits } from "@/http/router.js"
+import { databaseVersionRoute } from "@/http/database-version-route.js"
 import { telemetryLogsRoute, telemetryMaintainRoute, telemetrySpansRoute } from "@/http/telemetry-routes.js"
 import { HttpServerFactory } from "@/http/server-factory.js"
 import { TokenStoreLive } from "@/http/token-store.js"
@@ -173,6 +174,12 @@ export interface WebHandlerOptions {
    * never mounts them. Only the browser worker sets this.
    */
   internalTelemetryToken?: string
+  /**
+   * Mount the private `GET /__mira/database-version` route. It reads the
+   * runtime PostgreSQL `server_version` through the app's existing `SqlClient`.
+   * Only the browser PGlite worker sets this.
+   */
+  databaseVersion?: boolean
 }
 
 /**
@@ -556,7 +563,11 @@ export class MiraApp<
             HttpRouter.route("GET", "/__mira/telemetry/spans", withToken(telemetrySpansRoute)),
             HttpRouter.route("POST", "/__mira/telemetry/maintain", withToken(telemetryMaintainRoute))
           ]
-    const routes = [...collectionRoutes, ...internalRoutes]
+    const versionRoutes =
+      options?.databaseVersion === true
+        ? [HttpRouter.route("GET", "/__mira/database-version", databaseVersionRoute)]
+        : []
+    const routes = [...collectionRoutes, ...internalRoutes, ...versionRoutes]
     const handlerLayer = HttpRouter.addAll(routes).pipe(Layer.provideMerge(this.buildServiceLayer()))
     return HttpRouter.toWebHandler(handlerLayer, {
       disableLogger: options?.disableLogger === true

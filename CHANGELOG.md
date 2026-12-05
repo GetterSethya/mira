@@ -197,6 +197,15 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   and validation issues are unchanged. Off by default, process-wide once
   enabled. `BENCH_SCHEMA_JIT=on` exposes the switch in the benchmark harness.
   (#79)
+- **PGlite eviction and version marker (#108).** `browserPglite({ mode: "idb" })`
+  now installs a PGlite eviction adapter that probes
+  `indexedDB.databases()`/`FILE_DATA` without opening PGlite, writes the store
+  kind, `server_version`, and a boot `instanceId` into the versioned marker,
+  fails boot with `BrowserDatabaseVersionMismatchError` on an engine change, and
+  extends Reset to delete the IndexedDB database, the app files, and the marker.
+  A legacy plain marker is adopted. The request worker starts the app only after
+  the eviction probe accepts the store, so an evicted boot creates no PGlite
+  client. The Chrome eviction smoke now covers SQLite and PGlite.
 
 ### Fixed
 

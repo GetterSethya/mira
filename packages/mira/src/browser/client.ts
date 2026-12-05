@@ -38,21 +38,30 @@ export {
 import { assertBrowserHost, BrowserDatabaseKindMismatchError } from "./host.js"
 import { assertAppId } from "./config.js"
 import {
+  BrowserDatabaseVersionMismatchError,
   BrowserEvictionCheckError,
   BrowserEvictionDetectedError
 } from "./eviction-adapter.js"
 import type {
   EvictionDecision,
+  EvictionMarker,
   MarkerWrite,
   StorageLike
 } from "@/storage/eviction-adapter-types.js"
+import {
+  decideBrowserBoot,
+  decideVersion,
+  type BrowserBootRefusal
+} from "@/storage/eviction-policy.js"
 import { planBrowserDatabase, type BrowserDatabaseOptions } from "./database-plan.js"
 import { assertDatabaseName } from "@/storage/paths.js"
 
 export {
+  BrowserDatabaseVersionMismatchError,
   BrowserEvictionCheckError,
   BrowserEvictionDetectedError,
   BrowserStorageResetError,
+  isBrowserDatabaseVersionMismatchError,
   isBrowserEvictionCheckError,
   isBrowserEvictionDetectedError
 } from "./eviction-adapter.js"
@@ -150,6 +159,26 @@ interface PendingRequest {
   readonly cleanup: () => void
 }
 
+const bootMessage = (reason: BrowserBootRefusal, markerMessage: string | undefined): string => {
+  if (reason === "foreign-store") {
+    return (
+      "A SQLite OPFS store is present on this origin, but the page descriptor is PGlite. " +
+      "Use the matching preset or clear site data; Reset is not offered."
+    )
+  }
+  if (reason === "kind") {
+    return (
+      "The origin is initialized for a different store family. " +
+      "Use the matching preset or clear site data; Reset is not offered."
+    )
+  }
+  if (reason === "database") {
+    return "The origin is initialized for a different database; one logical database per app is supported."
+  }
+  const detail = markerMessage === undefined ? "" : `: ${markerMessage}`
+  return `The eviction marker could not be read or is not trustworthy${detail}. Reload or clear site data.`
+}
+
 const DEFAULT_TIMEOUT_MS = 30_000
 const READY_TIMEOUT_MS = 20_000
 const DISPOSE_TIMEOUT_MS = 5_000
@@ -243,6 +272,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
   let storageWarning: string | undefined
   let decision: EvictionDecision = "existing"
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- oxlint's type program does not resolve the `@/*` alias for the excluded `src/browser` file; `tsc` resolves `EvictionMarker`
+  let evictionMarker: EvictionMarker | null = null
   let storages: ReadonlyArray<StorageLike> = []
 
   const pending = new Map<number, PendingRequest>()
@@ -250,13 +281,13 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   let disposed = false
   let readySettled = false
   let kindSettled = false
-  let readyResolve: (() => void) | undefined
+  let readyResolve: ((version: string | undefined) => void) | undefined
   let readyReject: ((error: unknown) => void) | undefined
   let kindResolve: ((kind: string) => void) | undefined
   let kindReject: ((error: unknown) => void) | undefined
   let closedResolve: (() => void) | undefined
 
-  const workerReady = new Promise<void>((resolve, reject) => {
+  const workerReady = new Promise<string | undefined>((resolve, reject) => {
     readyResolve = resolve
     readyReject = reject
   })
@@ -318,7 +349,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       clearTimeout(readyTimer)
       if (!readySettled) {
         readySettled = true
-        readyResolve?.()
+        const version: unknown = Reflect.get(data, "databaseVersion")
+        readyResolve?.(typeof version === "string" && version.length > 0 ? version : undefined)
       }
       return
     }
@@ -471,72 +503,128 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       throw error
     }
 
-    if (!marker.ok) {
-      if (!presence.databasePresent) {
-        stopWorkers()
-        throw new BrowserEvictionCheckError({
-          appId: config.appId,
-          databaseName,
-          message:
-            `The eviction marker could not be read and no database was found: ${marker.message}`
-        })
-      }
-      decision = "adopt"
-      storageWarning = marker.message
-    } else {
-      if (marker.value !== null && !adapter.matchesDatabase(marker.value, databaseName)) {
-        stopWorkers()
-        throw new BrowserEvictionCheckError({
-          appId: config.appId,
-          databaseName,
-          message:
-            "The origin is initialized for a different database; one logical database per app is supported."
-        })
-      }
-      decision = adapter.decide({
-        markerPresent: marker.value !== null,
-        ...presence
+    const boot = decideBrowserBoot({
+      marker,
+      presence,
+      databaseName,
+      adapterKind: adapter.kind,
+      versionRequired: plan?.kind.startsWith("pglite-") === true
+    })
+
+    if (boot.kind === "check-error") {
+      stopWorkers()
+      throw new BrowserEvictionCheckError({
+        appId: config.appId,
+        databaseName,
+        message: bootMessage(
+          boot.reason,
+          marker.ok ? undefined : marker.message
+        )
       })
-      if (decision === "evicted") {
-        stopWorkers()
-        const resetLock = lock
-        if (resetLock === undefined) {
-          throw new Error("A browser database eviction adapter requires a lockName.")
-        }
-        throw new BrowserEvictionDetectedError({
-          appId: config.appId,
-          databaseName,
-          message:
-            `No database was found for app "${config.appId}" (database "${databaseName}"). ` +
-            `Reset deletes the database directory, files under files/${config.appId}, and the marker.`,
-          reset: () =>
-            adapter.reset({
-              appId: config.appId,
-              databaseName,
-              storages,
-              lock: resetLock
-            })
-        })
+    }
+
+    if (boot.kind === "evicted") {
+      stopWorkers()
+      const resetLock = lock
+      if (resetLock === undefined) {
+        throw new Error("A browser database eviction adapter requires a lockName.")
       }
+      const markerInstanceId = boot.marker?.instanceId
+      throw new BrowserEvictionDetectedError({
+        appId: config.appId,
+        databaseName,
+        message:
+          `No database was found for app "${config.appId}" (database "${databaseName}"). ` +
+          `Reset deletes the database store, files under files/${config.appId}, and the marker.`,
+        reset: () =>
+          adapter.reset({
+            appId: config.appId,
+            databaseName,
+            storages,
+            lock: resetLock,
+            authorization: {
+              kind: "evicted",
+              ...(markerInstanceId === undefined ? {} : { instanceId: markerInstanceId })
+            }
+          })
+      })
+    }
+
+    decision = boot.decision
+    evictionMarker = boot.marker
+    if (boot.warning !== undefined && storageWarning === undefined) {
+      storageWarning = boot.warning
     }
   }
 
-  const ready =
-    adapter !== undefined &&
-    detection === "on" &&
-    adapter.shouldWrite(decision)
-      ? workerReady.then(() => {
-          if (disposed) return
-          const result: MarkerWrite = adapter.writeMarker(storages, config.appId, databaseName)
-          if (
-            !result.wrote &&
-            result.warning !== undefined &&
-            storageWarning === undefined
-          ) {
-            storageWarning = result.warning
-          }
-        })
-      : workerReady
+  const ready = (async () => {
+    const runtimeVersion = await workerReady
+    if (disposed) return
+    if (adapter === undefined || detection !== "on") return
+
+    const versionRequired = plan?.kind.startsWith("pglite-") === true
+    const versionDecision = decideVersion(evictionMarker, runtimeVersion, versionRequired)
+    if (versionDecision === "unknown") {
+      const error = new BrowserEvictionCheckError({
+        appId: config.appId,
+        databaseName,
+        message:
+          "The PGlite store could not report its server version, so the version check cannot run. " +
+          "Reload to retry."
+      })
+      failBoot(error)
+      throw error
+    }
+    if (versionDecision === "mismatch") {
+      const storedVersion = evictionMarker?.serverVersion ?? ""
+      const instanceId = evictionMarker?.instanceId
+      const runtime = runtimeVersion ?? "unknown"
+      const resetLock = lock
+      if (resetLock === undefined) {
+        throw new Error("A browser database eviction adapter requires a lockName.")
+      }
+      const error = new BrowserDatabaseVersionMismatchError({
+        appId: config.appId,
+        databaseName,
+        storedVersion,
+        runtimeVersion: runtime,
+        message:
+          `The PGlite store was written by PostgreSQL ${storedVersion} but this build runs ${runtime}. ` +
+          "Reset deletes the store, files, and marker, then starts an empty database.",
+        reset: () =>
+          adapter.reset({
+            appId: config.appId,
+            databaseName,
+            storages,
+            lock: resetLock,
+            authorization: {
+              kind: "version-mismatch",
+              serverVersion: storedVersion,
+              ...(instanceId === undefined ? {} : { instanceId })
+            }
+          })
+      })
+      failBoot(error)
+      throw error
+    }
+
+    if (!adapter.shouldWrite(decision, evictionMarker)) return
+    const marker: EvictionMarker = {
+      version: 1,
+      databaseName,
+      kind: adapter.kind,
+      instanceId: evictionMarker?.instanceId ?? crypto.randomUUID(),
+      ...(runtimeVersion === undefined ? {} : { serverVersion: runtimeVersion })
+    }
+    const result: MarkerWrite = adapter.writeMarker(storages, config.appId, marker)
+    if (
+      !result.wrote &&
+      result.warning !== undefined &&
+      storageWarning === undefined
+    ) {
+      storageWarning = result.warning
+    }
+  })()
   ready.catch(() => undefined)
 
   try {

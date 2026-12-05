@@ -1,18 +1,18 @@
 /**
- * This oracle owns the browser eviction policy's promise: for every marker,
- * database, and app-file state, `decideOpfsBoot` returns the documented
- * decision and `shouldWriteMarker` is true only for first boot and adoption.
- * For every valid app id and database name, the marker key and value binding
- * are exact, and `resetPlan` returns the database, files, and marker steps in
- * that order. It owns `src/storage/paths.ts` and
- * `src/storage/eviction-policy.ts`.
+ * This oracle owns the browser eviction policy's boot promise: for every
+ * marker, database, app-file, marker-kind, and version state, `decideOpfsBoot`
+ * returns the documented decision and `shouldWriteMarker` returns the
+ * documented write table. For every valid app id and database name, the marker
+ * key and value binding are exact, and `resetPlan` returns the database, files,
+ * and marker steps in that order. It owns these functions in
+ * `src/storage/paths.ts` and `src/storage/eviction-policy.ts`.
  *
  * ```ts
  * decideOpfsBoot({ markerPresent: true, databasePresent: false, filesPresent: false }) // -> "evicted"
  * decideOpfsBoot({ markerPresent: false, databasePresent: false, filesPresent: true }) // -> "evicted" (files are evidence)
  * decideOpfsBoot({ markerPresent: false, databasePresent: false, filesPresent: false }) // -> "first-boot"
  * evictionMarkerKey("ab-a") // -> "mira:opfs-initialized:ab-a"
- * markerMatchesDatabase("a.b", "a.b") // -> true; any other value is false
+ * markerMatchesDatabase({ version: 1, databaseName: "a.b", kind: "sqlite-wasm-opfs" }, "a.b") // -> true
  * resetPlan("ab-a") // -> opfs, files/ab-a, marker; marker last
  * ```
  *
@@ -21,20 +21,24 @@
  * files under `files/<appId>/` are the second signal: the app existed, the
  * database is gone, so the decision is an eviction.
  *
- * Three moving parts decide the answer. The marker presence is one boolean;
- * the database presence is the `opfs/` directory with at least one entry; the
- * file presence is `files/<appId>/` with at least one entry. The marker value
- * must equal the configured database name. The reset plan is ordered because
- * the marker is the retry signal and must be removed last.
+ * Three moving parts decide the boot decision. The marker presence is one
+ * boolean; the database presence is the `opfs/` directory with at least one
+ * entry; the file presence is `files/<appId>/` with at least one entry. The
+ * marker value must equal the configured database name. The write table is
+ * wider: an existing marker is rewritten only when its kind is `unknown`, or
+ * when it is a PGlite marker with no `serverVersion` (#108). The reset plan is
+ * ordered because the marker is the retry signal and must be removed last.
  *
  * Laws:
  *
- * - E1: for every marker, database, and file presence, `decideOpfsBoot`
- *   returns the table's unique decision, and `shouldWriteMarker` is true only
- *   for `first-boot` and `adopt`.
+ * - M2: for every marker, database, and file presence, `decideOpfsBoot`
+ *   returns the table's unique decision. `shouldWriteMarker` is true for
+ *   `first-boot` and `adopt`; false for `evicted`; and for an existing marker
+ *   true only for `kind === "unknown"` or (`adapterKind === "pglite-idb"` and
+ *   no `serverVersion`).
  * - E2: for every valid app id and database name, `evictionMarkerKey` is the
  *   literal prefix plus the app id, and `markerMatchesDatabase` is true only
- *   for the same value.
+ *   for a marker with the same database name.
  * - E3: for every valid app id, `resetPlan` returns the database directory,
  *   `files/<appId>`, and the marker key in that order; the marker is last.
  *
@@ -53,6 +57,7 @@ import {
   decideOpfsBoot,
   markerMatchesDatabase,
   shouldWriteMarker,
+  type EvictionMarker,
   type OpfsBootDecision
 } from "@/storage/eviction-policy.js"
 import { evictionMarkerKey, resetPlan, type ResetStep } from "@/storage/paths.js"
@@ -65,6 +70,9 @@ interface DecisionHistory {
   readonly markerPresent: boolean
   readonly databasePresent: boolean
   readonly filesPresent: boolean
+  readonly markerKind: "unknown" | "sqlite-wasm-opfs" | "pglite-idb"
+  readonly markerVersion: boolean
+  readonly adapterKind: "sqlite-wasm-opfs" | "pglite-idb"
 }
 
 interface BindingHistory {
@@ -80,7 +88,7 @@ const APP_CHARS: ReadonlyArray<string> = ["a", "b", "c", "0", "1", "-"]
 const DATABASE_CHARS: ReadonlyArray<string> = ["a", "b", "0", ".", "_", "-"]
 
 const appIdArb: fc.Arbitrary<string> = fc
-  .array(fc.constantFrom(...APP_CHARS), { minLength: 1, maxLength: 8 })
+  .array(fc.constantFrom(...APP_CHARS), { minLength: 1, maxLength: 32 })
   .map(
     (chars) => chars.join(""),
     (value) => {
@@ -92,7 +100,7 @@ const appIdArb: fc.Arbitrary<string> = fc
   )
 
 const databaseNameArb: fc.Arbitrary<string> = fc
-  .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 1, maxLength: 8 })
+  .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 1, maxLength: 64 })
   .map(
     (chars) => chars.join(""),
     (value) => {
@@ -106,7 +114,10 @@ const databaseNameArb: fc.Arbitrary<string> = fc
 const decisionArb: fc.Arbitrary<DecisionHistory> = fc.record({
   markerPresent: fc.boolean(),
   databasePresent: fc.boolean(),
-  filesPresent: fc.boolean()
+  filesPresent: fc.boolean(),
+  markerKind: fc.constantFrom("unknown", "sqlite-wasm-opfs", "pglite-idb"),
+  markerVersion: fc.boolean(),
+  adapterKind: fc.constantFrom("sqlite-wasm-opfs", "pglite-idb")
 })
 
 const bindingArb: fc.Arbitrary<BindingHistory> = fc.record({
@@ -134,13 +145,41 @@ const decisionModel = (input: DecisionHistory): OpfsBootDecision => {
   return expected
 }
 
+const writeModel = (input: DecisionHistory, decision: OpfsBootDecision): boolean => {
+  if (decision === "first-boot" || decision === "adopt") return true
+  if (decision === "evicted" || !input.markerPresent) return false
+  if (input.markerKind === "unknown") return true
+  return input.adapterKind === "pglite-idb" && !input.markerVersion
+}
+
 const reachState = (input: DecisionHistory): string => {
-  if (input.markerPresent) return input.databasePresent ? "existing" : "evicted-marker"
+  if (input.markerPresent) {
+    if (!input.databasePresent) return "evicted-marker"
+    if (input.markerKind === "unknown") return "upgrade-kind"
+    if (input.adapterKind === "pglite-idb" && !input.markerVersion) return "upgrade-version"
+    return "existing"
+  }
   if (input.databasePresent) return "adopt"
   return input.filesPresent ? "evicted-files" : "first-boot"
 }
 
+const markerValue = (input: DecisionHistory): EvictionMarker | null =>
+  input.markerPresent
+    ? {
+        version: 1,
+        databaseName: "a.b",
+        kind: input.markerKind,
+        ...(input.markerVersion ? { serverVersion: "18.7" } : {})
+      }
+    : null
+
 const bindingKey = (appId: string) => `${MARKER_PREFIX}${appId}`
+
+/** A same-length name that differs in the first character. */
+const otherDatabaseName = (databaseName: string): string => {
+  const first = databaseName[0] ?? "a"
+  return `${first === "a" ? "b" : "a"}${databaseName.slice(1)}`
+}
 
 // oxlint-disable-next-line mira/no-unnecessary-return-type -- ResetStep literals need the named return type
 const planModel = (appId: string): ReadonlyArray<ResetStep> => [
@@ -170,9 +209,13 @@ oracleProperty({
   id: "browser-eviction/decision",
   law: {
     statement:
-      "For every marker presence, database presence, and app-file presence, decideOpfsBoot returns " +
-      "the table's unique decision, and shouldWriteMarker is true only for first-boot and adoption.",
-    authority: "docs/designs/browser-opfs-eviction.md#boot-decision.",
+      "For every marker presence, database presence, app-file presence, marker kind, marker-version " +
+      "presence, and adapter kind, decideOpfsBoot returns the table's unique decision. shouldWriteMarker " +
+      "is true for first-boot and adopt, false for evicted, and for an existing marker true only when " +
+      "the kind is unknown or the adapter is PGlite and the marker has no serverVersion.",
+    authority:
+      "docs/designs/browser-opfs-eviction.md#boot-decision and " +
+      "docs/designs/browser-pglite-eviction.md#m2-boot-decision-and-marker-upgrade.",
     limits:
       "The oracle receives the three presences as booleans. The OPFS probe that computes them is a " +
       "unit and Chrome e2e limit."
@@ -185,12 +228,67 @@ oracleProperty({
     arbitrary: decisionArb,
     runs: 25,
     fixedSeeds: [20261204],
-    states: ["existing", "evicted-marker", "adopt", "evicted-files", "first-boot"],
+    states: [
+      "existing",
+      "upgrade-kind",
+      "upgrade-version",
+      "evicted-marker",
+      "adopt",
+      "evicted-files",
+      "first-boot"
+    ],
     constructed: [
       {
         name: "existing",
         enters: ["existing"],
-        build: (base: DecisionHistory): DecisionHistory => ({ ...base, markerPresent: true, databasePresent: true, filesPresent: false })
+        build: (base: DecisionHistory): DecisionHistory => ({
+          ...base,
+          markerPresent: true,
+          databasePresent: true,
+          filesPresent: false,
+          markerKind: "sqlite-wasm-opfs",
+          markerVersion: false,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "existing-pglite",
+        enters: ["existing"],
+        build: (base: DecisionHistory): DecisionHistory => ({
+          ...base,
+          markerPresent: true,
+          databasePresent: true,
+          filesPresent: false,
+          markerKind: "pglite-idb",
+          markerVersion: true,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "upgrade-kind",
+        enters: ["upgrade-kind"],
+        build: (base: DecisionHistory): DecisionHistory => ({
+          ...base,
+          markerPresent: true,
+          databasePresent: true,
+          filesPresent: false,
+          markerKind: "unknown",
+          markerVersion: false,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "upgrade-version",
+        enters: ["upgrade-version"],
+        build: (base: DecisionHistory): DecisionHistory => ({
+          ...base,
+          markerPresent: true,
+          databasePresent: true,
+          filesPresent: false,
+          markerKind: "pglite-idb",
+          markerVersion: false,
+          adapterKind: "pglite-idb"
+        })
       },
       {
         name: "evicted-marker",
@@ -218,20 +316,20 @@ oracleProperty({
     const decision = decisionModel(input)
     return {
       decision,
-      write: decision === "first-boot" || decision === "adopt"
+      write: writeModel(input, decision)
     }
   },
   driver: (input, observe) => {
     observe("reach", reachState(input))
     const decision = decideOpfsBoot(input)
     observe("decision", decision)
-    observe("write", shouldWriteMarker(decision))
+    observe("write", shouldWriteMarker(decision, markerValue(input), input.adapterKind))
   },
-  check: (_input, trace, expected) => checkAll("E1", trace, expected),
+  check: (_input, trace, expected) => checkAll("M2", trace, expected),
   calibrations: [
     {
       name: "files-evidence-as-first-boot",
-      law: "E1",
+      law: "M2",
       history: { constructed: "evicted-files" },
       corrupt: (trace) =>
         trace.map((entry) =>
@@ -242,13 +340,49 @@ oracleProperty({
     },
     {
       name: "existing-reported-as-adopt",
-      law: "E1",
+      law: "M2",
       history: { constructed: "existing" },
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "decision"
             ? { checkpoint: entry.checkpoint, value: "adopt" }
             : entry
+        )
+    },
+    {
+      name: "upgrade-version-not-written",
+      law: "M2",
+      history: { constructed: "upgrade-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "write" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    },
+    {
+      name: "healthy-existing-rewritten",
+      law: "M2",
+      history: { constructed: "existing" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "write" ? { checkpoint: entry.checkpoint, value: true } : entry
+        )
+    },
+    {
+      name: "upgrade-kind-not-written",
+      law: "M2",
+      history: { constructed: "upgrade-kind" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "write" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    },
+    {
+      name: "complete-pglite-rewritten",
+      law: "M2",
+      history: { constructed: "existing-pglite" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "write" ? { checkpoint: entry.checkpoint, value: true } : entry
         )
     }
   ]
@@ -259,7 +393,7 @@ oracleProperty({
   law: {
     statement:
       "For every valid app id and database name, evictionMarkerKey is the literal prefix plus the app id, " +
-      "and markerMatchesDatabase is true only for the same value.",
+      "and markerMatchesDatabase is true only for a marker whose databaseName is the same value.",
     authority: "docs/designs/browser-opfs-eviction.md#boot-decision and #errors-and-warnings.",
     limits:
       "The oracle covers the key and the value comparison. The storage reads, fallback order, and warnings " +
@@ -273,12 +407,21 @@ oracleProperty({
     arbitrary: bindingArb,
     runs: 25,
     fixedSeeds: [20261204],
-    states: ["distinct"],
+    states: ["distinct", "boundary"],
     constructed: [
       {
         name: "distinct",
         enters: ["distinct"],
         build: (base: BindingHistory): BindingHistory => ({ ...base, appId: "ab-a", databaseName: "a.b" })
+      },
+      {
+        name: "boundary",
+        enters: ["boundary"],
+        build: (base: BindingHistory): BindingHistory => ({
+          ...base,
+          appId: "a".repeat(32),
+          databaseName: "a".repeat(64)
+        })
       }
     ]
   },
@@ -288,10 +431,21 @@ oracleProperty({
     mismatch: false
   }),
   driver: (input, observe) => {
-    observe("reach", "distinct")
+    observe("reach", input.appId.length === 32 ? "boundary" : "distinct")
     observe("key", evictionMarkerKey(input.appId))
-    observe("match", markerMatchesDatabase(input.databaseName, input.databaseName))
-    observe("mismatch", markerMatchesDatabase(`${input.databaseName}x`, input.databaseName))
+    const value: EvictionMarker = {
+      version: 1,
+      databaseName: input.databaseName,
+      kind: "sqlite-wasm-opfs"
+    }
+    observe("match", markerMatchesDatabase(value, input.databaseName))
+    observe(
+      "mismatch",
+      markerMatchesDatabase(
+        { ...value, databaseName: otherDatabaseName(input.databaseName) },
+        input.databaseName
+      )
+    )
   },
   check: (_input, trace, expected) => checkAll("E2", trace, expected),
   calibrations: [
@@ -336,18 +490,23 @@ oracleProperty({
     arbitrary: planArb,
     runs: 25,
     fixedSeeds: [20261204],
-    states: ["plan"],
+    states: ["plan", "boundary"],
     constructed: [
       {
         name: "plan",
         enters: ["plan"],
         build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "ab-a" })
+      },
+      {
+        name: "boundary",
+        enters: ["boundary"],
+        build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "a".repeat(32) })
       }
     ]
   },
   model: (input) => ({ plan: planModel(input.appId) }),
   driver: (input, observe) => {
-    observe("reach", "plan")
+    observe("reach", input.appId.length === 32 ? "boundary" : "plan")
     observe("plan", resetPlan(input.appId))
   },
   check: (_input, trace, expected) => checkAll("E3", trace, expected),

@@ -14,7 +14,7 @@
 
 The in-tab browser backend stores its SQLite database and uploaded files in the Origin Private File System (OPFS). A browser may remove that storage under quota pressure or when the user clears site data. Today the app cannot tell a first boot from an evicted database, so an eviction looks like a successful boot with an empty schema.
 
-This design adds a small piece of durable state outside OPFS, a typed boot decision, and a recovery action. After the first successful OPFS boot, the page writes `localStorage["mira:opfs-initialized:<appId>"]` and the same key in sessionStorage when possible. The value is the configured `databaseName`. On a later boot, the page reads the marker, probes the driver's `opfs/` directory and the app's `files/<appId>/` namespace, and decides one of four cases. A missing marker with no database and no files is a first boot. A marker with no database, or no marker with no database but surviving files, is an eviction. A present database is existing or adoption.
+This design adds a small piece of durable state outside OPFS, a typed boot decision, and a recovery action. After the first successful OPFS boot, the page writes `localStorage["mira:opfs-initialized:<appId>"]` and the same key in sessionStorage when possible. The value is the configured `databaseName`. #108 later versioned that value into a Schema record that also carries the store kind, an optional `serverVersion`, and an optional `instanceId`; a legacy plain `databaseName` is still accepted. On a later boot, the page reads the marker, probes the driver's `opfs/` directory and the app's `files/<appId>/` namespace, and decides one of four cases. A missing marker with no database and no files is a first boot. A marker with no database, or no marker with no database but surviving files, is an eviction. A present database is existing or adoption.
 
 An evicted page opens no database. The request worker starts only to report the preset kind and is terminated before boot; the SQLite worker receives no port. `createBrowserClient` rejects with a typed `BrowserEvictionDetectedError` that carries `reset()`. The page shows a visible warning, disables every data control, and offers Reset. Reset reacquires the Web Lock, re-probes the same state, and deletes only when the current state is still evicted. It removes the driver's database directory, the app's file namespace, and the marker, in that order. The page then boots a fresh schema.
 
@@ -35,7 +35,7 @@ Spike S2 reproduced this in Chrome: deleting the driver's `opfs/` directory whil
 
 ## Goals
 
-- Write `localStorage["mira:opfs-initialized:<appId>"]` and the same key in sessionStorage after the first successful OPFS boot. The value is the configured `databaseName`. Writing both gives redundancy; if one fails, the other still protects. If both fail, continue with a warning.
+- Write `localStorage["mira:opfs-initialized:<appId>"]` and the same key in sessionStorage after the first successful OPFS boot. The value is the configured `databaseName`, now encoded as the #108 marker record. Writing both gives redundancy; if one fails, the other still protects. If both fail, continue with a warning.
 - Distinguish five observable states from three inputs: marker presence, database presence, and app-file presence.
 - On eviction, start no request or SQLite worker. Reject `createBrowserClient` with a typed `BrowserEvictionDetectedError` that carries `reset()`.
 - Because no client exists in the evicted state, collection requests, file routes, and telemetry reads and writes have no path to execute through the page client.
@@ -132,7 +132,7 @@ The decision uses three booleans: `markerPresent`, `databasePresent` (the `opfs/
 | absent | none | entries | `evicted` | Release the lock; reject. Surviving files are evidence of a prior app. |
 | absent | none | none | `first-boot` | Start workers, then write the marker. |
 
-A marker value that is not the configured `databaseName` fails closed with `BrowserEvictionCheckError` before the table. This prevents a second logical database from reusing the app's marker. A marker with an empty value is present and fails the match.
+A marker value that is not the configured `databaseName` fails closed with `BrowserEvictionCheckError` before the table. This prevents a second logical database from reusing the app's marker. A marker with an empty value is present and fails the match. #108 adds the store `kind` and a PGlite version check; the #92 decision table and reset order are unchanged for SQLite WASM.
 
 The probe never creates a directory. It opens `opfs/` and `files/<appId>/` with `create: false` and stops at the first entry.
 

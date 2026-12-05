@@ -22,6 +22,13 @@ export const OPFS_DATABASE_DIRECTORY = "opfs"
 /** The root of the browser file namespace. */
 export const FILE_NAMESPACE_ROOT = "files"
 
+/** PGlite prefixes its IndexedDB database name with this path. */
+export const PGLITE_IDB_PREFIX = "/pglite/"
+
+/** The IndexedDB database name PGlite uses for one logical database. */
+export const pgliteIdbName = (databaseName: string): string =>
+  `${PGLITE_IDB_PREFIX}${databaseName}`
+
 /**
  * Validate an app id before it becomes a marker key or a file namespace.
  *
@@ -57,6 +64,7 @@ export const fileNamespace = (appId: string): string =>
 /** One ordered Reset step. The marker is always last. */
 export type ResetStep =
   | { readonly kind: "database"; readonly path: string }
+  | { readonly kind: "indexeddb"; readonly name: string }
   | { readonly kind: "files"; readonly path: string }
   | { readonly kind: "marker"; readonly key: string }
 
@@ -68,6 +76,21 @@ export type ResetStep =
  */
 export const resetPlan = (appId: string): ReadonlyArray<ResetStep> => [
   { kind: "database", path: OPFS_DATABASE_DIRECTORY },
+  { kind: "files", path: fileNamespace(appId) },
+  { kind: "marker", key: evictionMarkerKey(appId) }
+]
+
+/**
+ * The ordered destructive plan for an evicted PGlite store.
+ *
+ * PGlite rows live in IndexedDB, not the `opfs/` directory. The marker is still
+ * last, so a partial failure leaves the retry signal in place.
+ */
+export const pgliteResetPlan = (
+  appId: string,
+  databaseName: string
+): ReadonlyArray<ResetStep> => [
+  { kind: "indexeddb", name: pgliteIdbName(databaseName) },
   { kind: "files", path: fileNamespace(appId) },
   { kind: "marker", key: evictionMarkerKey(appId) }
 ]

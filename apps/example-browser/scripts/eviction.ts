@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect"
 import type { Browser, BrowserContext, Page } from "playwright-core"
 import { chromium } from "playwright-core"
 
@@ -6,13 +7,39 @@ import { startStaticServer } from "./serve.ts"
 const APP_ID = "example-browser"
 const MARKER_KEY = `mira:opfs-initialized:${APP_ID}`
 const DATABASE_NAME = "example-browser.sqlite3"
+const PGLITE_DATABASE_NAME = `pglite-${Date.now().toString(36)}`
 const PASSWORD = "correct horse battery staple"
 const runId = Date.now().toString(36)
 const email = `eviction-${runId}@example.com`
 
+const MarkerSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  databaseName: Schema.String,
+  kind: Schema.String,
+  serverVersion: Schema.optional(Schema.String),
+  instanceId: Schema.optional(Schema.String)
+})
+const decodeMarkerOption = Schema.decodeUnknownOption(Schema.fromJsonString(MarkerSchema))
+const encodeMarker = Schema.encodeSync(Schema.fromJsonString(MarkerSchema))
+
 const check = (condition: boolean, message: string): void => {
   if (!condition) throw new Error(message)
 }
+
+const markerOf = (raw: string | null) => {
+  if (raw === null) return undefined
+  const decoded = decodeMarkerOption(raw)
+  if (Option.isNone(decoded)) throw new Error(`not a marker: ${raw}`)
+  return decoded.value
+}
+
+const requireMarker = (raw: string | null) => {
+  const value = markerOf(raw)
+  if (value === undefined) throw new Error("marker missing")
+  return value
+}
+
+
 
 const waitText = async (page: Page, selector: string, expected: string): Promise<void> => {
   await page.waitForFunction(
@@ -77,6 +104,58 @@ const removeOpfsChildren = (page: Page): Promise<void> =>
     for await (const [name] of opfs.entries()) names.push(name)
     for (const name of names) await opfs.removeEntry(name, { recursive: true })
   })
+
+const idbNames = (page: Page): Promise<ReadonlyArray<string>> =>
+  page.evaluate(async () => {
+    const databases = await indexedDB.databases()
+    return databases.flatMap((database) => (database.name === undefined ? [] : [database.name]))
+  })
+
+const deleteIdb = (page: Page, name: string): Promise<void> =>
+  page.evaluate(
+    async (databaseName) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(databaseName)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+        request.onblocked = () => reject(new Error("deleteDatabase blocked"))
+      }),
+    name
+  )
+
+const removeAppFiles = (page: Page, appId: string): Promise<void> =>
+  page.evaluate(
+    async (id) => {
+      const root = await navigator.storage.getDirectory()
+      try {
+        const files = await root.getDirectoryHandle("files")
+        await files.removeEntry(id, { recursive: true })
+      } catch {
+        // The namespace may already be gone.
+      }
+    },
+    appId
+  )
+
+const setMarker = async (
+  page: Page,
+  marker: {
+    readonly version: 1
+    readonly databaseName: string
+    readonly kind: string
+    readonly serverVersion?: string | undefined
+    readonly instanceId?: string | undefined
+  }
+): Promise<void> => {
+  const value = encodeMarker(marker)
+  await page.evaluate(
+    (args: { readonly key: string; readonly value: string }) => {
+      localStorage.setItem(args.key, args.value)
+      sessionStorage.setItem(args.key, args.value)
+    },
+    { key: MARKER_KEY, value }
+  )
+}
 
 const createKeepMe = (page: Page): Promise<void> =>
   page.evaluate(async () => {
@@ -225,6 +304,9 @@ try {
   const context = await browser.newContext()
   await addInitScript(context)
   const page = await context.newPage()
+  page.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
   page.on("console", (message) => {
     if (message.type() === "error") console.error(`[page console] ${message.text()}`)
   })
@@ -233,8 +315,11 @@ try {
   await page.goto(server.url, { waitUntil: "load" })
   await waitStatus(page, "Ready (OPFS)")
   const first = await markers(page)
-  check(first.local === DATABASE_NAME, "first boot did not write localStorage")
-  check(first.session === DATABASE_NAME, "first boot did not write sessionStorage")
+  const firstLocal = markerOf(first.local)
+  const firstSession = markerOf(first.session)
+  check(firstLocal?.databaseName === DATABASE_NAME, "first boot did not write localStorage")
+  check(firstSession?.databaseName === DATABASE_NAME, "first boot did not write sessionStorage")
+  check(firstLocal?.kind === "sqlite-wasm-opfs", "SQLite marker kind is wrong")
   const firstOpfs = await opfsEntries(page)
   check(firstOpfs.some((entry) => entry.startsWith("opfs/")), "first boot did not create opfs entries")
   await registerAndLogin(page, email)
@@ -282,8 +367,8 @@ try {
   await waitNoLock(page)
   check(!(await lockHeld(page)), "the Web Lock was not released on the evicted boot")
   const evictedMarkers = await markers(page)
-  check(evictedMarkers.local === DATABASE_NAME, "eviction lost the local marker")
-  check(evictedMarkers.session === DATABASE_NAME, "eviction lost the session marker")
+  check(markerOf(evictedMarkers.local)?.databaseName === DATABASE_NAME, "eviction lost the local marker")
+  check(markerOf(evictedMarkers.session)?.databaseName === DATABASE_NAME, "eviction lost the session marker")
 
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load" }),
@@ -291,8 +376,8 @@ try {
   ])
   await waitStatus(page, "Ready (OPFS)")
   const afterReset = await markers(page)
-  check(afterReset.local === DATABASE_NAME, "Reset did not write the local marker")
-  check(afterReset.session === DATABASE_NAME, "Reset did not write the session marker")
+  check(markerOf(afterReset.local)?.databaseName === DATABASE_NAME, "Reset did not write the local marker")
+  check(markerOf(afterReset.session)?.databaseName === DATABASE_NAME, "Reset did not write the session marker")
   const afterResetOpfs = await opfsEntries(page)
   check(afterResetOpfs.some((entry) => entry.startsWith("opfs/")), "Reset did not create opfs entries")
   check(!afterResetOpfs.some((entry) => entry.startsWith("files/example-browser/")), "Reset kept the app files")
@@ -345,7 +430,7 @@ try {
   check(!(await fallbackPage.locator("#storage-warning").isVisible()), "fallback produced a warning")
   const fallbackMarkers = await markers(fallbackPage)
   check(fallbackMarkers.local === null, "localStorage unexpectedly wrote the marker")
-  check(fallbackMarkers.session === DATABASE_NAME, "sessionStorage did not write the marker")
+  check(markerOf(fallbackMarkers.session)?.databaseName === DATABASE_NAME, "sessionStorage did not write the marker")
   await goMemoryAndRemoveOpfs(fallbackPage, server.url)
   await fallbackPage.goto(server.url, { waitUntil: "load" })
   await waitStatus(fallbackPage, "Storage evicted.")
@@ -401,7 +486,262 @@ try {
   check((await opfsEntries(filesPage)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated for surviving files")
   await filesContext.close()
 
-  console.log(`PASS: browser OPFS eviction smoke on ${server.url}`)
+  // SQLite must see a PGlite IndexedDB store as a foreign store, not an
+  // eviction. Create one before the SQLite page boots again.
+  const reverseContext = await browser.newContext()
+  await addInitScript(reverseContext)
+  const reversePage = await reverseContext.newPage()
+  await reversePage.goto(server.url, { waitUntil: "load" })
+  await waitStatus(reversePage, "Ready (OPFS).")
+  await reversePage.evaluate(async (name) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("FILE_DATA")
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const transaction = database.transaction("FILE_DATA", "readwrite")
+    transaction.objectStore("FILE_DATA").put("foreign", "a")
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error)
+    })
+    database.close()
+  }, `/pglite/${DATABASE_NAME}`)
+  await reversePage.reload({ waitUntil: "load" })
+  await waitStatus(reversePage, "Storage check failed.")
+  check(
+    await reversePage.locator("#reload-storage").isVisible(),
+    "reverse foreign store has no Reload"
+  )
+  check(
+    !(await reversePage.locator("#reset-storage").isVisible()),
+    "reverse foreign store offered Reset"
+  )
+  await reverseContext.close()
+
+  // PGlite: first boot, version tamper, IndexedDB eviction, OPFS split,
+  // marker disagreement, and a cross-kind marker.
+  const pgliteContext = await browser.newContext()
+  await addInitScript(pgliteContext)
+  const pglitePage = await pgliteContext.newPage()
+  pglitePage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  pglitePage.on("console", (message) => {
+    if (message.type() === "error") console.error(`[pglite console] ${message.text()}`)
+  })
+  pglitePage.on("pageerror", (error) => console.error(`[pglite error] ${error.message}`))
+  const pgliteUrl = `${server.url}?preset=pglite&db=${PGLITE_DATABASE_NAME}`
+  const pgliteIdb = `/pglite/${PGLITE_DATABASE_NAME}`
+
+  await pglitePage.goto(pgliteUrl, { waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  const firstPglite = markerOf((await markers(pglitePage)).local)
+  check(firstPglite?.databaseName === PGLITE_DATABASE_NAME, "PGlite marker lost the database name")
+  check(firstPglite?.kind === "pglite-idb", "PGlite marker kind is wrong")
+  check(
+    typeof firstPglite?.serverVersion === "string" && firstPglite.serverVersion.length > 0,
+    "PGlite marker has no server version"
+  )
+  check(typeof firstPglite?.instanceId === "string", "PGlite marker has no instance id")
+  check((await idbNames(pglitePage)).includes(pgliteIdb), "PGlite IndexedDB store was not created")
+  await registerAndLogin(pglitePage, `pglite-${email}`)
+  await createPost(pglitePage, `PGlite ${runId}`)
+  await uploadTextFile(pglitePage, `Version attachment ${runId}`, `version ${runId}`)
+
+  await resetMarkerWrites(pglitePage)
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check((await markerWrites(pglitePage)) === 0, "PGlite existing marker was rewritten")
+  check((await listPosts(pglitePage)).includes(`PGlite ${runId}`), "PGlite reload lost the row")
+
+  const stored = requireMarker((await markers(pglitePage)).local)
+  await setMarker(pglitePage, { ...stored, serverVersion: "0.0.0" })
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Storage version mismatch.")
+  check(
+    (await pglitePage.locator("#storage-message").textContent())?.includes("0.0.0") === true,
+    "version mismatch did not name the stored version"
+  )
+  check(await pglitePage.locator("#reset-storage").isVisible(), "version mismatch has no Reset")
+  await Promise.all([
+    pglitePage.waitForNavigation({ waitUntil: "load" }),
+    pglitePage.getByRole("button", { name: "Reset" }).click()
+  ])
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check((await listPosts(pglitePage)) === "No posts yet.", "version Reset did not start empty")
+  const afterVersionReset = requireMarker((await markers(pglitePage)).local)
+  check(afterVersionReset.serverVersion !== "0.0.0", "version Reset kept the tampered version")
+  check(afterVersionReset.kind === "pglite-idb", "version Reset wrote the wrong marker kind")
+  check(
+    !(await opfsEntries(pglitePage)).some((entry) => entry.startsWith("files/example-browser/")),
+    "PGlite Reset kept the app files"
+  )
+
+  await setMarker(pglitePage, {
+    version: 1,
+    databaseName: afterVersionReset.databaseName,
+    kind: afterVersionReset.kind,
+    ...(afterVersionReset.instanceId === undefined
+      ? {}
+      : { instanceId: afterVersionReset.instanceId })
+  })
+  await resetMarkerWrites(pglitePage)
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  const adopted = requireMarker((await markers(pglitePage)).local)
+  check(
+    typeof adopted.serverVersion === "string" && adopted.serverVersion !== "0.0.0",
+    "PGlite adoption did not write the server version"
+  )
+  check(adopted.kind === "pglite-idb", "PGlite adoption wrote the wrong kind")
+  check(
+    adopted.instanceId === afterVersionReset.instanceId,
+    "PGlite adoption changed the instance id"
+  )
+  check(
+    (await markerWrites(pglitePage)) > 0,
+    "PGlite adoption did not write the marker"
+  )
+  check(
+    await pglitePage.locator("#storage-warning").isVisible(),
+    "PGlite adoption did not warn"
+  )
+
+  await setMarker(pglitePage, { ...adopted, serverVersion: "0.0.0" })
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Storage version mismatch.")
+  await pglitePage.evaluate(async (name) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    Reflect.set(globalThis, "__blockPglite", database)
+  }, pgliteIdb)
+  await pglitePage.getByRole("button", { name: "Reset" }).click()
+  await pglitePage.waitForFunction(
+    () => (document.querySelector("#storage-message")?.textContent ?? "").includes("Reset failed"),
+    undefined,
+    { timeout: 20_000 }
+  )
+  check(
+    await pglitePage.locator("#reload-storage").isVisible(),
+    "a blocked Reset has no Reload"
+  )
+  await pglitePage.evaluate(() => {
+    const value: unknown = Reflect.get(globalThis, "__blockPglite")
+    if (typeof value === "object" && value !== null) {
+      const close: unknown = Reflect.get(value, "close")
+      if (typeof close === "function") Reflect.apply(close, value, [])
+    }
+  })
+  await pglitePage.reload({ waitUntil: "load" })
+  await pglitePage.waitForFunction(
+    () => {
+      const text = document.querySelector("#status")?.textContent ?? ""
+      return text.includes("Storage version mismatch.") || text.includes("Storage evicted.")
+    },
+    undefined,
+    { timeout: 25_000 }
+  )
+  await Promise.all([
+    pglitePage.waitForNavigation({ waitUntil: "load" }),
+    pglitePage.getByRole("button", { name: "Reset" }).click()
+  ])
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+
+  await registerAndLogin(pglitePage, `pglite-evicted-${email}`)
+  await createPost(pglitePage, `Before eviction ${runId}`)
+  await uploadTextFile(pglitePage, `PGlite attachment ${runId}`, `attachment ${runId}`)
+  check(
+    (await opfsEntries(pglitePage)).some((entry) => entry.startsWith("files/example-browser/")),
+    "PGlite attachment did not create an app file"
+  )
+  await dispose(pglitePage)
+  await waitNoLock(pglitePage)
+  await deleteIdb(pglitePage, pgliteIdb)
+  check(
+    !(await idbNames(pglitePage)).includes(pgliteIdb),
+    "PGlite IndexedDB delete did not take effect"
+  )
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Storage evicted.")
+  check(await pglitePage.locator("#reset-storage").isVisible(), "PGlite eviction has no Reset")
+  check(
+    (await pglitePage.locator("#storage-message").textContent())?.includes("No database was found") === true,
+    "PGlite eviction message lacks evidence"
+  )
+  check(
+    !(await idbNames(pglitePage)).includes(pgliteIdb),
+    "the PGlite probe recreated the evicted IndexedDB store"
+  )
+  check(
+    (await opfsEntries(pglitePage)).some((entry) => entry.startsWith("files/example-browser/")),
+    "the evicted boot removed the OPFS files"
+  )
+  await Promise.all([
+    pglitePage.waitForNavigation({ waitUntil: "load" }),
+    pglitePage.getByRole("button", { name: "Reset" }).click()
+  ])
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check((await listPosts(pglitePage)) === "No posts yet.", "PGlite Reset did not start empty")
+  check((await idbNames(pglitePage)).includes(pgliteIdb), "PGlite Reset did not recreate the store")
+  const afterEvictionReset = requireMarker((await markers(pglitePage)).local)
+  check(
+    afterEvictionReset.kind === "pglite-idb" &&
+      typeof afterEvictionReset.serverVersion === "string",
+    "PGlite Reset did not write a versioned marker"
+  )
+
+  await registerAndLogin(pglitePage, `pglite-split-${email}`)
+  await createPost(pglitePage, `Split ${runId}`)
+  await uploadTextFile(pglitePage, `Split attachment ${runId}`, `split ${runId}`)
+  await dispose(pglitePage)
+  await waitNoLock(pglitePage)
+  await removeAppFiles(pglitePage, APP_ID)
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check(
+    (await listPosts(pglitePage)).includes(`Split ${runId}`),
+    "OPFS clear lost the PGlite rows"
+  )
+
+  const split = requireMarker((await markers(pglitePage)).local)
+  await setMarker(pglitePage, split)
+  await pglitePage.evaluate(
+    (args: { readonly key: string; readonly value: string }) => {
+      sessionStorage.setItem(args.key, args.value)
+    },
+    { key: MARKER_KEY, value: encodeMarker({ ...split, instanceId: "different" }) }
+  )
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Storage check failed.")
+  check(await pglitePage.locator("#reload-storage").isVisible(), "marker disagreement has no Reload")
+  check(
+    !(await pglitePage.locator("#reset-storage").isVisible()),
+    "marker disagreement offered Reset"
+  )
+
+  await setMarker(pglitePage, {
+    version: 1,
+    databaseName: PGLITE_DATABASE_NAME,
+    kind: "sqlite-wasm-opfs",
+    instanceId: "foreign"
+  })
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Storage check failed.")
+  check(await pglitePage.locator("#reload-storage").isVisible(), "cross-kind marker has no Reload")
+  check(
+    !(await pglitePage.locator("#reset-storage").isVisible()),
+    "cross-kind marker offered Reset"
+  )
+  await pgliteContext.close()
+
+  console.log(`PASS: browser OPFS and PGlite eviction smoke on ${server.url}`)
 } catch (error) {
   console.error("FAIL: browser OPFS eviction smoke", error)
   process.exitCode = 1
