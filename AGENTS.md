@@ -477,7 +477,7 @@ optimization project.
   For the file store,
   `pnpm exec oracle-gaps --package packages/mira --source src/storage/file-store.ts,src/http/bridge.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`.
   For the browser eviction policy,
-  `pnpm exec oracle-gaps --package packages/mira --source src/storage/paths.ts,src/storage/eviction-policy.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`.
+  `pnpm exec oracle-gaps --package packages/mira --source src/storage/paths.ts,src/storage/eviction-policy.ts,src/storage/pglite-idb.ts,src/browser/eviction-adapter.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261204`.
   For the browser database plan,
   `pnpm exec oracle-gaps --package packages/mira --source src/browser/database-plan.ts --config vitest.oracle.config.ts --test-timeout 150000 --seed 20261205`.
   The tests run with `pnpm test:oracles`.

@@ -6,7 +6,9 @@
  * checks the kind before boot.
  */
 import type { BrowserDatabaseOptions } from "@/browser/database-plan.js"
-import { sqliteWasmEviction } from "@/browser/eviction.js"
+import { pgliteEviction, sqliteWasmEviction } from "@/browser/eviction.js"
+import { makeIndexedDbPort } from "@/browser/pglite-idb.js"
+import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 
 /** Page descriptor for the dedicated SQLite WASM worker. */
 export const browserSqliteWasm = (options: {
@@ -16,7 +18,7 @@ export const browserSqliteWasm = (options: {
   kind: "sqlite-wasm-opfs",
   workerUrl: options.workerUrl,
   lockName: options.lockName ?? "mira-browser-db",
-  eviction: sqliteWasmEviction()
+  eviction: sqliteWasmEviction(makeOpfsFileTree(), makeIndexedDbPort())
 })
 
 /**
@@ -28,7 +30,11 @@ export const browserSqliteWasm = (options: {
 export const browserPglite = (options?: {
   readonly mode?: "idb" | "memory"
   readonly lockName?: string
-}): BrowserDatabaseOptions => ({
-  kind: options?.mode === "memory" ? "pglite-memory" : "pglite-idb",
-  lockName: options?.lockName ?? "mira-browser-db"
-})
+}): BrowserDatabaseOptions => {
+  const memory = options?.mode === "memory"
+  return {
+    kind: memory ? "pglite-memory" : "pglite-idb",
+    lockName: options?.lockName ?? "mira-browser-db",
+    ...(memory ? {} : { eviction: pgliteEviction() })
+  }
+}

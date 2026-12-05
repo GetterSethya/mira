@@ -7,6 +7,7 @@
  * Node and browser type projects both resolve it.
  */
 import type {
+  EvictionMarker,
   MarkerRead,
   MarkerWrite,
   OpfsBootDecision,
@@ -14,7 +15,7 @@ import type {
   StorageLike
 } from "./eviction-policy.js"
 
-export type { MarkerRead, MarkerWrite, StorageLike }
+export type { EvictionMarker, MarkerRead, MarkerWrite, StorageLike }
 
 /** The generic name for the five-row boot decision. */
 export type EvictionDecision = OpfsBootDecision
@@ -24,21 +25,43 @@ export type EvictionInputs = OpfsBootInputs
 export interface EvictionPresence {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
+  /**
+   * A store of another family exists on the origin. PGlite sets this when the
+   * SQLite `opfs/` directory is present, so a preset switch is not mistaken for
+   * an eviction.
+   */
+  readonly foreignDatabasePresent: boolean
 }
+
+/** Why a caller is allowed to delete the store. */
+export type BrowserStorageResetAuthorization =
+  | { readonly kind: "evicted"; readonly instanceId?: string | undefined }
+  | {
+      readonly kind: "version-mismatch"
+      readonly serverVersion: string
+      readonly instanceId?: string | undefined
+    }
 
 export interface BrowserEvictionResetOptions {
   readonly appId: string
   readonly databaseName: string
   readonly storages: ReadonlyArray<StorageLike>
   readonly lock: () => Promise<() => void>
+  readonly authorization: BrowserStorageResetAuthorization
 }
 
 export interface BrowserEvictionAdapter {
+  /** The store kind this adapter writes into a new marker. */
+  readonly kind: string
   readMarker(storages: ReadonlyArray<StorageLike>, appId: string): MarkerRead
-  writeMarker(storages: ReadonlyArray<StorageLike>, appId: string, databaseName: string): MarkerWrite
+  writeMarker(
+    storages: ReadonlyArray<StorageLike>,
+    appId: string,
+    marker: EvictionMarker
+  ): MarkerWrite
   probe(appId: string, databaseName: string): Promise<EvictionPresence>
   decide(input: EvictionInputs): EvictionDecision
-  shouldWrite(decision: EvictionDecision): boolean
-  matchesDatabase(value: string | null, databaseName: string): boolean
+  shouldWrite(decision: EvictionDecision, marker: EvictionMarker | null): boolean
+  matchesDatabase(value: EvictionMarker | null, databaseName: string): boolean
   reset(options: BrowserEvictionResetOptions): Promise<void>
 }

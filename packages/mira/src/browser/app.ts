@@ -142,7 +142,12 @@ export interface BrowserApp {
   readonly appId: string
   /** The preset's store kind, reported to the page before `ready`. */
   readonly databaseKind: string
-  /** Resolves after the first handler request, which forces the layer build. */
+  /**
+   * Start the handler layer and resolve the runtime database version, when the
+   * preset has one. The request worker calls this only after `proceed`.
+   */
+  start(): Promise<string | undefined>
+  /** Lazy compatibility getter over `start()`. */
   readonly ready: Promise<void>
   fetch(request: Request): Promise<Response>
   dispose(): Promise<void>
@@ -212,6 +217,7 @@ export const makeBrowserApp = (
 
   const telemetryMode = options.telemetry ?? "shared"
   const internalTelemetryToken = telemetryMode === "shared" ? crypto.randomUUID() : undefined
+  const pglite = descriptor.databaseKind.startsWith("pglite-")
   const webHandler: BrowserWebHandler = app.buildWebHandler({
     disableLogger: true,
     routerFeatures: {
@@ -224,20 +230,33 @@ export const makeBrowserApp = (
     ...(descriptor.hasFiles
       ? { routerLimits: { maxUploadBytes, safeFileTypes: true, rejectFileStrings: true } }
       : {}),
-    ...(internalTelemetryToken === undefined ? {} : { internalTelemetryToken })
+    ...(internalTelemetryToken === undefined ? {} : { internalTelemetryToken }),
+    ...(pglite ? { databaseVersion: true } : {})
   })
 
   const invoke = (request: Request) => webHandler.handler(request, Context.empty())
-  const ready = invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
-    .then((response) => {
-      if (response.status !== 200) {
-        throw new BrowserBootError({
-          message: `The request worker failed to boot (${response.status}).`
-        })
-      }
-      return undefined
-    })
-  ready.catch(() => undefined)
+  let started: Promise<string | undefined> | undefined
+  const start = (): Promise<string | undefined> => {
+    if (started !== undefined) return started
+    started = invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
+      .then((response) => {
+        if (response.status !== 200) {
+          throw new BrowserBootError({
+            message: `The request worker failed to boot (${response.status}).`
+          })
+        }
+        if (!pglite) return undefined
+        return invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/database-version`))
+          .then(async (versionResponse) => {
+            if (!versionResponse.ok) return undefined
+            const version = await versionResponse.text()
+            return version.length > 0 ? version : undefined
+          })
+          .catch(() => undefined)
+      })
+    started.catch(() => undefined)
+    return started
+  }
 
   const telemetryToken = internalTelemetryToken
   const readTelemetry = async (path: "logs" | "spans", query: BrowserTelemetryQuery) => {
@@ -255,8 +274,14 @@ export const makeBrowserApp = (
   return {
     appId: descriptor.appId,
     databaseKind: descriptor.databaseKind,
-    ready,
-    fetch: (request) => invoke(request),
+    start,
+    get ready() {
+      return start().then(() => undefined)
+    },
+    fetch: async (request) => {
+      await start()
+      return invoke(request)
+    },
     dispose: () => webHandler.dispose(),
     clearFiles:
       clearFiles ??

@@ -2,9 +2,10 @@
  * Page-side eviction adapter.
  *
  * The adapter owns the typed eviction errors, the OPFS probe over the existing
- * `FileTree` port, and the ordered Reset executor. It has no top-level DOM
- * access and no `opfs-tree` import: the page client supplies the tree and the
- * storage list, so the adapter can run in Node tests with the memory tree.
+ * `FileTree` port, the PGlite IndexedDB probe over a narrow port, and the
+ * ordered Reset executor. It has no top-level DOM access and no `opfs-tree`
+ * import: the page client supplies the tree, the storages, and the IndexedDB
+ * port, so the adapter can run in Node tests with the memory tree.
  */
 import { Data } from "effect"
 
@@ -13,26 +14,42 @@ import {
   decideOpfsBoot,
   markerMatchesDatabase,
   readEvictionMarker,
+  type EvictionMarker,
   type StorageLike
 } from "@/storage/eviction-policy.js"
 import {
   FILE_NAMESPACE_ROOT,
   OPFS_DATABASE_DIRECTORY,
+  pgliteResetPlan,
   resetPlan,
   type ResetStep
 } from "@/storage/paths.js"
+import { probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
 
 export type BrowserStorageResetStep =
   | "lock"
   | "probe"
   | "state"
   | "database"
+  | "indexeddb"
   | "files"
   | "marker"
 
 export class BrowserEvictionDetectedError extends Data.TaggedError("BrowserEvictionDetectedError")<{
   readonly appId: string
   readonly databaseName: string
+  readonly message: string
+  readonly reset: () => Promise<void>
+}> {}
+
+export class BrowserDatabaseVersionMismatchError extends Data.TaggedError(
+  "BrowserDatabaseVersionMismatchError"
+)<{
+  readonly appId: string
+  readonly databaseName: string
+  readonly storedVersion: string
+  readonly runtimeVersion: string
   readonly message: string
   readonly reset: () => Promise<void>
 }> {}
@@ -81,22 +98,29 @@ const hasEntries = async (directory: DirectoryNode): Promise<boolean> => {
 export interface OpfsPresence {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
+  readonly foreignDatabasePresent: boolean
+}
+
+const probeFilesAt = async (root: DirectoryNode, appId: string): Promise<boolean> => {
+  const filesRoot = await openDirectory(root, FILE_NAMESPACE_ROOT)
+  const appFiles = filesRoot === undefined ? undefined : await openDirectory(filesRoot, appId)
+  return appFiles === undefined ? false : await hasEntries(appFiles)
 }
 
 /** Probe the driver directory and the app file namespace without creating either. */
 export const probeOpfs = async (
   tree: FileTree,
   appId: string,
-  databaseName: string
+  databaseName: string,
+  foreignProbe?: () => Promise<boolean>
 ): Promise<OpfsPresence> => {
   try {
     const root = await tree.root()
     const database = await openDirectory(root, OPFS_DATABASE_DIRECTORY)
     const databasePresent = database === undefined ? false : await hasEntries(database)
-    const filesRoot = await openDirectory(root, FILE_NAMESPACE_ROOT)
-    const appFiles = filesRoot === undefined ? undefined : await openDirectory(filesRoot, appId)
-    const filesPresent = appFiles === undefined ? false : await hasEntries(appFiles)
-    return { databasePresent, filesPresent }
+    const filesPresent = await probeFilesAt(root, appId)
+    const foreignDatabasePresent = foreignProbe === undefined ? false : await foreignProbe()
+    return { databasePresent, filesPresent, foreignDatabasePresent }
   } catch (error) {
     throw new BrowserEvictionCheckError({
       appId,
@@ -108,12 +132,45 @@ export const probeOpfs = async (
   }
 }
 
+/** Probe PGlite's IndexedDB store and the app file namespace without opening PGlite. */
+export const probePglite = async (
+  port: PgliteIdbPort,
+  tree: FileTree,
+  appId: string,
+  databaseName: string
+): Promise<OpfsPresence> => {
+  try {
+    const opfs = await probeOpfs(tree, appId, databaseName)
+    const databasePresent = await probePgliteStore(port, databaseName)
+    return {
+      databasePresent,
+      filesPresent: opfs.filesPresent,
+      foreignDatabasePresent: opfs.databasePresent
+    }
+  } catch (error) {
+    throw new BrowserEvictionCheckError({
+      appId,
+      databaseName,
+      message:
+        `Could not check the PGlite IndexedDB store for app "${appId}" (database "${databaseName}"): ` +
+        errorMessage(error)
+    })
+  }
+}
+
 export interface ResetBrowserStorageOptions {
   readonly appId: string
   readonly databaseName: string
   readonly tree: FileTree
   readonly storages: ReadonlyArray<StorageLike>
   readonly lock: () => Promise<() => void>
+  readonly authorization: BrowserStorageResetAuthorization
+  /** A store of another family on the origin, such as any PGlite IndexedDB store. */
+  readonly foreignProbe?: () => Promise<boolean>
+}
+
+export interface ResetPgliteStorageOptions extends ResetBrowserStorageOptions {
+  readonly port: PgliteIdbPort
 }
 
 const resetError = (
@@ -130,7 +187,8 @@ const resetError = (
 const executeStep = async (
   step: ResetStep,
   root: DirectoryNode,
-  options: ResetBrowserStorageOptions
+  options: ResetBrowserStorageOptions,
+  deleteIndexedDb: ((name: string) => Promise<void>) | undefined
 ): Promise<void> => {
   if (step.kind === "database") {
     try {
@@ -139,6 +197,17 @@ const executeStep = async (
       if (!isMissingTreeError(error)) {
         throw resetError("database", `Could not remove the database directory: ${errorMessage(error)}`, error)
       }
+    }
+    return
+  }
+  if (step.kind === "indexeddb") {
+    if (deleteIndexedDb === undefined) {
+      throw resetError("indexeddb", `No IndexedDB port was supplied for "${step.name}".`, undefined)
+    }
+    try {
+      await deleteIndexedDb(step.name)
+    } catch (error) {
+      throw resetError("indexeddb", `Could not delete the PGlite store: ${errorMessage(error)}`, error)
     }
     return
   }
@@ -153,18 +222,85 @@ const executeStep = async (
     }
     return
   }
-  try {
-    for (const storage of options.storages) storage.removeItem(step.key)
-  } catch (error) {
-    throw resetError("marker", `Could not remove the eviction marker: ${errorMessage(error)}`, error)
+  let failure: unknown
+  for (const storage of options.storages) {
+    try {
+      storage.removeItem(step.key)
+    } catch (error) {
+      failure = error
+    }
+  }
+  if (failure !== undefined) {
+    throw resetError(
+      "marker",
+      `Could not remove the eviction marker: ${errorMessage(failure)}`,
+      failure
+    )
   }
 }
 
+export type ResetRefusal = "version" | "instance" | "state"
+
 /**
- * Delete the app's database, files, and marker after re-checking the state
- * under the Web Lock. A populated database is never deleted.
+ * Decide whether a Reset authorization still describes the current store.
+ *
+ * A version mismatch is cleanable even after the IndexedDB store is already
+ * gone, so a partial reset can finish on retry. An eviction still requires the
+ * evicted table row. The caller maps the refusal to a user-facing message.
  */
-export const resetBrowserStorage = async (options: ResetBrowserStorageOptions): Promise<void> => {
+export const authorizeReset = (
+  authorization: BrowserStorageResetAuthorization,
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- oxlint's type program does not resolve the `@/*` alias for the excluded `src/browser` file; `tsc` resolves `EvictionMarker`
+  marker: EvictionMarker | null,
+  presence: OpfsPresence,
+  storeKind: string
+): ResetRefusal | undefined => {
+  if (presence.foreignDatabasePresent) return "state"
+  if (marker !== null && marker.kind !== "unknown" && marker.kind !== storeKind) {
+    return "state"
+  }
+  if (authorization.kind === "version-mismatch") {
+    if (
+      marker === null ||
+      marker.serverVersion === undefined ||
+      marker.serverVersion !== authorization.serverVersion
+    ) {
+      return "version"
+    }
+    if (authorization.instanceId !== undefined && marker.instanceId !== authorization.instanceId) {
+      return "instance"
+    }
+    return undefined
+  }
+  const decision = decideOpfsBoot({
+    markerPresent: marker !== null,
+    databasePresent: presence.databasePresent,
+    filesPresent: presence.filesPresent
+  })
+  if (decision !== "evicted") return "state"
+  if (authorization.instanceId !== undefined && marker?.instanceId !== authorization.instanceId) {
+    return "instance"
+  }
+  return undefined
+}
+
+const resetRefusalMessage = (refusal: ResetRefusal): string => {
+  if (refusal === "version") {
+    return "The store no longer matches the version error; reload instead of resetting."
+  }
+  if (refusal === "instance") {
+    return "The marker belongs to a different boot; reload instead of resetting."
+  }
+  return "The database is present or not initialized; reload instead of resetting."
+}
+
+const runReset = async (
+  options: ResetBrowserStorageOptions,
+  probe: () => Promise<OpfsPresence>,
+  steps: ReadonlyArray<ResetStep>,
+  deleteIndexedDb: ((name: string) => Promise<void>) | undefined,
+  storeKind: string
+): Promise<void> => {
   let release: (() => void) | undefined
   try {
     try {
@@ -175,7 +311,7 @@ export const resetBrowserStorage = async (options: ResetBrowserStorageOptions): 
 
     let presence: OpfsPresence
     try {
-      presence = await probeOpfs(options.tree, options.appId, options.databaseName)
+      presence = await probe()
     } catch (error) {
       throw resetError("probe", `Could not check the database state: ${errorMessage(error)}`, error)
     }
@@ -190,14 +326,11 @@ export const resetBrowserStorage = async (options: ResetBrowserStorageOptions): 
         message: "The marker belongs to a different database; reload instead."
       })
     }
-    const decision = decideOpfsBoot({
-      markerPresent: marker.value !== null,
-      ...presence
-    })
-    if (decision !== "evicted") {
+    const refusal = authorizeReset(options.authorization, marker.value, presence, storeKind)
+    if (refusal !== undefined) {
       throw new BrowserStorageResetError({
         step: "state",
-        message: "The database is present or not initialized; reload instead of resetting."
+        message: resetRefusalMessage(refusal)
       })
     }
 
@@ -207,13 +340,49 @@ export const resetBrowserStorage = async (options: ResetBrowserStorageOptions): 
     } catch (error) {
       throw resetError("database", `Could not open the file system root: ${errorMessage(error)}`, error)
     }
-    for (const step of resetPlan(options.appId)) {
-      await executeStep(step, root, options)
+    for (const step of steps) {
+      await executeStep(step, root, options, deleteIndexedDb)
     }
   } finally {
     release?.()
   }
 }
+
+/**
+ * Delete the app's OPFS database, files, and marker after re-checking the state
+ * under the Web Lock. A populated database is never deleted.
+ */
+export const resetBrowserStorage = async (
+  options: ResetBrowserStorageOptions
+): Promise<void> =>
+  runReset(
+    options,
+    () =>
+      probeOpfs(
+        options.tree,
+        options.appId,
+        options.databaseName,
+        options.foreignProbe
+      ),
+    resetPlan(options.appId),
+    undefined,
+    "sqlite-wasm-opfs"
+  )
+
+/**
+ * Delete the PGlite IndexedDB database, the app files, and the marker after
+ * re-checking the authorized state under the Web Lock.
+ */
+export const resetPgliteStorage = async (
+  options: ResetPgliteStorageOptions
+): Promise<void> =>
+  runReset(
+    options,
+    () => probePglite(options.port, options.tree, options.appId, options.databaseName),
+    pgliteResetPlan(options.appId, options.databaseName),
+    options.port.delete,
+    "pglite-idb"
+  )
 
 export const isBrowserEvictionDetectedError = (
   error: unknown
@@ -221,6 +390,16 @@ export const isBrowserEvictionDetectedError = (
   if (typeof error !== "object" || error === null) return false
   return (
     Reflect.get(error, "_tag") === "BrowserEvictionDetectedError" &&
+    typeof Reflect.get(error, "reset") === "function"
+  )
+}
+
+export const isBrowserDatabaseVersionMismatchError = (
+  error: unknown
+): error is BrowserDatabaseVersionMismatchError => {
+  if (typeof error !== "object" || error === null) return false
+  return (
+    Reflect.get(error, "_tag") === "BrowserDatabaseVersionMismatchError" &&
     typeof Reflect.get(error, "reset") === "function"
   )
 }

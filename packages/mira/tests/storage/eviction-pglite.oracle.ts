@@ -1,0 +1,1173 @@
+/**
+ * This oracle owns the browser PGlite eviction decisions: for every marker,
+ * runtime, and required flag, the version decision names the action; for every
+ * valid app and database, the IndexedDB name and reset order are exact; for
+ * every port state, the PGlite presence probe is exact; and for every
+ * authorization and store state, Reset refuses exactly when it should.
+ *
+ * ```ts
+ * decideVersion({ version: 1, databaseName: "a.b", kind: "pglite-idb", serverVersion: "18.7" }, "18.8", true)
+ * // -> "mismatch"
+ * pgliteIdbName("a.b") // -> "/pglite/a.b"
+ * pgliteResetPlan("ab-a", "a.b") // -> indexeddb, files/ab-a, marker; marker last
+ * probePgliteStore(portWith({ listed: true, keys: 1 }), "a.b") // -> true
+ * authorizeReset({ kind: "version-mismatch", serverVersion: "18.7" }, marker18, presence)
+ * // -> undefined when the marker still matches; "version" or "instance" otherwise
+ * ```
+ *
+ * The hook is a legacy marker: it has no `serverVersion`, so it is an adoption,
+ * not a mismatch. The near case is a PGlite marker with a version and a
+ * different runtime version, which is a mismatch even though the database is
+ * present.
+ *
+ * The model is an independent table over the input fields. The driver calls the
+ * real functions with a fake port and plain records; the check compares every
+ * observation.
+ *
+ * Limits: the marker codec, read/write storage, the probe composition over the
+ * file tree, and the reset executor order are unit and Chrome limits. They are
+ * covered by `eviction-policy.test.ts`, `eviction-adapter.test.ts`, and the
+ * Chrome eviction smoke.
+ */
+import { differs, oracleProperty, pass } from "@tanstack/oracles"
+import fc from "fast-check"
+
+import {
+  decideBrowserBoot,
+  decideVersion,
+  type EvictionMarker,
+  type MarkerRead
+} from "@/storage/eviction-policy.js"
+import { pgliteIdbName, pgliteResetPlan } from "@/storage/paths.js"
+import { probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import { authorizeReset, type ResetRefusal } from "@/browser/eviction-adapter.js"
+import type { EvictionPresence } from "@/storage/eviction-adapter-types.js"
+import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
+
+const DATABASE_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
+const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
+const DATABASE_CHARS: ReadonlyArray<string> = ["a", "b", "0", ".", "_", "-"]
+const APP_CHARS: ReadonlyArray<string> = ["a", "b", "0", "1", "-"]
+
+const databaseNameArb: fc.Arbitrary<string> = fc
+  .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 1, maxLength: 64 })
+  .map(
+    (chars) => chars.join(""),
+    (value) => {
+      if (typeof value !== "string" || !DATABASE_NAME_PATTERN.test(value)) {
+        throw new Error(`cannot map "${String(value)}" back to a database name`)
+      }
+      return value.split("")
+    }
+  )
+
+const appIdArb: fc.Arbitrary<string> = fc
+  .array(fc.constantFrom(...APP_CHARS), { minLength: 1, maxLength: 32 })
+  .map(
+    (chars) => chars.join(""),
+    (value) => {
+      if (typeof value !== "string" || !APP_ID_PATTERN.test(value)) {
+        throw new Error(`cannot map "${String(value)}" back to an app id`)
+      }
+      return value.split("")
+    }
+  )
+
+const observedAt = (
+  trace: ReadonlyArray<{ checkpoint: string; value: unknown }>,
+  name: string
+): unknown => trace.find((entry) => entry.checkpoint === name)?.value
+
+const checkAll = (
+  law: string,
+  trace: ReadonlyArray<{ checkpoint: string; value: unknown }>,
+  expected: object
+) => {
+  const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(expected)
+  for (const [name, value] of entries) {
+    const difference = differs(name, law, observedAt(trace, name), value)
+    if (difference !== undefined) return difference
+  }
+  return pass
+}
+
+// ---------------------------------------------------------------------------
+// M2b: the page pre-worker gate
+// ---------------------------------------------------------------------------
+
+interface BootHistory {
+  readonly marker: "absent" | "legacy" | "versioned" | "unreadable" | "disagree" | "corrupt"
+  readonly databaseName: string
+  readonly markerOther: boolean
+  readonly markerKind: "unknown" | "sqlite-wasm-opfs" | "pglite-idb"
+  readonly markerVersioned: boolean
+  readonly adapterKind: "sqlite-wasm-opfs" | "pglite-idb"
+  readonly versionRequired: boolean
+  readonly databasePresent: boolean
+  readonly filesPresent: boolean
+  readonly foreignDatabasePresent: boolean
+}
+
+const bootArb: fc.Arbitrary<BootHistory> = fc.record({
+  marker: fc.constantFrom("absent", "legacy", "versioned", "unreadable", "disagree", "corrupt"),
+  databaseName: databaseNameArb,
+  markerOther: fc.boolean(),
+  markerKind: fc.constantFrom("unknown", "sqlite-wasm-opfs", "pglite-idb"),
+  markerVersioned: fc.boolean(),
+  adapterKind: fc.constantFrom("sqlite-wasm-opfs", "pglite-idb"),
+  versionRequired: fc.boolean(),
+  databasePresent: fc.boolean(),
+  filesPresent: fc.boolean(),
+  foreignDatabasePresent: fc.boolean()
+})
+
+const bootDecisionTable: Readonly<Record<string, "first-boot" | "adopt" | "existing" | "evicted">> = {
+  "false,false,false": "first-boot",
+  "false,false,true": "evicted",
+  "false,true,false": "adopt",
+  "false,true,true": "adopt",
+  "true,false,false": "evicted",
+  "true,false,true": "evicted",
+  "true,true,false": "existing",
+  "true,true,true": "existing"
+}
+
+const bootModel = (input: BootHistory): { readonly action: string; readonly warning: boolean } => {
+  if (input.foreignDatabasePresent) {
+    return { action: "check-error:foreign-store", warning: false }
+  }
+  if (input.marker === "disagree") {
+    return { action: "check-error:marker", warning: false }
+  }
+  if (input.marker === "unreadable" || input.marker === "corrupt") {
+    if (!input.databasePresent || input.versionRequired) {
+      return { action: "check-error:marker", warning: false }
+    }
+    return { action: "proceed:adopt", warning: true }
+  }
+  const markerPresent = input.marker !== "absent"
+  if (markerPresent && input.markerKind !== "unknown" && input.markerKind !== input.adapterKind) {
+    return { action: "check-error:kind", warning: false }
+  }
+  if (markerPresent && input.markerOther) {
+    return { action: "check-error:database", warning: false }
+  }
+  const decision = bootDecisionTable[`${markerPresent},${input.databasePresent},${input.filesPresent}`]
+  if (decision === undefined) throw new Error("boot decision table has no row")
+  if (decision === "evicted") return { action: "evicted", warning: false }
+  const markerVersion =
+    input.marker === "versioned" ? input.markerVersioned : input.marker === "legacy" ? false : undefined
+  return {
+    action: `proceed:${decision}`,
+    warning:
+      input.versionRequired &&
+      (decision === "adopt" || (decision === "existing" && markerVersion !== true))
+  }
+}
+
+const bootMarker = (input: BootHistory): MarkerRead => {
+  if (input.marker === "absent") return { ok: true, value: null }
+  if (input.marker === "unreadable") {
+    return { ok: false, reason: "read", message: "read failed" }
+  }
+  if (input.marker === "disagree") {
+    return { ok: false, reason: "disagree", message: "disagree" }
+  }
+  if (input.marker === "corrupt") {
+    return { ok: false, reason: "corrupt", message: "corrupt" }
+  }
+  const value: EvictionMarker = {
+    version: 1,
+    databaseName: input.markerOther ? "other.db" : input.databaseName,
+    kind: input.markerKind,
+    ...(input.marker === "versioned" && input.markerVersioned
+      ? { serverVersion: "18.7" }
+      : {})
+  }
+  return { ok: true, value }
+}
+
+const bootPresence = (input: BootHistory) => ({
+  databasePresent: input.databasePresent,
+  filesPresent: input.filesPresent,
+  foreignDatabasePresent: input.foreignDatabasePresent
+})
+
+const bootReach = (input: BootHistory): string => {
+  const action = bootModel(input).action
+  if (action.startsWith("check-error:")) return action.slice("check-error:".length)
+  if (action === "evicted") return "evicted"
+  if (bootModel(input).warning) return "adopt-warning"
+  return "proceed"
+}
+
+oracleProperty({
+  id: "browser-pglite-eviction/boot-gate",
+  law: {
+    statement:
+      "For every marker read, presence, database name, store kind, and version-required flag, decideBrowserBoot " +
+      "returns the documented action: foreign store, foreign kind, different database, a disagreeing marker, " +
+      "or an unreadable PGlite marker is a check error; an unreadable SQLite marker over a present store is an " +
+      "adoption; otherwise the boot table decides, with a PGlite adoption warning.",
+    authority: "docs/designs/browser-pglite-eviction.md#boot-sequence.",
+    limits:
+      "The client maps the action to a user-facing message and throws the tagged errors; that wiring is a Chrome limit."
+  },
+  owns: ["src/storage/eviction-policy.ts#decideBrowserBoot"],
+  histories: {
+    arbitrary: bootArb,
+    runs: 50,
+    fixedSeeds: [20261205],
+    states: ["proceed", "evicted", "foreign-store", "kind", "database", "marker", "adopt-warning"],
+    constructed: [
+      {
+        name: "first-boot",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "adopt-pglite",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: true,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "existing",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "existing-versionless",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: false,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "evicted",
+        enters: ["evicted"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "foreign-store",
+        enters: ["foreign-store"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          foreignDatabasePresent: true
+        })
+      },
+      {
+        name: "foreign-kind",
+        enters: ["kind"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "sqlite-wasm-opfs",
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "database",
+        enters: ["database"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: true,
+          databaseName: "a.b",
+          markerKind: "pglite-idb",
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "unreadable-pglite",
+        enters: ["marker"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "unreadable",
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          databasePresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "disagree",
+        enters: ["marker"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "disagree",
+          adapterKind: "sqlite-wasm-opfs",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "corrupt",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "corrupt",
+          adapterKind: "sqlite-wasm-opfs",
+          versionRequired: false,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "unreadable-sqlite",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "unreadable",
+          adapterKind: "sqlite-wasm-opfs",
+          versionRequired: false,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      }
+    ]
+  },
+  model: (input) => {
+    const expected = bootModel(input)
+    const marker = expected.action.startsWith("check-error") ? null : bootMarker(input)
+    return {
+      action: expected.action,
+      warning: expected.warning,
+      markerIdentity: marker !== null && marker.ok ? marker.value : null
+    }
+  },
+  driver: (input, observe) => {
+    observe("reach", bootReach(input))
+    try {
+      const action = decideBrowserBoot({
+        marker: bootMarker(input),
+        presence: bootPresence(input),
+        databaseName: input.databaseName,
+        adapterKind: input.adapterKind,
+        versionRequired: input.versionRequired
+      })
+      observe(
+        "action",
+        action.kind === "check-error"
+          ? `check-error:${action.reason}`
+          : action.kind === "evicted"
+            ? "evicted"
+            : `proceed:${action.decision}`
+      )
+      observe("warning", action.kind === "proceed" && action.warning !== undefined)
+      observe("markerIdentity", action.kind === "check-error" ? null : action.marker)
+    } catch {
+      observe("action", "threw")
+      observe("warning", false)
+      observe("markerIdentity", null)
+    }
+  },
+  check: (_input, trace, expected) => checkAll("M2b", trace, expected),
+  calibrations: [
+    {
+      name: "foreign-store-proceeds",
+      law: "M2b",
+      history: { constructed: "foreign-store" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "action"
+            ? { checkpoint: entry.checkpoint, value: "proceed:first-boot" }
+            : entry
+        )
+    },
+    {
+      name: "foreign-kind-adopted",
+      law: "M2b",
+      history: { constructed: "foreign-kind" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "action"
+            ? { checkpoint: entry.checkpoint, value: "proceed:existing" }
+            : entry
+        )
+    },
+    {
+      name: "unreadable-pglite-adopted",
+      law: "M2b",
+      history: { constructed: "unreadable-pglite" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "action"
+            ? { checkpoint: entry.checkpoint, value: "proceed:adopt" }
+            : entry
+        )
+    }
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// M3: version decision
+// ---------------------------------------------------------------------------
+
+interface VersionHistory {
+  readonly marker: "absent" | "legacy" | "versioned"
+  readonly stored: string
+  readonly runtime: string | null
+  readonly required: boolean
+}
+
+const versionArb: fc.Arbitrary<VersionHistory> = fc.record({
+  marker: fc.constantFrom("absent", "legacy", "versioned"),
+  stored: fc.constantFrom("18.7", "18.8", "17.5"),
+  runtime: fc.constantFrom<string | null>("18.7", "18.8", "17.5", "", null),
+  required: fc.boolean()
+})
+
+const versionModel = (input: VersionHistory): string => {
+  const runtime = input.runtime === null || input.runtime.length === 0 ? undefined : input.runtime
+  if (input.required && runtime === undefined) return "unknown"
+  if (input.marker === "absent" || input.marker === "legacy") return "adopt"
+  if (runtime === undefined) return "unknown"
+  return input.stored === runtime ? "match" : "mismatch"
+}
+
+const versionMarker = (input: VersionHistory): EvictionMarker | null => {
+  if (input.marker === "absent") return null
+  if (input.marker === "legacy") {
+    return { version: 1, databaseName: "a.b", kind: "sqlite-wasm-opfs" }
+  }
+  return {
+    version: 1,
+    databaseName: "a.b",
+    kind: "pglite-idb",
+    serverVersion: input.stored
+  }
+}
+
+oracleProperty({
+  id: "browser-pglite-eviction/version-decision",
+  law: {
+    statement:
+      "For every marker state, runtime version, and versionRequired flag, decideVersion returns the " +
+      "documented total function: required runtime absent is unknown, a versionless marker is adopt, a " +
+      "stored version without a runtime is unknown, equal strings match, and different strings mismatch.",
+    authority: "docs/designs/browser-pglite-eviction.md#boot-sequence.",
+    limits:
+      "The worker transport and the page comparison are Chrome limits. This law owns the pure decision."
+  },
+  owns: ["src/storage/eviction-policy.ts#decideVersion"],
+  histories: {
+    arbitrary: versionArb,
+    runs: 50,
+    fixedSeeds: [20261205],
+    states: ["unknown", "adopt", "match", "mismatch"],
+    constructed: [
+      {
+        name: "unknown",
+        enters: ["unknown"],
+        build: (base: VersionHistory): VersionHistory => ({
+          ...base,
+          marker: "versioned",
+          required: true,
+          runtime: null
+        })
+      },
+      {
+        name: "adopt",
+        enters: ["adopt"],
+        build: (base: VersionHistory): VersionHistory => ({
+          ...base,
+          marker: "legacy",
+          required: true,
+          runtime: "18.7"
+        })
+      },
+      {
+        name: "match",
+        enters: ["match"],
+        build: (base: VersionHistory): VersionHistory => ({
+          ...base,
+          marker: "versioned",
+          stored: "18.7",
+          required: true,
+          runtime: "18.7"
+        })
+      },
+      {
+        name: "mismatch",
+        enters: ["mismatch"],
+        build: (base: VersionHistory): VersionHistory => ({
+          ...base,
+          marker: "versioned",
+          stored: "18.7",
+          required: true,
+          runtime: "18.8"
+        })
+      }
+    ]
+  },
+  model: (input) => ({ decision: versionModel(input) }),
+  driver: (input, observe) => {
+    observe("reach", versionModel(input))
+    observe("decision", decideVersion(versionMarker(input), input.runtime ?? undefined, input.required))
+  },
+  check: (_input, trace, expected) => checkAll("M3", trace, expected),
+  calibrations: [
+    {
+      name: "mismatch-accepted",
+      law: "M3",
+      history: { constructed: "mismatch" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "decision" ? { checkpoint: entry.checkpoint, value: "match" } : entry
+        )
+    },
+    {
+      name: "required-absent-adopted",
+      law: "M3",
+      history: { constructed: "unknown" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "decision" ? { checkpoint: entry.checkpoint, value: "adopt" } : entry
+        )
+    }
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// M4: PGlite identity and reset order
+// ---------------------------------------------------------------------------
+
+interface PlanHistory {
+  readonly appId: string
+  readonly databaseName: string
+}
+
+const planArb: fc.Arbitrary<PlanHistory> = fc.record({
+  appId: appIdArb,
+  databaseName: databaseNameArb
+})
+
+const planModel = (input: PlanHistory) => ({
+  idb: `/pglite/${input.databaseName}`,
+  plan: [
+    { kind: "indexeddb", name: `/pglite/${input.databaseName}` },
+    { kind: "files", path: `files/${input.appId}` },
+    { kind: "marker", key: `mira:opfs-initialized:${input.appId}` }
+  ]
+})
+
+oracleProperty({
+  id: "browser-pglite-eviction/identity",
+  law: {
+    statement:
+      "For every valid app id and database name, pgliteIdbName is /pglite/<name>, and pgliteResetPlan " +
+      "returns the IndexedDB database, files/<appId>, and the marker in that order; the marker is last.",
+    authority: "docs/designs/browser-pglite-eviction.md#reset.",
+    limits: "The executor's deletion and blocked handling are unit and Chrome limits."
+  },
+  owns: ["src/storage/paths.ts#pgliteIdbName", "src/storage/paths.ts#pgliteResetPlan"],
+  histories: {
+    arbitrary: planArb,
+    runs: 50,
+    fixedSeeds: [20261205],
+    states: ["plan", "boundary"],
+    constructed: [
+      {
+        name: "plan",
+        enters: ["plan"],
+        build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "ab-a", databaseName: "a.b" })
+      },
+      {
+        name: "boundary",
+        enters: ["boundary"],
+        build: (base: PlanHistory): PlanHistory => ({
+          ...base,
+          appId: "a".repeat(32),
+          databaseName: "a".repeat(64)
+        })
+      }
+    ]
+  },
+  model: planModel,
+  driver: (input, observe) => {
+    observe("reach", input.appId.length === 32 ? "boundary" : "plan")
+    observe("idb", pgliteIdbName(input.databaseName))
+    observe("plan", pgliteResetPlan(input.appId, input.databaseName))
+  },
+  check: (_input, trace, expected) => checkAll("M4", trace, expected),
+  calibrations: [
+    {
+      name: "marker-first",
+      law: "M4",
+      history: { constructed: "plan" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "plan"
+            ? {
+                checkpoint: entry.checkpoint,
+                value: [
+                  { kind: "marker", key: "mira:opfs-initialized:ab-a" },
+                  { kind: "indexeddb", name: "/pglite/a.b" },
+                  { kind: "files", path: "files/ab-a" }
+                ]
+              }
+            : entry
+        )
+    },
+    {
+      name: "opfs-directory",
+      law: "M4",
+      history: { constructed: "plan" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "plan"
+            ? {
+                checkpoint: entry.checkpoint,
+                value: [
+                  { kind: "database", path: "opfs" },
+                  { kind: "files", path: "files/ab-a" },
+                  { kind: "marker", key: "mira:opfs-initialized:ab-a" }
+                ]
+              }
+            : entry
+        )
+    }
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// M5: PGlite IndexedDB presence
+// ---------------------------------------------------------------------------
+
+interface PresenceHistory {
+  readonly databaseName: string
+  readonly listed: boolean
+  readonly listOther: boolean
+  readonly store: boolean
+  readonly keys: number
+  readonly listFails: boolean
+  readonly countFails: boolean
+}
+
+const presenceArb: fc.Arbitrary<PresenceHistory> = fc.record({
+  databaseName: databaseNameArb,
+  listed: fc.boolean(),
+  listOther: fc.boolean(),
+  store: fc.boolean(),
+  keys: fc.constantFrom(0, 1),
+  listFails: fc.boolean(),
+  countFails: fc.boolean()
+})
+
+const expectedIdbName = (input: PresenceHistory) => `/pglite/${input.databaseName}`
+const listedName = (input: PresenceHistory) =>
+  input.listOther ? "/pglite/other.db" : expectedIdbName(input)
+
+const presenceModel = (
+  input: PresenceHistory
+): { readonly present: boolean } | { readonly threw: true; readonly error: string } => {
+  if (input.listFails) return { threw: true, error: "list failed" }
+  const listed = input.listed && !input.listOther
+  if (input.countFails && listed) return { threw: true, error: "count failed" }
+  return { present: listed && input.store && input.keys > 0 }
+}
+
+const makePort = (input: PresenceHistory): PgliteIdbPort => ({
+  list: async () => {
+    if (input.listFails) throw new Error("list failed")
+    return input.listed ? [listedName(input)] : []
+  },
+  count: async (databaseName, storeName) => {
+    if (input.countFails) throw new Error("count failed")
+    if (databaseName !== expectedIdbName(input) || storeName !== "FILE_DATA") return 0
+    return input.store ? input.keys : 0
+  },
+  delete: async () => undefined
+})
+
+oracleProperty({
+  id: "browser-pglite-eviction/presence",
+  law: {
+    statement:
+      "For every valid database name and port state, probePgliteStore lists /pglite/<name>, counts " +
+      "FILE_DATA only for that exact name and store, reports present exactly when both calls match and " +
+      "the count is positive, reports absent for an unlisted or near-miss name, and propagates a list or " +
+      "count failure.",
+    authority: "docs/designs/browser-pglite-eviction.md#pglite-probe.",
+    limits:
+      "The probe composition over the file tree and the raw IndexedDB port are unit and Chrome limits."
+  },
+  owns: ["src/storage/pglite-idb.ts#probePgliteStore"],
+  histories: {
+    arbitrary: presenceArb,
+    runs: 25,
+    fixedSeeds: [20261205],
+    states: ["present", "absent", "error"],
+    constructed: [
+      {
+        name: "present",
+        enters: ["present"],
+        build: (base: PresenceHistory): PresenceHistory => ({
+          ...base,
+          databaseName: "a.b",
+          listed: true,
+          listOther: false,
+          store: true,
+          keys: 1,
+          listFails: false,
+          countFails: false
+        })
+      },
+      {
+        name: "absent",
+        enters: ["absent"],
+        build: (base: PresenceHistory): PresenceHistory => ({
+          ...base,
+          databaseName: "a.b",
+          listed: true,
+          listOther: false,
+          store: true,
+          keys: 0,
+          listFails: false,
+          countFails: false
+        })
+      },
+      {
+        name: "near-miss",
+        enters: ["absent"],
+        build: (base: PresenceHistory): PresenceHistory => ({
+          ...base,
+          databaseName: "a.b",
+          listed: true,
+          listOther: true,
+          store: true,
+          keys: 1,
+          listFails: false,
+          countFails: false
+        })
+      },
+      {
+        name: "list-error",
+        enters: ["error"],
+        build: (base: PresenceHistory): PresenceHistory => ({
+          ...base,
+          databaseName: "a.b",
+          listOther: false,
+          listFails: true,
+          countFails: false
+        })
+      },
+      {
+        name: "count-error",
+        enters: ["error"],
+        build: (base: PresenceHistory): PresenceHistory => ({
+          ...base,
+          databaseName: "a.b",
+          listed: true,
+          listOther: false,
+          store: true,
+          keys: 1,
+          listFails: false,
+          countFails: true
+        })
+      }
+    ]
+  },
+  model: presenceModel,
+  driver: async (input, observe) => {
+    const expected = presenceModel(input)
+    observe("reach", "threw" in expected ? "error" : expected.present ? "present" : "absent")
+    try {
+      observe("present", await probePgliteStore(makePort(input), input.databaseName))
+    } catch (error) {
+      observe("threw", true)
+      observe("error", error instanceof Error ? error.message : String(error))
+    }
+  },
+  check: (_input, trace, expected) => checkAll("M5", trace, expected),
+  calibrations: [
+    {
+      name: "empty-store-present",
+      law: "M5",
+      history: { constructed: "absent" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "present" ? { checkpoint: entry.checkpoint, value: true } : entry
+        )
+    },
+    {
+      name: "near-miss-present",
+      law: "M5",
+      history: { constructed: "near-miss" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "present" ? { checkpoint: entry.checkpoint, value: true } : entry
+        )
+    },
+    {
+      name: "count-failure-swallowed",
+      law: "M5",
+      history: { constructed: "count-error" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "threw" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    }
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// M6: Reset authorization
+// ---------------------------------------------------------------------------
+
+interface AuthorizationHistory {
+  readonly authorization: "evicted" | "version-mismatch"
+  readonly marker: "absent" | "versioned" | "legacy"
+  readonly storedVersion: string
+  readonly authorizedVersion: string
+  readonly markerInstance: string
+  readonly authorizedInstance: string | null
+  readonly markerKind: "unknown" | "sqlite-wasm-opfs" | "pglite-idb"
+  readonly storeKind: "sqlite" | "pglite"
+  readonly databasePresent: boolean
+  readonly filesPresent: boolean
+  readonly foreignDatabasePresent: boolean
+}
+
+const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
+  authorization: fc.constantFrom("evicted", "version-mismatch"),
+  marker: fc.constantFrom("absent", "versioned", "legacy"),
+  storedVersion: fc.constantFrom("18.7", "18.8"),
+  authorizedVersion: fc.constantFrom("18.7", "18.8"),
+  markerInstance: fc.constantFrom("instance-1", "instance-2"),
+  authorizedInstance: fc.option(fc.constantFrom("instance-1", "instance-2"), { nil: null }),
+  markerKind: fc.constantFrom("unknown", "sqlite-wasm-opfs", "pglite-idb"),
+  storeKind: fc.constantFrom("sqlite", "pglite"),
+  databasePresent: fc.boolean(),
+  filesPresent: fc.boolean(),
+  foreignDatabasePresent: fc.boolean()
+})
+
+const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null => {
+  if (input.marker === "absent") return null
+  if (input.marker === "legacy") {
+    return { version: 1, databaseName: "a.b", kind: input.markerKind }
+  }
+  return {
+    version: 1,
+    databaseName: "a.b",
+    kind: input.markerKind,
+    serverVersion: input.storedVersion,
+    instanceId: input.markerInstance
+  }
+}
+
+const authorizationPresence = (input: AuthorizationHistory): EvictionPresence => ({
+  databasePresent: input.databasePresent,
+  filesPresent: input.filesPresent,
+  foreignDatabasePresent: input.foreignDatabasePresent
+})
+
+const authorizationModel = (input: AuthorizationHistory): string => {
+  if (input.foreignDatabasePresent) return "state"
+  const adapterKind = input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
+  if (
+    input.marker !== "absent" &&
+    input.markerKind !== "unknown" &&
+    input.markerKind !== adapterKind
+  ) {
+    return "state"
+  }
+  const markerPresent = input.marker !== "absent"
+  const present = input.marker === "versioned"
+  const instanceMatches =
+    input.authorizedInstance === null ||
+    (present && input.markerInstance === input.authorizedInstance)
+  if (input.authorization === "version-mismatch") {
+    if (!present || input.storedVersion !== input.authorizedVersion) return "version"
+    return instanceMatches ? "none" : "instance"
+  }
+  const evicted = markerPresent
+    ? !input.databasePresent
+    : !input.databasePresent && input.filesPresent
+  if (!evicted) return "state"
+  return instanceMatches ? "none" : "instance"
+}
+
+const makeAuthorization = (input: AuthorizationHistory): BrowserStorageResetAuthorization =>
+  input.authorization === "version-mismatch"
+    ? {
+        kind: "version-mismatch",
+        serverVersion: input.authorizedVersion,
+        ...(input.authorizedInstance === null ? {} : { instanceId: input.authorizedInstance })
+      }
+    : {
+        kind: "evicted",
+        ...(input.authorizedInstance === null ? {} : { instanceId: input.authorizedInstance })
+      }
+
+oracleProperty({
+  id: "browser-pglite-eviction/authorization",
+  law: {
+    statement:
+      "For every authorization kind, marker state, marker kind, store kind, stored and authorized " +
+      "version, instance id, and presence, authorizeReset returns no refusal exactly when the " +
+      "authorization still describes the store, and otherwise names version, instance, or state. A " +
+      "foreign store or a known foreign marker kind is state.",
+    authority: "docs/designs/browser-pglite-eviction.md#reset and #decisions.",
+    limits:
+      "The executor order, the lock, and IndexedDB delete are unit and Chrome limits. This law owns the pure authorization."
+  },
+  owns: ["src/browser/eviction-adapter.ts#authorizeReset"],
+  histories: {
+    arbitrary: authorizationArb,
+    runs: 50,
+    fixedSeeds: [20261205],
+    states: ["allowed", "version", "instance", "state"],
+    constructed: [
+      {
+        name: "allowed",
+        enters: ["allowed"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "version-mismatch",
+          marker: "versioned",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "evicted-allowed",
+        enters: ["allowed"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "versioned",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "partial-reset",
+        enters: ["allowed"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "version-mismatch",
+          marker: "versioned",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "version",
+        enters: ["version"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "version-mismatch",
+          marker: "absent",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          storedVersion: "18.8",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: null,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "instance",
+        enters: ["instance"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "version-mismatch",
+          marker: "versioned",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-2",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "state",
+        enters: ["state"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "absent",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "foreign",
+        enters: ["state"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "versioned",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: false,
+          filesPresent: true,
+          foreignDatabasePresent: true
+        })
+      },
+      {
+        name: "foreign-kind",
+        enters: ["state"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "version-mismatch",
+          marker: "versioned",
+          markerKind: "sqlite-wasm-opfs",
+          storeKind: "pglite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "evicted-instance",
+        enters: ["instance"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "absent",
+          markerKind: "pglite-idb",
+          storeKind: "pglite",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: false,
+          filesPresent: true,
+          foreignDatabasePresent: false
+        })
+      }
+    ]
+  },
+  model: (input) => ({ refusal: authorizationModel(input) }),
+  driver: (input, observe) => {
+    observe("reach", authorizationModel(input) === "none" ? "allowed" : authorizationModel(input))
+    try {
+      const refusal: ResetRefusal | undefined = authorizeReset(
+        makeAuthorization(input),
+        authorizationMarker(input),
+        authorizationPresence(input),
+        input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
+      )
+      observe("refusal", refusal ?? "none")
+    } catch {
+      observe("refusal", "threw")
+    }
+  },
+  check: (_input, trace, expected) => checkAll("M6", trace, expected),
+  calibrations: [
+    {
+      name: "stale-instance-allowed",
+      law: "M6",
+      history: { constructed: "instance" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+        )
+    },
+    {
+      name: "present-store-reset-allowed",
+      law: "M6",
+      history: { constructed: "state" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+        )
+    }
+  ]
+})

@@ -409,7 +409,8 @@ both opened and wrote the same store, and two SQLite OPFS databases with differe
 coexisted. The remaining work is tracked, not accepted forever:
 
 - [#108](https://github.com/GetterSethya/mira/issues/108) PGlite eviction and version marker: probe
-  `/pglite/<name>`/`FILE_DATA`, bind `server_version`, warn, and extend Reset.
+  `/pglite/<name>`/`FILE_DATA`, bind `server_version`, warn, and extend Reset. Implemented by
+  `docs/designs/browser-pglite-eviction.md`.
 - [#109](https://github.com/GetterSethya/mira/issues/109) PGlite cross-tab guard and split-store
   recovery: enforce the Web Lock, warn when rows and files disagree, map quota errors, and test
   distinct concurrent writes.
@@ -431,7 +432,8 @@ The v1 limits:
   chunk. Its Emscripten bundle contains Node-only `require("node:fs")` branches behind
   `ENVIRONMENT_IS_NODE`; the browser never executes them. This is a documented host requirement, not
   a hidden Mira feature.
-- **PGlite eviction and version marker (#108).** IndexedDB can be evicted; v1 has no PGlite adapter.
+- **PGlite eviction and version marker (#108).** IndexedDB can be evicted; the PGlite adapter in
+  `docs/designs/browser-pglite-eviction.md` detects it, binds `server_version`, and extends Reset.
   PGlite rows live in IndexedDB while `Field.file()` bytes live in OPFS, so the two stores can be
   evicted independently.
 - **PGlite quota mapping (#109).** A quota failure surfaces as a PGlite error rather than a Mira typed

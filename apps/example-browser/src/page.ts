@@ -1,13 +1,11 @@
-import type {
-  BrowserClient,
-  BrowserEvictionDetectedError
-} from "@gettersethya/mira/browser/client"
+import type { BrowserClient } from "@gettersethya/mira/browser/client"
 import {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
   DEFAULT_BROWSER_MAX_FILE_BYTES,
   browserPglite,
   browserSqliteWasm,
   createBrowserClient,
+  isBrowserDatabaseVersionMismatchError,
   isBrowserEvictionCheckError,
   isBrowserEvictionDetectedError
 } from "@gettersethya/mira/browser/client"
@@ -144,6 +142,7 @@ declare global {
     __miraVerify?: VerifyHandle
     __miraPreset?: VerifyHandle
     __miraDispose?: () => Promise<void>
+    __miraDatabaseVersion?: string
   }
 }
 
@@ -154,9 +153,9 @@ let client: BrowserClient | undefined
 /** The newest post with an attachment, used by read and delete. */
 let lastPostId: string | undefined
 let lastAttachmentKey: string | undefined
-/** The page is in the evicted or check-failed state. */
+/** The page is in the evicted, version-mismatch, or check-failed state. */
 let evictionActive = false
-let pendingEviction: BrowserEvictionDetectedError | undefined
+let pendingReset: (() => Promise<void>) | undefined
 let resetting = false
 
 const setResult = (message: string) => {
@@ -164,6 +163,17 @@ const setResult = (message: string) => {
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+const resetFailureMessage = (error: unknown) => {
+  if (typeof error === "object" && error !== null) {
+    const tag: unknown = Reflect.get(error, "_tag")
+    const step: unknown = Reflect.get(error, "step")
+    if (tag === "BrowserStorageResetError" && typeof step === "string") {
+      return `Reset failed at the ${step} step: ${errorMessage(error)}`
+    }
+  }
+  return `Reset failed: ${errorMessage(error)}`
+}
 
 const setControlsEnabled = (enabled: boolean) => {
   for (const element of document.querySelectorAll("button, input, textarea, select")) {
@@ -195,13 +205,26 @@ const hideStorageWarning = () => {
   storageWarningElement.hidden = true
 }
 
-const showEviction = (error: BrowserEvictionDetectedError) => {
+const clearSignedInState = (message: string) => {
+  token = undefined
+  accountId = undefined
+  sessionElement.textContent = message
+  lastPostId = undefined
+  lastAttachmentKey = undefined
+  clearFileContent()
+}
+
+const showEviction = (error: {
+  readonly appId: string
+  readonly message: string
+  readonly reset: () => Promise<void>
+}) => {
   evictionActive = true
-  pendingEviction = error
+  pendingReset = error.reset
   client = undefined
   statusElement.textContent = "Storage evicted."
   storageMessageElement.textContent =
-    `${error.message} Click Reset to delete the database directory, files under files/${error.appId}, ` +
+    `${error.message} Click Reset to delete the database store, files under files/${error.appId}, ` +
     "and the marker, then reload."
   storageStateElement.hidden = false
   resetStorageButton.hidden = false
@@ -210,17 +233,35 @@ const showEviction = (error: BrowserEvictionDetectedError) => {
   setControlsEnabled(false)
   telemetryElement.textContent = "Telemetry is disabled until Reset."
   setResult("Reset to create a fresh database.")
-  token = undefined
-  accountId = undefined
-  sessionElement.textContent = "Signed out. Storage was evicted."
-  lastPostId = undefined
-  lastAttachmentKey = undefined
-  clearFileContent()
+  clearSignedInState("Signed out. Storage was evicted.")
+}
+
+const showVersionMismatch = (error: {
+  readonly message: string
+  readonly storedVersion: string
+  readonly runtimeVersion: string
+  readonly reset: () => Promise<void>
+}) => {
+  evictionActive = true
+  pendingReset = error.reset
+  client = undefined
+  statusElement.textContent = "Storage version mismatch."
+  storageMessageElement.textContent =
+    `${error.message} Stored PostgreSQL ${error.storedVersion}, runtime ${error.runtimeVersion}. ` +
+    "Click Reset to delete the store, files, and marker, then reload."
+  storageStateElement.hidden = false
+  resetStorageButton.hidden = false
+  resetStorageButton.disabled = false
+  reloadStorageButton.hidden = true
+  setControlsEnabled(false)
+  telemetryElement.textContent = "Telemetry is disabled until Reset."
+  setResult("Reset to create a fresh database.")
+  clearSignedInState("Signed out. The stored database version changed.")
 }
 
 const showCheckError = (error: { readonly message: string }) => {
   evictionActive = true
-  pendingEviction = undefined
+  pendingReset = undefined
   client = undefined
   statusElement.textContent = "Storage check failed."
   storageMessageElement.textContent = `${error.message} Reload to try again.`
@@ -233,18 +274,41 @@ const showCheckError = (error: { readonly message: string }) => {
   setResult("Reload to retry the storage check.")
 }
 
+const showBootError = (error: unknown) => {
+  evictionActive = true
+  pendingReset = undefined
+  client = undefined
+  statusElement.textContent = `Boot failed: ${errorMessage(error)}`
+  storageMessageElement.textContent = `${errorMessage(error)} Reload to try again.`
+  storageStateElement.hidden = false
+  resetStorageButton.hidden = true
+  reloadStorageButton.hidden = false
+  reloadStorageButton.disabled = false
+  setControlsEnabled(false)
+  telemetryElement.textContent = "Telemetry is unavailable until the boot succeeds."
+  setResult("Reload to retry the boot.")
+}
+
 const resetStorage = async () => {
-  const error = pendingEviction
-  if (error === undefined || resetting) return
+  const reset = pendingReset
+  if (reset === undefined || resetting) return
+  const confirmed = window.confirm(
+    "Reset deletes the browser database store, this app's files, and the version marker. " +
+      "This cannot be undone. Continue?"
+  )
+  if (!confirmed) return
   resetting = true
   resetStorageButton.disabled = true
   storageMessageElement.textContent = "Resetting..."
   try {
-    await error.reset()
+    await reset()
     window.location.reload()
   } catch (failure) {
-    storageMessageElement.textContent = `Reset failed: ${errorMessage(failure)}`
+    storageMessageElement.textContent = `${resetFailureMessage(failure)} Reload to try again.`
     resetStorageButton.disabled = false
+    resetStorageButton.hidden = true
+    reloadStorageButton.hidden = false
+    reloadStorageButton.disabled = false
   } finally {
     resetting = false
   }
@@ -692,7 +756,7 @@ const boot = async () => {
   performance.mark("mira-boot-start")
   setControlsEnabled(false)
   evictionActive = false
-  pendingEviction = undefined
+  pendingReset = undefined
   client = undefined
   hideStorageState()
   hideStorageWarning()
@@ -758,6 +822,9 @@ const boot = async () => {
     })
     client = created
     await created.ready
+    if (created.databaseVersion !== undefined) {
+      window.__miraDatabaseVersion = created.databaseVersion
+    }
     if (created.storageWarning !== undefined) showStorageWarning(created.storageWarning)
     else hideStorageWarning()
 
@@ -779,6 +846,10 @@ const boot = async () => {
   } catch (error) {
     if (isBrowserEvictionDetectedError(error)) {
       showEviction(error)
+      return
+    }
+    if (isBrowserDatabaseVersionMismatchError(error)) {
+      showVersionMismatch(error)
       return
     }
     if (isBrowserEvictionCheckError(error)) {
@@ -872,7 +943,6 @@ if (search.get("presetTest") === "1") {
 }
 
 bootPromise.catch((error: unknown) => {
-  statusElement.textContent = `Boot failed: ${errorMessage(error)}`
-  setResult("Check the page console for the boot error.")
+  showBootError(error)
   console.error(error)
 })

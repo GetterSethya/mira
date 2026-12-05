@@ -75,9 +75,16 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         scope.postMessage({ type: "database-kind", kind: created.databaseKind })
         return proceed.then(() => created)
       })
-      .then((created) => created.ready.then(() => created))
-      .then((created) => {
-        scope.postMessage({ type: "ready" })
+      .then((created) =>
+        draining
+          ? { created, version: undefined }
+          : created.start().then((version) => ({ created, version }))
+      )
+      .then(({ created, version }) => {
+        scope.postMessage({
+          type: "ready",
+          ...(version === undefined ? {} : { databaseVersion: version })
+        })
         return created
       })
       .catch((error: unknown) => {
