@@ -7,23 +7,23 @@ This page is the single place to compare runtimes and databases before you insta
 | Node.js | Supported | 20+, tested on 24 | `NodePlatform`: HTTP server, local and S3 storage, thumbnails, SMTP email. |
 | Bun | Supported | 1.3.14+, tested on 1.4.2 | `BunPlatform`: native SQLite, HTTP, hashing, UUIDv7, and images; Node mail transport. |
 | Deno | Not supported | - | No platform adapter, entry point, or CI coverage. Tracked in #31. |
-| Browser | Limited | - | Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up. Client SDK remains supported. |
+| Browser | Limited | - | Server runtime ships as an in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; no security boundary; not for production data. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported. |
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK and the in-tab backend: SQLite WASM on OPFS and PGlite on IndexedDB, with no network listener and no security boundary. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
 
 ## Databases
 
-| Database | Status | Node | Bun | Tested | Install |
-| --- | --- | --- | --- | --- | --- |
-| SQLite | Supported | Supported | Supported | Bundled; tested on Node 24 and Bun 1.4.2 | Bundled |
-| libSQL / Turso | Supported | Supported | Supported | `@libsql/client` 0.18.0; sqld v0.24.33 | Bundled |
-| PostgreSQL | Supported | Supported | Supported | 15+ policy; tested on 17.12 and 18.7 | Bundled |
-| PGlite | Supported | Supported | Supported | `@electric-sql/pglite` 0.5.17; PostgreSQL 18.7 | Optional peers |
-| MySQL 8.4+ | Supported | Supported | Supported | 8.4.13 tested; 8.4+ supported | Bundled |
-| MariaDB | Supported | Supported | Supported | 11.4.13 tested; 11.4.6+ supported | Bundled |
-| SQLite WASM | Not supported | Not supported | Not supported | Planned in #39 after the #32 scope decision | - |
+| Database | Status | Node | Bun | Browser | Tested | Install |
+| --- | --- | --- | --- | --- | --- | --- |
+| SQLite | Supported | Supported | Supported | Not supported | Bundled; tested on Node 24 and Bun 1.4.2 | Bundled |
+| libSQL / Turso | Supported | Supported | Supported | Not supported | `@libsql/client` 0.18.0; sqld v0.24.33 | Bundled |
+| PostgreSQL | Supported | Supported | Supported | Not supported | 15+ policy; tested on 17.12 and 18.7 | Bundled |
+| PGlite | Supported | Supported | Supported | Supported | `@electric-sql/pglite` 0.5.17; PostgreSQL 18.7; browser IndexedDB on Chrome 158 | Optional peers |
+| MySQL 8.4+ | Supported | Supported | Supported | Not supported | 8.4.13 tested; 8.4+ supported | Bundled |
+| MariaDB | Supported | Supported | Supported | Not supported | 11.4.13 tested; 11.4.6+ supported | Bundled |
+| SQLite WASM | Limited | Not supported | Not supported | Supported | `@effect/sql-sqlite-wasm` 4.0.0; Chrome 158; OPFS | Browser-only peers + WASM assets |
 
-Every backend except PGlite is bundled with `@gettersethya/mira`. PGlite needs its two driver packages in the app because they are optional peers.
+Every backend except PGlite and SQLite WASM is bundled with `@gettersethya/mira`. PGlite and SQLite WASM need their optional peers in the app; SQLite WASM is browser-only.
 
 ## Feature compatibility
 
@@ -39,25 +39,25 @@ Runtime features depend on the platform adapter. Database behavior depends on th
 | SMTP email | Supported | Supported | Not supported | Not supported |
 | Dashboard plugin | Supported | Supported | Not supported | Not supported |
 | Auth flows and sessions | Supported | Supported | Not supported | Client SDK only |
-| SQL database presets | Supported | Supported | Not supported | Not supported |
+| SQL database presets | Supported | Supported | Not supported | SQLite WASM, PGlite |
 | Client SDK | Supported | Supported | Not supported | Supported |
-| Persisted telemetry | Supported | Supported | Not supported | Opt-in (OPFS) |
+| Persisted telemetry | Supported | Supported | Not supported | Opt-in (OPFS/IndexedDB) |
 
 Bun reuses the same builder and collection code. The dashboard core and its bootstrap route work on Bun; the SQLite-backed telemetry pages need a Bun SQLite preset. SMTP goes through `nodemailer` and Bun's `node:net` and TLS implementation.
 
 ### Database behavior
 
-| Feature | SQLite | libSQL | PostgreSQL | PGlite | MySQL 8.4+ | MariaDB |
-| --- | --- | --- | --- | --- | --- | --- |
-| Migrations at boot | Supported, table rebuild | Supported, table rebuild | Supported, transactional | Supported, transactional | Supported, statement model | Supported, statement model |
-| Shared telemetry | Supported | Supported | Supported | Supported | Supported | Supported |
-| Dedicated telemetry | Supported | Supported | Supported, separate database | Limited, memory only | Supported, separate database | Supported, separate database |
-| SQL rate-limit store | Supported, single node | Supported, single node | Supported, row-locked | Supported, single process | Supported, row-locked | Supported, row-locked |
-| Cursor `seqId` type | number | number | decimal string | decimal string | number, string above 2^53 | number, string above 2^53 |
-| Booleans | `0`/`1` | `0`/`1` | native `BOOLEAN` | native `BOOLEAN` | `0`/`1` | `0`/`1` |
-| Delete result | `RETURNING` | `RETURNING` | `RETURNING` | `RETURNING` | `affectedRows` | `affectedRows` |
+| Feature | SQLite | libSQL | PostgreSQL | PGlite | MySQL 8.4+ | MariaDB | SQLite WASM | PGlite (browser) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Migrations at boot | Supported, table rebuild | Supported, table rebuild | Supported, transactional | Supported, transactional | Supported, statement model | Supported, statement model | Supported, table rebuild | Supported, transactional |
+| Shared telemetry | Supported | Supported | Supported | Supported | Supported | Supported | Supported | Supported |
+| Dedicated telemetry | Supported | Supported | Supported, separate database | Limited, memory only | Supported, separate database | Supported, separate database | Not supported | Not supported |
+| SQL rate-limit store | Supported, single node | Supported, single node | Supported, row-locked | Supported, single process | Supported, row-locked | Supported, row-locked | Supported, single process | Supported, single process |
+| Cursor `seqId` type | number | number | decimal string | decimal string | number, string above 2^53 | number, string above 2^53 | number | decimal string |
+| Booleans | `0`/`1` | `0`/`1` | native `BOOLEAN` | native `BOOLEAN` | `0`/`1` | `0`/`1` | `0`/`1` | native `BOOLEAN` |
+| Delete result | `RETURNING` | `RETURNING` | `RETURNING` | `RETURNING` | `affectedRows` | `affectedRows` | `RETURNING` | `RETURNING` |
 
-SQLite and libSQL rebuild a table when a column type, nullability, or default changes. PostgreSQL and PGlite run the whole plan in a transaction. MySQL and MariaDB commit DDL implicitly, so they guard each statement against the catalog, take a session lock, and write metadata last.
+SQLite, libSQL, and SQLite WASM rebuild a table when a column type, nullability, or default changes. PostgreSQL, PGlite, and PGlite (browser) run the whole plan in a transaction. MySQL and MariaDB commit DDL implicitly, so they guard each statement against the catalog, take a session lock, and write metadata last.
 
 ## Install and wire a backend
 
@@ -67,10 +67,12 @@ Install the base package once. The same package works on Node and Bun; pick the 
 pnpm add @gettersethya/mira effect@4.0.0
 ```
 
-PGlite is the only backend that needs extra packages:
+PGlite and SQLite WASM need optional peer packages:
 
 ```install
 pnpm add @effect/sql-pglite @electric-sql/pglite
+# or, for the browser SQLite WASM preset:
+pnpm add @effect/sql-sqlite-wasm @effect/wa-sqlite
 ```
 
 Each wiring snippet uses `NodePlatform` and the root entry. On Bun, import `BunPlatform` and the same preset names from `@gettersethya/mira/bun`.
@@ -143,11 +145,25 @@ Mira.builder()
 
 The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, not a schema, for dedicated telemetry.
 
+### Browser presets
+
+The in-tab backend has its own entry and two preset subpaths:
+
+```ts
+import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
+// or:
+import { PgliteBrowserDatabase } from "@gettersethya/mira/browser/pglite"
+```
+
+The page imports `createBrowserClient` and `browserSqliteWasm`/`browserPglite` from `@gettersethya/mira/browser/client`. Serve `wa-sqlite.wasm` for SQLite WASM, or `pglite.wasm`, `pglite.data`, and `initdb.wasm` for PGlite, next to the emitted worker or preset chunk. A PGlite bundle marks `node:module` external; the browser docs have the full worker setup.
+
 ## Not supported combinations
 
 - **Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.
-- **Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, persisted telemetry is opt-in in #88, and files are OPFS-backed with a 32 MiB per-app budget and an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
-- **SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.
+- **Browser server runtime as a public server.** Browsers run the client SDK and an in-tab backend. The backend has no network listener and no security boundary, is not for production data, and ships SQLite WASM (OPFS) and PGlite (IndexedDB) presets. PostgreSQL, MySQL/MariaDB, and libSQL are not available in the browser: their drivers need a raw TCP/TLS socket, and libSQL's web client is remote-only.
+- **PGlite eviction detection and version drift.** The browser PGlite preset keeps rows in IndexedDB and files in OPFS, but v1 has no marker, version marker, or Reset; an eviction starts an empty database, an engine upgrade can orphan the store, and a quota failure surfaces as a PGlite error. Follow-ups #108/#109.
+- **Durable browser presets without the page Web Lock.** `createBrowserApp` refuses a durable preset when the page did not send `lockHeld`; use `browserSqliteWasm()` or `browserPglite()`.
 - **Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.
 - **Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.
 - **PGlite as a production database for concurrent processes.** One connection, no pool, no replication, no high availability, and no online migration. Use PostgreSQL for those.
@@ -157,7 +173,7 @@ The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, 
 
 ## Where this comes from
 
-This page is generated from `apps/landing/src/lib/docs/support-matrix.ts`. The docs check compares the generated page with the data file, verifies that every listed package appears in `packages/mira/package.json`, that every supported preset has a source file, and that the version strings appear in the package manifest or `.github/workflows/ci.yml`. Run `pnpm --filter @gettersethya/mira-landing docs:matrix` after changing the data.
+This page is generated from `apps/landing/src/lib/docs/support-matrix.ts`. The docs check compares the generated page with the data file, verifies that every listed package appears in `packages/mira/package.json`, that every supported preset has a source file, that every browser preset has an existing `browserSourceFile`, and that the version strings appear in the package manifest or `.github/workflows/ci.yml`. Run `pnpm --filter @gettersethya/mira-landing docs:matrix` after changing the data.
 
 ## Next
 

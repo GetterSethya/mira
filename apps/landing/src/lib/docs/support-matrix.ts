@@ -13,10 +13,12 @@ export interface DatabaseRow {
   readonly status: SupportLevel
   readonly node: SupportLevel
   readonly bun: SupportLevel
+  readonly browser: SupportLevel
   readonly tested: string
   readonly install: string
   readonly packages: ReadonlyArray<string>
   readonly sourceFile: string
+  readonly browserSourceFile?: string
   readonly evidence: ReadonlyArray<string>
 }
 
@@ -51,7 +53,7 @@ export const runtimes: ReadonlyArray<RuntimeRow> = [
     name: "Browser",
     status: "Limited",
     version: "-",
-    notes: "Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up. Client SDK remains supported.",
+    notes: "Server runtime ships as an in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; no security boundary; not for production data. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported.",
     evidence: []
   }
 ]
@@ -62,6 +64,7 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
+    browser: "Not supported",
     tested: "Bundled; tested on Node 24 and Bun 1.4.2",
     install: "Bundled",
     packages: ["@effect/sql-sqlite-node", "@effect/sql-sqlite-bun"],
@@ -73,6 +76,7 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
+    browser: "Not supported",
     tested: "`@libsql/client` 0.18.0; sqld v0.24.33",
     install: "Bundled",
     packages: ["@effect/sql-libsql", "@libsql/client"],
@@ -84,6 +88,7 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
+    browser: "Not supported",
     tested: "15+ policy; tested on 17.12 and 18.7",
     install: "Bundled",
     packages: ["@effect/sql-pg"],
@@ -95,10 +100,12 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
-    tested: "`@electric-sql/pglite` 0.5.17; PostgreSQL 18.7",
+    browser: "Supported",
+    tested: "`@electric-sql/pglite` 0.5.17; PostgreSQL 18.7; browser IndexedDB on Chrome 158",
     install: "Optional peers",
     packages: ["@effect/sql-pglite", "@electric-sql/pglite"],
     sourceFile: "packages/mira/src/databases/pglite.ts",
+    browserSourceFile: "packages/mira/src/databases/pglite-browser.ts",
     evidence: ["0.5.17", "18.7"]
   },
   {
@@ -106,6 +113,7 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
+    browser: "Not supported",
     tested: "8.4.13 tested; 8.4+ supported",
     install: "Bundled",
     packages: ["@effect/sql-mysql2"],
@@ -117,6 +125,7 @@ export const databases: ReadonlyArray<DatabaseRow> = [
     status: "Supported",
     node: "Supported",
     bun: "Supported",
+    browser: "Not supported",
     tested: "11.4.13 tested; 11.4.6+ supported",
     install: "Bundled",
     packages: ["@effect/sql-mysql2"],
@@ -125,14 +134,16 @@ export const databases: ReadonlyArray<DatabaseRow> = [
   },
   {
     name: "SQLite WASM",
-    status: "Not supported",
+    status: "Limited",
     node: "Not supported",
     bun: "Not supported",
-    tested: "Planned in #39 after the #32 scope decision",
-    install: "-",
-    packages: [],
-    sourceFile: "",
-    evidence: []
+    browser: "Supported",
+    tested: "`@effect/sql-sqlite-wasm` 4.0.0; Chrome 158; OPFS",
+    install: "Browser-only peers + WASM assets",
+    packages: ["@effect/sql-sqlite-wasm", "@effect/wa-sqlite"],
+    sourceFile: "packages/mira/src/databases/sqlite-wasm.ts",
+    browserSourceFile: "packages/mira/src/databases/sqlite-wasm.ts",
+    evidence: ["4.0.0"]
   }
 ]
 
@@ -163,7 +174,7 @@ export const runtimeFeatures: ReadonlyArray<FeatureRow> = [
   },
   {
     feature: "SQL database presets",
-    cells: ["Supported", "Supported", "Not supported", "Not supported"]
+    cells: ["Supported", "Supported", "Not supported", "SQLite WASM, PGlite"]
   },
   {
     feature: "Client SDK",
@@ -171,7 +182,7 @@ export const runtimeFeatures: ReadonlyArray<FeatureRow> = [
   },
   {
     feature: "Persisted telemetry",
-    cells: ["Supported", "Supported", "Not supported", "Opt-in (OPFS)"]
+    cells: ["Supported", "Supported", "Not supported", "Opt-in (OPFS/IndexedDB)"]
   }
 ]
 
@@ -184,12 +195,23 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
       "Supported, transactional",
       "Supported, transactional",
       "Supported, statement model",
-      "Supported, statement model"
+      "Supported, statement model",
+      "Supported, table rebuild",
+      "Supported, transactional"
     ]
   },
   {
     feature: "Shared telemetry",
-    cells: ["Supported", "Supported", "Supported", "Supported", "Supported", "Supported"]
+    cells: [
+      "Supported",
+      "Supported",
+      "Supported",
+      "Supported",
+      "Supported",
+      "Supported",
+      "Supported",
+      "Supported"
+    ]
   },
   {
     feature: "Dedicated telemetry",
@@ -199,7 +221,9 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
       "Supported, separate database",
       "Limited, memory only",
       "Supported, separate database",
-      "Supported, separate database"
+      "Supported, separate database",
+      "Not supported",
+      "Not supported"
     ]
   },
   {
@@ -210,7 +234,9 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
       "Supported, row-locked",
       "Supported, single process",
       "Supported, row-locked",
-      "Supported, row-locked"
+      "Supported, row-locked",
+      "Supported, single process",
+      "Supported, single process"
     ]
   },
   {
@@ -221,12 +247,23 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
       "decimal string",
       "decimal string",
       "number, string above 2^53",
-      "number, string above 2^53"
+      "number, string above 2^53",
+      "number",
+      "decimal string"
     ]
   },
   {
     feature: "Booleans",
-    cells: ["`0`/`1`", "`0`/`1`", "native `BOOLEAN`", "native `BOOLEAN`", "`0`/`1`", "`0`/`1`"]
+    cells: [
+      "`0`/`1`",
+      "`0`/`1`",
+      "native `BOOLEAN`",
+      "native `BOOLEAN`",
+      "`0`/`1`",
+      "`0`/`1`",
+      "`0`/`1`",
+      "native `BOOLEAN`"
+    ]
   },
   {
     feature: "Delete result",
@@ -236,15 +273,18 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
       "`RETURNING`",
       "`RETURNING`",
       "`affectedRows`",
-      "`affectedRows`"
+      "`affectedRows`",
+      "`RETURNING`",
+      "`RETURNING`"
     ]
   }
 ]
 
 export const notSupported: ReadonlyArray<string> = [
   "**Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.",
-  "**Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, persisted telemetry is opt-in in #88, and files are OPFS-backed with a 32 MiB per-app budget and an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.",
-  "**SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.",
+  "**Browser server runtime as a public server.** Browsers run the client SDK and an in-tab backend. The backend has no network listener and no security boundary, is not for production data, and ships SQLite WASM (OPFS) and PGlite (IndexedDB) presets. PostgreSQL, MySQL/MariaDB, and libSQL are not available in the browser: their drivers need a raw TCP/TLS socket, and libSQL's web client is remote-only.",
+  "**PGlite eviction detection and version drift.** The browser PGlite preset keeps rows in IndexedDB and files in OPFS, but v1 has no marker, version marker, or Reset; an eviction starts an empty database, an engine upgrade can orphan the store, and a quota failure surfaces as a PGlite error. Follow-ups #108/#109.",
+  "**Durable browser presets without the page Web Lock.** `createBrowserApp` refuses a durable preset when the page did not send `lockHeld`; use `browserSqliteWasm()` or `browserPglite()`.",
   "**Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.",
   "**Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.",
   "**PGlite as a production database for concurrent processes.** One connection, no pool, no replication, no high availability, and no online migration. Use PostgreSQL for those.",
@@ -270,8 +310,16 @@ const runtimeTable = () =>
 
 const databaseTable = () =>
   table(
-    ["Database", "Status", "Node", "Bun", "Tested", "Install"],
-    databases.map((row) => [row.name, row.status, row.node, row.bun, row.tested, row.install])
+    ["Database", "Status", "Node", "Bun", "Browser", "Tested", "Install"],
+    databases.map((row) => [
+      row.name,
+      row.status,
+      row.node,
+      row.bun,
+      row.browser,
+      row.tested,
+      row.install
+    ])
   )
 
 const featureTable = (headers: ReadonlyArray<string>, rows: ReadonlyArray<FeatureRow>) =>
@@ -287,13 +335,13 @@ export function renderSupportMatrix() {
 
 ${runtimeTable()}
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK and the in-tab backend: SQLite WASM on OPFS and PGlite on IndexedDB, with no network listener and no security boundary. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
 
 ## Databases
 
 ${databaseTable()}
 
-Every backend except PGlite is bundled with \`@gettersethya/mira\`. PGlite needs its two driver packages in the app because they are optional peers.
+Every backend except PGlite and SQLite WASM is bundled with \`@gettersethya/mira\`. PGlite and SQLite WASM need their optional peers in the app; SQLite WASM is browser-only.
 
 ## Feature compatibility
 
@@ -308,11 +356,20 @@ Bun reuses the same builder and collection code. The dashboard core and its boot
 ### Database behavior
 
 ${featureTable(
-  ["SQLite", "libSQL", "PostgreSQL", "PGlite", "MySQL 8.4+", "MariaDB"],
+  [
+    "SQLite",
+    "libSQL",
+    "PostgreSQL",
+    "PGlite",
+    "MySQL 8.4+",
+    "MariaDB",
+    "SQLite WASM",
+    "PGlite (browser)"
+  ],
   databaseFeatures
 )}
 
-SQLite and libSQL rebuild a table when a column type, nullability, or default changes. PostgreSQL and PGlite run the whole plan in a transaction. MySQL and MariaDB commit DDL implicitly, so they guard each statement against the catalog, take a session lock, and write metadata last.
+SQLite, libSQL, and SQLite WASM rebuild a table when a column type, nullability, or default changes. PostgreSQL, PGlite, and PGlite (browser) run the whole plan in a transaction. MySQL and MariaDB commit DDL implicitly, so they guard each statement against the catalog, take a session lock, and write metadata last.
 
 ## Install and wire a backend
 
@@ -322,10 +379,12 @@ Install the base package once. The same package works on Node and Bun; pick the 
 pnpm add @gettersethya/mira effect@4.0.0
 \`\`\`
 
-PGlite is the only backend that needs extra packages:
+PGlite and SQLite WASM need optional peer packages:
 
 \`\`\`install
 pnpm add @effect/sql-pglite @electric-sql/pglite
+# or, for the browser SQLite WASM preset:
+pnpm add @effect/sql-sqlite-wasm @effect/wa-sqlite
 \`\`\`
 
 Each wiring snippet uses \`NodePlatform\` and the root entry. On Bun, import \`BunPlatform\` and the same preset names from \`@gettersethya/mira/bun\`.
@@ -398,13 +457,26 @@ Mira.builder()
 
 The same preset covers MySQL 8.4+ and MariaDB 11.4.6+. Use a separate database, not a schema, for dedicated telemetry.
 
+### Browser presets
+
+The in-tab backend has its own entry and two preset subpaths:
+
+\`\`\`ts
+import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
+// or:
+import { PgliteBrowserDatabase } from "@gettersethya/mira/browser/pglite"
+\`\`\`
+
+The page imports \`createBrowserClient\` and \`browserSqliteWasm\`/\`browserPglite\` from \`@gettersethya/mira/browser/client\`. Serve \`wa-sqlite.wasm\` for SQLite WASM, or \`pglite.wasm\`, \`pglite.data\`, and \`initdb.wasm\` for PGlite, next to the emitted worker or preset chunk. A PGlite bundle marks \`node:module\` external; the browser docs have the full worker setup.
+
 ## Not supported combinations
 
 ${bulletList(notSupported)}
 
 ## Where this comes from
 
-This page is generated from \`apps/landing/src/lib/docs/support-matrix.ts\`. The docs check compares the generated page with the data file, verifies that every listed package appears in \`packages/mira/package.json\`, that every supported preset has a source file, and that the version strings appear in the package manifest or \`.github/workflows/ci.yml\`. Run \`pnpm --filter @gettersethya/mira-landing docs:matrix\` after changing the data.
+This page is generated from \`apps/landing/src/lib/docs/support-matrix.ts\`. The docs check compares the generated page with the data file, verifies that every listed package appears in \`packages/mira/package.json\`, that every supported preset has a source file, that every browser preset has an existing \`browserSourceFile\`, and that the version strings appear in the package manifest or \`.github/workflows/ci.yml\`. Run \`pnpm --filter @gettersethya/mira-landing docs:matrix\` after changing the data.
 
 ## Next
 

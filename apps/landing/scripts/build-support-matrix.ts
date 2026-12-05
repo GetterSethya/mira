@@ -28,6 +28,14 @@ for (const row of matrix.databases) {
     errors.push(`${row.name}: missing ${row.sourceFile}`)
   }
 
+  if (row.browserSourceFile !== undefined && !existsSync(join(repoRoot, row.browserSourceFile))) {
+    errors.push(`${row.name}: missing browser source ${row.browserSourceFile}`)
+  }
+
+  if (row.browser === "Supported" && row.browserSourceFile === undefined) {
+    errors.push(`${row.name}: a browser-supported row needs a browserSourceFile`)
+  }
+
   for (const token of row.evidence) {
     if (!evidenceText.includes(token)) {
       errors.push(`${row.name}: version evidence "${token}" is not in the manifest or CI workflow`)
@@ -44,8 +52,8 @@ for (const row of matrix.runtimes) {
 }
 
 const sqliteWasm = matrix.databases.find((row: { name: string }) => row.name === "SQLite WASM")
-if (sqliteWasm === undefined || sqliteWasm.status !== "Not supported") {
-  errors.push("SQLite WASM must stay listed as Not supported until #39 ships")
+if (sqliteWasm === undefined || sqliteWasm.browser !== "Supported") {
+  errors.push("SQLite WASM must list Browser as Supported after #39 ships")
 }
 
 if (errors.length > 0) {

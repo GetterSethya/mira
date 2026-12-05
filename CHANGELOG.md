@@ -29,6 +29,21 @@ published by CI.
   service graph or the SQLite driver. The browser database is origin-local and
   browser-only, and there is no security boundary against same-origin code or the
   device user.
+- **Database-agnostic browser runtime and PGlite preset (#39).** The in-tab
+  runtime now accepts any `BrowserMiraDatabase`; `createBrowserApp` takes a
+  `MiraDatabase`, and the page passes a `BrowserDatabaseOptions` descriptor with
+  an optional database worker, Web Lock, kind, and eviction adapter.
+  `SqliteWasmDatabase` is public on `@gettersethya/mira/browser/sqlite-wasm`, and
+  `PgliteBrowserDatabase` is new on `@gettersethya/mira/browser/pglite` (memory
+  or IndexedDB). The two subpaths keep the drivers out of each other's bundles.
+  `browserSqliteWasm()` and `browserPglite()` are the page helpers; a kind/name
+  handshake, a two-phase worker-kind ack, and a durable-preset lock guard fail
+  boot before an eviction marker can describe the wrong store. `verify:presets`
+  runs SQLite WASM and PGlite in Chrome, and the support matrix gains a Browser
+  column. PGlite needs `pglite.wasm`, `pglite.data`, and `initdb.wasm` served
+  next to its chunk and `node:module` external; the ~17 MB raw / 5.9 MB gzip
+  payload must be compressed and cached in production. PGlite eviction, version,
+  quota, and multi-app work are tracked in #108-#112.
 - **Browser OPFS file storage (#90).** A browser app with a `Field.file()`
   collection field now stores bytes in the Origin Private File System under
   `files/<appId>/` and serves them through the record-addressed
@@ -285,6 +300,13 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Breaking: browser client configuration (#39).** `createBrowserClient` no
+  longer takes `sqliteWorkerUrl` or `lockName`; pass
+  `database: browserSqliteWasm({ workerUrl })` or `database: browserPglite()`.
+  The SQLite preset and worker helper moved from
+  `@gettersethya/mira/browser` to `@gettersethya/mira/browser/sqlite-wasm`. The
+  browser app now takes a `BrowserMiraDatabase`, not a
+  `SqliteWasmDatabaseConfig`.
 - **The thumbnail default changes from Photon to no-op.** The main builder
   imports only `ThumbnailServiceNoopLive` and uses
   `platform.thumbnailLayer ?? ThumbnailServiceNoopLive` when a collection has a

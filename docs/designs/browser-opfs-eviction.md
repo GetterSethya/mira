@@ -16,7 +16,7 @@ The in-tab browser backend stores its SQLite database and uploaded files in the 
 
 This design adds a small piece of durable state outside OPFS, a typed boot decision, and a recovery action. After the first successful OPFS boot, the page writes `localStorage["mira:opfs-initialized:<appId>"]` and the same key in sessionStorage when possible. The value is the configured `databaseName`. On a later boot, the page reads the marker, probes the driver's `opfs/` directory and the app's `files/<appId>/` namespace, and decides one of four cases. A missing marker with no database and no files is a first boot. A marker with no database, or no marker with no database but surviving files, is an eviction. A present database is existing or adoption.
 
-An evicted page starts no worker. `createBrowserClient` rejects with a typed `BrowserEvictionDetectedError` that carries `reset()`. The page shows a visible warning, disables every data control, and offers Reset. Reset reacquires the Web Lock, re-probes the same state, and deletes only when the current state is still evicted. It removes the driver's database directory, the app's file namespace, and the marker, in that order. The page then boots a fresh schema.
+An evicted page opens no database. The request worker starts only to report the preset kind and is terminated before boot; the SQLite worker receives no port. `createBrowserClient` rejects with a typed `BrowserEvictionDetectedError` that carries `reset()`. The page shows a visible warning, disables every data control, and offers Reset. Reset reacquires the Web Lock, re-probes the same state, and deletes only when the current state is still evicted. It removes the driver's database directory, the app's file namespace, and the marker, in that order. The page then boots a fresh schema.
 
 The scope is detection, the warning, and Reset. It does not add usage reporting, automatic reclamation, or a reusable UI component.
 
@@ -48,7 +48,7 @@ Spike S2 reproduced this in Chrome: deleting the driver's `opfs/` directory whil
 - Keep memory mode's data behavior unchanged. The page client validates the app id in both modes.
 - Put the pure decision, marker key and value rule, and ordered reset plan under a TanStack oracle; keep the app-id and database-name guards under unit tests.
 - Put the marker storage and OPFS adapter under Node unit tests with injected ports and under the Chrome eviction smoke.
-- Add a dedicated Chrome eviction smoke that proves first boot, adoption, no rewrite, eviction with no workers, Reset's deletions, file-namespace isolation, marker read failure as a check error with lock release, marker write failure as a visible warning, probe failure with lock release, and no marker after a failed boot.
+- Add a dedicated Chrome eviction smoke that proves first boot, adoption, no rewrite, eviction with no database opened, Reset's deletions, file-namespace isolation, marker read failure as a check error with lock release, marker write failure as a visible warning, probe failure with lock release, and no marker after a failed boot.
 
 ## Non-Goals
 
@@ -98,7 +98,7 @@ No design question is open. Two behaviors are acceptance gates, not measured fac
 ### CUJ 5: Marker failure
 
 - **Given** a browser context where localStorage fails but OPFS works.
-- **When** the marker cannot be read and the database is absent, **then** the client releases the lock and rejects with `BrowserEvictionCheckError`; the page offers Reload and starts no worker.
+- **When** the marker cannot be read and the database is absent, **then** the client releases the lock and rejects with `BrowserEvictionCheckError`; the page offers Reload and opens no database.
 - **When** the marker cannot be read but the database is present, **then** the client adopts the database, serves, and sets `storageWarning`; the page shows the warning.
 - **When** the marker can be read but cannot be written after a successful boot, **then** the app continues serving, `BrowserClient.storageWarning` carries the reason, and the page shows a visible warning. The next boot retries the write.
 
@@ -224,7 +224,7 @@ The database step removes an empty or absent `opfs/` on the eviction path. If th
 - `BrowserStorageResetError { step, message, cause? }`, where `step` is `"lock" | "probe" | "state" | "database" | "files" | "marker"`.
 - `isBrowserEvictionDetectedError(error)` and `isBrowserEvictionCheckError(error)` use the tagged `_tag` and also require the expected fields. They do not use `instanceof`.
 
-`BrowserClient` gains `readonly databaseName: string` and `readonly storageWarning: string | undefined`. The warning is a live getter backed by a mutable field. A `string | undefined` required property avoids the `exactOptionalPropertyTypes` trap. `storageWarning` carries a marker write failure after a successful read and boot, and a marker read failure when the database is present. A read failure with no marker found and no database is a `BrowserEvictionCheckError` and starts no worker. If the database is present, the client adopts it, serves, and sets `storageWarning`; the page shows the warning after `ready`, and the next boot retries the write.
+`BrowserClient` gains `readonly databaseName: string` and `readonly storageWarning: string | undefined`. The warning is a live getter backed by a mutable field. A `string | undefined` required property avoids the `exactOptionalPropertyTypes` trap. `storageWarning` carries a marker write failure after a successful read and boot, and a marker read failure when the database is present. A read failure with no marker found and no database is a `BrowserEvictionCheckError` and opens no database. If the database is present, the client adopts it, serves, and sets `storageWarning`; the page shows the warning after `ready`, and the next boot retries the write.
 
 Marker values are the `databaseName`, not a timestamp. The marker is a same-origin heuristic. Any same-origin script can forge or clear it. It proves only that a previous boot reached ready; it is not integrity evidence. A forged marker with an empty `opfs/` can show the warning, but the attacker already controls the origin.
 
@@ -519,14 +519,14 @@ Show `estimate()` and the persist result.
   - **No rewrite:** install a marker-write counter for both storages in the context, reload, assert zero marker writes and the existing post lists.
   - **Adoption:** clear the marker from both storages and assert both reads are null, reload, assert no eviction and the existing post, and assert both storages hold the marker again.
   - **Marker read failure with an existing database:** in this ordered context, init script throws for both `getItem` calls only on `?markerReadFailDb=1`; navigate with the parameter, assert Ready and the storage warning, and list the existing post; navigate without the parameter and assert Ready and no warning. This runs before any Reset, while rows exist.
-  - **Eviction:** upload an app file, create `files/keep-me`, await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the children of `opfs/` but keep the directory, arm `page.on("worker")` before the navigation, clear the collected worker list immediately before navigating, navigate OPFS, and assert the warning, the evicted status, disabled buttons/inputs/file input, the telemetry gate text, the marker in both storages, zero workers, an empty `opfs/`, and no held `mira-browser-db` lock (poll `navigator.locks.query()` with a bounded timeout).
+  - **Eviction:** upload an app file, create `files/keep-me`, await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the children of `opfs/` but keep the directory, arm `page.on("worker")` before the navigation, clear the collected worker list immediately before navigating, navigate OPFS, and assert the warning, the evicted status, disabled buttons/inputs/file input, the telemetry gate text, the marker in both storages, no database opened, an empty `opfs/`, and no held `mira-browser-db` lock (poll `navigator.locks.query()` with a bounded timeout).
   - **Reset:** click Reset, wait for the reload and Ready, assert the marker in both storages, `opfs/` has entries, `files/example-browser` is absent, `files/keep-me` survives, the list is empty, telemetry reads, and register/login/create succeeds.
   - **Row-4 Reset:** after Reset, upload a file, clear both markers, await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the `opfs/` children, navigate OPFS, assert the warning (no marker, no database, surviving files), click Reset, wait for the reload, and assert the app files are gone and the fresh boot succeeds.
-  - **Marker read failure:** fresh context, init script throws for marker `getItem` in both localStorage and sessionStorage only on a navigation with `?markerReadFail=1`; assert the typed check error, zero workers, no marker in either storage, and no held `mira-browser-db` lock (bounded poll); then navigate without the parameter and assert Ready.
+  - **Marker read failure:** fresh context, init script throws for marker `getItem` in both localStorage and sessionStorage only on a navigation with `?markerReadFail=1`; assert the typed check error, no database opened, no marker in either storage, and no held `mira-browser-db` lock (bounded poll); then navigate without the parameter and assert Ready.
   - **Marker fallback:** fresh context, init script throws only for localStorage marker `setItem`; assert no warning, Ready, the marker in sessionStorage, and no marker in localStorage; await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the `opfs/` children, navigate OPFS, and assert the eviction warning. This proves the fallback and the mixed read.
   - **Marker write failure:** fresh context, init script throws for marker `setItem` in both storages; assert the warning, Ready, and no marker in either.
-  - **Unreadable marker with surviving files:** fresh context, boot OPFS, upload an app file, await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the `opfs/` children, keep `files/example-browser`, navigate OPFS with both `getItem` calls throwing only on `?markerReadFailFiles=1`; assert the typed check error, zero workers, no held `mira-browser-db` lock, and no Reset control. This proves the no-Reset limit.
-  - **Probe failure:** fresh context, init script throws `getDirectory` only on a navigation with `?probeFail=1`; assert the typed failure, zero workers, and no held `mira-browser-db` lock (bounded poll); navigate without the parameter and assert Ready.
+  - **Unreadable marker with surviving files:** fresh context, boot OPFS, upload an app file, await `window.__miraDispose`, navigate to memory, wait Ready (memory), remove the `opfs/` children, keep `files/example-browser`, navigate OPFS with both `getItem` calls throwing only on `?markerReadFailFiles=1`; assert the typed check error, no database opened, no held `mira-browser-db` lock, and no Reset control. This proves the no-Reset limit.
+  - **Probe failure:** fresh context, init script throws `getDirectory` only on a navigation with `?probeFail=1`; assert the typed failure, no database opened, and no held `mira-browser-db` lock (bounded poll); navigate without the parameter and assert Ready.
   - **Failed boot:** fresh context, boot with `?failBoot=1` (detection on), assert the boot fails and neither storage has the marker. The request worker throws before app creation; the SQLite worker may start, but worker ready never resolves, so the marker chained to ready is not written.
   - Log `PASS: browser OPFS eviction smoke`.
 - **Why:** the acceptance claims need a runtime proof that the main feature smoke cannot give without disturbing its data. The ordered context preserves the rows the adoption and no-rewrite checks need; the fresh contexts isolate the failure cases.
@@ -600,7 +600,7 @@ Show `estimate()` and the persist result.
 - **Typecheck:** `pnpm --filter @gettersethya/mira typecheck` (Node, browser DOM, browser worker), `pnpm --filter mira-example-browser typecheck`, and `pnpm -r typecheck`.
 - **Unit:** `pnpm --filter @gettersethya/mira test` for the policy, adapter, bridge, and existing suites.
 - **Oracle:** `pnpm test:oracles`, `pnpm lint:oracles`, and the eviction gap check with zero gaps.
-- **Browser smokes:** `pnpm --filter mira-example-browser smoke` for the existing journeys, and `pnpm --filter mira-example-browser eviction` for the new acceptance. The eviction smoke must prove zero workers on the evicted boot, an empty `opfs/` during that boot, app-file deletion on Reset, `files/keep-me` survival, the read failure with a database warning, the no-database check error, the write warning, probe failure with lock release, and no marker after a failed boot.
+- **Browser smokes:** `pnpm --filter mira-example-browser smoke` for the existing journeys, and `pnpm --filter mira-example-browser eviction` for the new acceptance. The eviction smoke must prove no database opened on the evicted boot, an empty `opfs/` during that boot, app-file deletion on Reset, `files/keep-me` survival, the read failure with a database warning, the no-database check error, the write warning, probe failure with lock release, and no marker after a failed boot.
 - **Docs:** `pnpm --filter @gettersethya/mira-landing docs:matrix` and `pnpm --filter @gettersethya/mira-landing check:docs`. `docs:api` does not generate the browser entry; the browser exports are documented by hand.
 - **Lint:** `pnpm lint`. No new warnings and no suppressions.
 - **CI:** the `Browser smoke` workflow runs both smokes. No new workflow file.
@@ -610,18 +610,18 @@ Show `estimate()` and the persist result.
 | Acceptance | Evidence |
 |---|---|
 | First boot writes the marker | Eviction smoke: clear marker, boot, assert the marker value and `opfs/` entries. |
-| Deleted database with marker shows the warning and does not write | Eviction smoke: remove `opfs/` children, reload, assert warning, disabled controls, telemetry gate, zero workers, empty `opfs/`. |
+| Deleted database with marker shows the warning and does not write | Eviction smoke: remove `opfs/` children, reload, assert warning, disabled controls, telemetry gate, no database opened, empty `opfs/`. |
 | Reset clears the marker and writes a fresh schema | Eviction smoke: Reset, Ready, marker rewritten, empty list, telemetry read, create. |
 | Existing database without a marker is adopted | Eviction smoke: clear both marker storages, reload, list existing rows, both storages written. |
 | Existing marker is not rewritten | Eviction smoke: both-storage marker-write counter is zero on a normal reload. |
-| Telemetry reads and writes follow the gate | No worker on the evicted boot; the page disables and gates telemetry; Reset reads the fresh telemetry tables. |
+| Telemetry reads and writes follow the gate | No database opens on the evicted boot; the page disables and gates telemetry; Reset reads the fresh telemetry tables. |
 | Reset removes the app files and preserves another namespace | Eviction smoke: `files/example-browser` absent, `files/keep-me` present. |
 | No-marker files-evidence Reset works | Eviction smoke: clear both markers, remove `opfs/`, keep app files, see the warning, Reset, app files gone. |
-| Marker read failure fails closed and releases the lock | Fresh context with both `getItem` calls throwing and no database; typed check error, zero workers, no marker; bounded lock poll; reload succeeds. |
+| Marker read failure fails closed and releases the lock | Fresh context with both `getItem` calls throwing and no database; typed check error, no database opened, no marker; bounded lock poll; reload succeeds. |
 | Marker read failure with a present database adopts and warns | Ordered context with both `getItem` calls throwing; Ready, storage warning, existing rows list. |
-| Unreadable marker with surviving files fails closed without Reset | Fresh context with both `getItem` calls throwing, no `opfs/`, surviving app files; typed check error, zero workers, no Reset control. |
+| Unreadable marker with surviving files fails closed without Reset | Fresh context with both `getItem` calls throwing, no `opfs/`, surviving app files; typed check error, no database opened, no Reset control. |
 | Marker write failure is visible | Fresh context with both `setItem` calls throwing; warning visible, Ready, no marker in either storage. |
-| Probe failure fails closed and releases the lock | Fresh context with a throwing `getDirectory`; typed failure, zero workers; bounded lock poll; reload succeeds. |
+| Probe failure fails closed and releases the lock | Fresh context with a throwing `getDirectory`; typed failure, no database opened; bounded lock poll; reload succeeds. |
 | A failed boot does not write the marker | Fresh context with `?failBoot=1`; boot fails, no marker in either storage. |
 
 ## Spike Evidence
