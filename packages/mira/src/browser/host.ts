@@ -10,6 +10,31 @@ export class BrowserUnsupportedFeatureError extends Data.TaggedError("BrowserUns
   readonly message: string
 }> {}
 
+/** Raised when a durable browser preset boots without the page Web Lock. */
+export class BrowserDatabaseLockRequiredError extends Data.TaggedError(
+  "BrowserDatabaseLockRequiredError"
+)<{
+  readonly message: string
+}> {}
+
+/** Raised when the page descriptor and the request worker disagree about the store. */
+export class BrowserDatabaseKindMismatchError extends Data.TaggedError(
+  "BrowserDatabaseKindMismatchError"
+)<{
+  readonly expected: string
+  readonly received: string
+  readonly message: string
+}> {}
+
+/** Raised when the page database name and the preset's named store disagree. */
+export class BrowserDatabaseNameMismatchError extends Data.TaggedError(
+  "BrowserDatabaseNameMismatchError"
+)<{
+  readonly expected: string
+  readonly received: string
+  readonly message: string
+}> {}
+
 /** Raised when persisted telemetry is requested but not configured. */
 export class BrowserTelemetryUnavailableError extends Data.TaggedError(
   "BrowserTelemetryUnavailableError"

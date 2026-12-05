@@ -8,11 +8,17 @@
  * Worker side:
  * ```ts
  * import { createBrowserApp, startRequestWorker } from "@gettersethya/mira/browser"
+ * import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
  *
  * startRequestWorker(self, {
- *   createApp: ({ port }) => createBrowserApp({
- *     appId: "example",
- *     database: port === undefined ? { mode: "memory" } : { mode: "opfs", worker: port },
+ *   createApp: ({ appId, databaseName, databaseKind, locked, port }) => createBrowserApp({
+ *     appId,
+ *     databaseName,
+ *     databaseKind,
+ *     lockHeld: locked === true,
+ *     database: port === undefined
+ *       ? SqliteWasmDatabase({ mode: "memory" })
+ *       : SqliteWasmDatabase({ mode: "opfs", worker: port, databaseName }),
  *     collections: [Posts],
  *     rules: [postRules]
  *   })
@@ -21,12 +27,13 @@
  *
  * Page side:
  * ```ts
- * import { createBrowserClient } from "@gettersethya/mira/browser/client"
+ * import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
  *
  * const client = await createBrowserClient({
  *   appId: "example",
- *   requestWorkerUrl: new URL("./request-worker.js", import.meta.url),
- *   sqliteWorkerUrl: new URL("./sqlite-worker.js", import.meta.url)
+ *   databaseName: "example",
+ *   database: browserSqliteWasm({ workerUrl: new URL("./sqlite-worker.js", import.meta.url) }),
+ *   requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
  * })
  * ```
  */
@@ -41,6 +48,9 @@ export type { BrowserTelemetryQuery } from "./telemetry.js"
 export { createBrowserApp } from "./app.js"
 export {
   assertBrowserHost,
+  BrowserDatabaseKindMismatchError,
+  BrowserDatabaseLockRequiredError,
+  BrowserDatabaseNameMismatchError,
   BrowserTelemetryQuotaError,
   BrowserTelemetryRequestError,
   BrowserTelemetryUnavailableError,
@@ -48,8 +58,19 @@ export {
 } from "./host.js"
 export type { RuleBinding } from "@/app/define-rule.js"
 export { defineRule } from "@/app/define-rule.js"
-export type { BrowserClient, BrowserClientConfig, BrowserFileFetchOptions, ClearFilesResult } from "./client.js"
-export { createBrowserClient } from "./client.js"
+export type {
+  BrowserDatabaseKind,
+  BrowserDatabaseOptions,
+  BrowserDatabasePlan,
+  BrowserMiraDatabase,
+  PgliteBrowserConfig
+} from "./database-plan.js"
+export { planBrowserDatabase, pgliteDataDir } from "./database-plan.js"
+export type {
+  BrowserEvictionAdapter,
+  BrowserEvictionResetOptions,
+  EvictionPresence
+} from "@/storage/eviction-adapter-types.js"
 export {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
   DEFAULT_BROWSER_MAX_FILE_BYTES,
@@ -58,15 +79,8 @@ export {
 } from "./config.js"
 export type { BrowserStorageOptions } from "./storage.js"
 export { BrowserStorage, makeBrowserStorage } from "./storage.js"
-export type { RequestWorkerOptions, SqliteWorkerOptions, WorkerScope } from "./worker.js"
-export { startRequestWorker, startSqliteWorker } from "./worker.js"
-
-export type {
-  SqliteWasmDatabaseConfig,
-  SqliteWasmMemoryConfig,
-  SqliteWasmOpfsConfig
-} from "@/databases/sqlite-wasm.js"
-export { SqliteWasmDatabase } from "@/databases/sqlite-wasm.js"
+export type { RequestWorkerOptions, WorkerScope } from "./worker.js"
+export { startRequestWorker } from "./worker.js"
 export {
   BrowserMailUnsupportedError,
   BrowserPlatform,

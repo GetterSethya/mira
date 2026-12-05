@@ -1,7 +1,7 @@
-import { Effect, Option, Schema } from "effect"
-import { OpfsWorker } from "@effect/sql-sqlite-wasm"
+import { Option, Schema } from "effect"
 
 import type { BrowserApp } from "./app.js"
+import { errorTag, errorText, readPort } from "./worker-messages.js"
 import {
   BridgeRequestSchema,
   BridgeTelemetryMaintainSchema,
@@ -21,9 +21,12 @@ export interface WorkerScope {
 }
 
 export interface RequestWorkerOptions {
-  /** Build the app after the page has transferred the SQLite port, if any. */
+  /** Build the app after the page has transferred the database port, if any. */
   createApp(init: {
     appId: string
+    databaseName?: string
+    databaseKind?: string
+    locked?: boolean
     port?: MessagePort
     maxUploadBytes?: number
     maxStoreBytes?: number
@@ -42,40 +45,11 @@ const readNumber = (value: unknown, key: string): number | undefined => {
   return typeof field === "number" ? field : undefined
 }
 
-const readPort = (value: unknown): MessagePort | undefined => {
+const readBoolean = (value: unknown, key: string): boolean | undefined => {
   if (typeof value !== "object" || value === null) return undefined
-  const port: unknown = Reflect.get(value, "port")
-  return port instanceof MessagePort ? port : undefined
+  const field: unknown = Reflect.get(value, key)
+  return typeof field === "boolean" ? field : undefined
 }
-
-const errorTag = (error: unknown) => {
-  if (typeof error === "object" && error !== null) {
-    const tag: unknown = Reflect.get(error, "_tag")
-    if (typeof tag === "string") return tag
-  }
-  return error instanceof Error ? error.name : "Error"
-}
-
-/**
- * The driver wraps the useful SQLite message a few levels down, for example
- * `SqlError -> ConstraintError -> { message: "UNIQUE constraint failed: ..." }`.
- * Walk the cause chain so the worker reports the specific failure, not only the
- * generic "Failed to execute statement" wrapper.
- */
-const deepestMessage = (error: unknown): string | undefined => {
-  let current: unknown = error
-  let last: string | undefined
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) break
-    const message: unknown = Reflect.get(current, "message")
-    if (typeof message === "string" && message.length > 0) last = message
-    current = Reflect.get(current, "cause")
-  }
-  return last
-}
-
-const errorText = (error: unknown) =>
-  deepestMessage(error) ?? (error instanceof Error ? error.message : String(error))
 
 /**
  * Wire a `BrowserApp` to a dedicated worker's message port.
@@ -90,26 +64,40 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
   const inflight = new Map<number, AbortController>()
   let queue: Promise<void> = Promise.resolve()
   let draining = false
+  let proceedResolve: (() => void) | undefined
 
   const boot = (
     appId: string,
+    databaseName: string | undefined,
+    databaseKind: string | undefined,
+    locked: boolean | undefined,
     port: MessagePort | undefined,
     maxUploadBytes: number | undefined,
     maxStoreBytes: number | undefined
   ): Promise<BrowserApp> => {
     if (booting !== undefined) return booting
+    const proceed = new Promise<void>((resolve) => {
+      proceedResolve = resolve
+    })
     booting = Promise.resolve()
       .then(() =>
         options.createApp({
           appId,
+          ...(databaseName === undefined ? {} : { databaseName }),
+          ...(databaseKind === undefined ? {} : { databaseKind }),
+          ...(locked === undefined ? {} : { locked }),
           ...(port === undefined ? {} : { port }),
           ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
           ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
         })
       )
-      .then((created) => created.ready.then(() => created))
       .then((created) => {
         app = created
+        scope.postMessage({ type: "database-kind", kind: created.databaseKind })
+        return proceed.then(() => created)
+      })
+      .then((created) => created.ready.then(() => created))
+      .then((created) => {
         scope.postMessage({ type: "ready" })
         return created
       })
@@ -211,9 +199,20 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         scope.postMessage({ type: "error", error: { tag: "BrowserBootError", message: "Missing appId" } })
         return
       }
-      void boot(appId, readPort(data), readNumber(data, "maxUploadBytes"), readNumber(data, "maxStoreBytes")).catch(
-        () => undefined
-      )
+      void boot(
+        appId,
+        readString(data, "databaseName"),
+        readString(data, "databaseKind"),
+        readBoolean(data, "locked"),
+        readPort(data),
+        readNumber(data, "maxUploadBytes"),
+        readNumber(data, "maxStoreBytes")
+      ).catch(() => undefined)
+      return
+    }
+
+    if (type === "proceed") {
+      proceedResolve?.()
       return
     }
 
@@ -225,6 +224,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
 
     if (type === "drain") {
       draining = true
+      proceedResolve?.()
       queue = queue.then(async () => {
         const current = booting === undefined ? app : await booting.catch(() => undefined)
         await current?.dispose()
@@ -288,31 +288,5 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
         const id = readNumber(data, "id")
         if (id !== undefined) scope.postMessage(toBridgeError(id, error))
       })
-  }
-}
-
-export interface SqliteWorkerOptions {
-  readonly dbName: string
-}
-
-/**
- * Run the OPFS SQLite worker the page created.
- *
- * The page posts `{ port }` and the worker hands the port to the driver's
- * access-handle pool. The database name is origin-local.
- */
-export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptions): void => {
-  scope.onmessage = (event: MessageEvent) => {
-    const port = readPort(event.data)
-    if (port === undefined) return
-    void Effect.runPromise(OpfsWorker.run({ dbName: options.dbName, port })).catch((error: unknown) => {
-      scope.postMessage({
-        type: "error",
-        error: {
-          tag: errorTag(error),
-          message: errorText(error)
-        }
-      })
-    })
   }
 }

@@ -40,6 +40,8 @@
     "src/browser",
     "src/platforms/browser.ts",
     "src/storage/browser.ts",
-    "src/databases/sqlite-wasm.ts"
+    "src/databases/sqlite-wasm.ts",
+    "src/databases/sqlite-wasm-worker.ts",
+    "src/databases/pglite-browser.ts"
   ]
 }

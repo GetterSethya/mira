@@ -10,6 +10,8 @@ import {
   DEFAULT_BROWSER_MAX_STORE_BYTES,
   DEFAULT_BROWSER_MAX_UPLOAD_BYTES
 } from "@/browser/config.js"
+import type { BrowserMiraDatabase } from "@/browser/database-plan.js"
+import { checkDatabaseBinding } from "@/browser/database-plan.js"
 import { assertBrowserFileCollections } from "@/browser/guards.js"
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import { makeBrowserStorage } from "@/browser/storage.js"
@@ -21,13 +23,14 @@ import type {
   TelemetryLogPage,
   TelemetrySpanPage
 } from "@/telemetry/store.js"
-import type { SqliteWasmDatabaseConfig } from "@/databases/sqlite-wasm.js"
-import { SqliteWasmDatabase } from "@/databases/sqlite-wasm.js"
 import { emailOptionsOf } from "@/http/auth-email.js"
 import { BrowserBootError } from "@/http/bridge.js"
 import { MAX_BRIDGE_BODY_BYTES } from "@/http/bridge.js"
 import {
   assertBrowserHost,
+  BrowserDatabaseKindMismatchError,
+  BrowserDatabaseLockRequiredError,
+  BrowserDatabaseNameMismatchError,
   BrowserTelemetryUnavailableError,
   BrowserUnsupportedFeatureError
 } from "@/browser/host.js"
@@ -83,8 +86,21 @@ export interface CreateBrowserAppConfig {
   readonly appId: string
   /** Allow a non-loopback hostname. This is an accident guard, not a boundary. */
   readonly allowPublicOrigin?: boolean
-  /** Memory or OPFS SQLite. OPFS needs the transferred SQLite worker port. */
-  readonly database: SqliteWasmDatabaseConfig
+  /** A browser-capable database preset. Memory, SQLite WASM, PGlite, or custom. */
+  readonly database: BrowserMiraDatabase
+  /**
+   * Set by the request worker from the page init message. A durable preset
+   * requires the page Web Lock; the page descriptors set it.
+   */
+  readonly lockHeld?: boolean
+  /**
+   * Set by the request worker from the page init message. Must match the
+   * preset's `browser.kind` and named store; a mismatch fails boot before a
+   * marker is written.
+   */
+  readonly databaseKind?: string
+  /** Set by the request worker from the page init message. */
+  readonly databaseName?: string
   readonly collections: ReadonlyArray<AnyCollectionDef>
   readonly rules?: ReadonlyArray<RuleBinding>
   readonly migrations?: MigrateOptions
@@ -113,6 +129,8 @@ export interface CreateBrowserAppConfig {
  */
 export interface BrowserApp {
   readonly appId: string
+  /** The preset's store kind, reported to the page before `ready`. */
+  readonly databaseKind: string
   /** Resolves after the first handler request, which forces the layer build. */
   readonly ready: Promise<void>
   fetch(request: Request): Promise<Response>
@@ -196,13 +214,13 @@ const hasOpfsCapability = (): boolean => {
  *
  * The app serves the same collection routes as the server, minus files, email
  * auth, and admin routes. Booting this function does not start a worker: the
- * caller creates the request worker and, for OPFS, the SQLite worker plus the
- * `MessageChannel`, then passes the port here.
+ * caller creates the request worker and, for a database that needs one, the
+ * database worker plus the `MessageChannel`, then passes the port here.
  *
  * @example
  * const app = await createBrowserApp({
  *   appId: "example",
- *   database: { mode: "memory" },
+ *   database: SqliteWasmDatabase({ mode: "memory" }),
  *   collections: [Posts],
  *   rules: [postRules],
  *   telemetry: { mode: "shared" }
@@ -234,7 +252,37 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
   }
   const maxStoreBytes = config.maxStoreBytes ?? DEFAULT_BROWSER_MAX_STORE_BYTES
   const hasFileFields = collectionsHaveFileFields(collections)
-  const storageAvailable = config.database.mode === "memory" || hasOpfsCapability()
+  const durable = config.database.browser.durable
+  const binding = checkDatabaseBinding(config.database.browser, {
+    ...(config.databaseKind === undefined ? {} : { kind: config.databaseKind }),
+    ...(config.databaseName === undefined ? {} : { name: config.databaseName })
+  })
+  if (binding?.tag === "kind") {
+    throw new BrowserDatabaseKindMismatchError({
+      expected: binding.expected,
+      received: binding.received,
+      message:
+        `The page descriptor is "${binding.received}" but the request worker built "${binding.expected}". ` +
+        "Use the matching page helper."
+    })
+  }
+  if (binding?.tag === "name") {
+    throw new BrowserDatabaseNameMismatchError({
+      expected: binding.expected,
+      received: binding.received,
+      message:
+        `The preset opens "${binding.expected}" but the page describes "${binding.received}". ` +
+        "Use the same databaseName in the preset, the page, and the SQLite worker."
+    })
+  }
+  if (durable && config.lockHeld !== true) {
+    throw new BrowserDatabaseLockRequiredError({
+      message:
+        "A durable browser database requires the page Web Lock. " +
+        "Use browserSqliteWasm() or browserPglite() for the page descriptor."
+    })
+  }
+  const storageAvailable = !durable || hasOpfsCapability()
   assertBrowserFileCollections({
     collections,
     auth,
@@ -243,14 +291,15 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
     storageAvailable
   })
 
-  // The OPFS tree opens nothing until the first file operation; the memory
-  // tree matches the memory database's lifetime.
-  const tree = config.database.mode === "opfs" ? makeOpfsFileTree() : makeMemoryFileTree()
+  // A durable preset keeps files in OPFS; an ephemeral preset matches the
+  // memory database's lifetime. The tree opens nothing until the first file
+  // operation.
+  const tree = durable ? makeOpfsFileTree() : makeMemoryFileTree()
   const { storage, store } = makeBrowserStorage({ appId: config.appId, tree, maxStoreBytes })
 
   const builder = Mira.builder()
     .platform(BrowserPlatform)
-    .database(SqliteWasmDatabase(config.database))
+    .database(config.database)
     .storage(storage)
     .collections(collections)
     .rules(rules)
@@ -318,6 +367,7 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
 
   return {
     appId: config.appId,
+    databaseKind: config.database.browser.kind,
     ready,
     fetch: (request) => webHandler.handler(request),
     dispose: () => webHandler.dispose(),

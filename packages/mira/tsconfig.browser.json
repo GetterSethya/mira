@@ -14,6 +14,8 @@
     "src/storage/paths.ts",
     "src/storage/quota.ts",
     "src/databases/sqlite-wasm.ts",
+    "src/databases/sqlite-wasm-worker.ts",
+    "src/databases/pglite-browser.ts",
     "src/http/bridge.ts"
   ],
   "exclude": ["node_modules", "dist", "tests"]
