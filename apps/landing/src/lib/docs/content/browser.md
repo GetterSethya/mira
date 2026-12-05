@@ -185,7 +185,7 @@ const Posts = BaseCollection.define("posts", {
 - Other storage I/O: `502 { error: "storage_error", reason }`.
 - Missing key or record: `404`.
 
-The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered to one quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` and the page's **Clear all files** action delete `files/<appId>/` and reset usage. That is destructive: it also deletes files that surviving records still reference, and those reads return 404. It does not clear the database. #92 owns automatic eviction detection, usage display, and Reset.
+The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered to one quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` and the page's **Clear all files** action delete `files/<appId>/` and reset usage. That is destructive: it also deletes files that surviving records still reference, and those reads return 404. It does not clear the database. Eviction detection, the warning, and Reset ship in #92, and Reset also deletes this namespace. Usage display remains a follow-up.
 
 **Protected files.** A protected field requires `auth: "bearer"` and a collection `view` rule. Mint a five-minute token with `POST /api/files/token` and pass it to `BrowserClient.fetchFile`:
 
@@ -269,7 +269,7 @@ const deleted = await client.telemetry.maintain({ olderThanDays: 30 })
 - Caps are enforced on write: 10,000 log rows and 5,000 span rows, oldest first. A failed trim leaves the rows for the next append.
 - `maintain()` is manual because the browser has no daily cron. One call deletes at most 1,000 rows from each table; repeat it if you need a full pass.
 - A quota failure is a typed `TelemetryQuotaExceededError` in the store. The worker drops that batch and keeps serving. A quota failure during boot degrades to console telemetry instead of taking the app down.
-- If the origin is evicted, the next boot starts from an empty database and the migrator recreates the schema. The app never falls back to memory. A marker, visible warning, and Reset flow are tracked in [#92](https://github.com/GetterSethya/mira/issues/92).
+- If the origin is evicted, the next boot starts no worker: `createBrowserClient` rejects with `BrowserEvictionDetectedError` instead of starting an empty database, and the page shows the warning and Reset. The marker, visible warning, and Reset ship in [#92](https://github.com/GetterSethya/mira/issues/92); see [Eviction and Reset](#eviction-and-reset).
 
 Mounted routes are list, view, create, update, delete, and `POST`/`PATCH`/`DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`. With `auth: "bearer"`, the four password session routes are also mounted.
 
@@ -281,8 +281,42 @@ OPFS survives reloads, but it is still subject to browser quota and eviction. Tr
 - Call `navigator.storage.estimate()` at boot and log or display the usage and quota. A demo dataset should stay well below the reported quota.
 - If a write fails with a quota error, surface it and stop the write. Do not retry in a loop and do not switch to memory. Telemetry follows the same rule: it drops the failed batch and keeps the app serving.
 - `navigator.storage.estimate()` is a guide, not an enforcement point. DevTools quota overrides may not be reflected there, so treat a failed write as the source of truth.
-- If OPFS is missing or fails to open, the page should show a visible warning and disable writes until the user clicks Reset. That flow is tracked in [#92](https://github.com/GetterSethya/mira/issues/92) and is not in the current slice.
-- If the database disappears after it was initialized, the page should report an eviction instead of a first boot. The marker and warning are part of [#92](https://github.com/GetterSethya/mira/issues/92).
+- If OPFS is missing or fails to open, `createBrowserClient` rejects with `BrowserEvictionCheckError` and the page offers Reload, not Reset; see [Eviction and Reset](#eviction-and-reset).
+- If the database disappears after it was initialized, the page reports an eviction instead of a first boot. The marker and warning ship in [#92](https://github.com/GetterSethya/mira/issues/92); see [Eviction and Reset](#eviction-and-reset).
+
+### Eviction and Reset
+
+The page records that an OPFS boot succeeded in `localStorage` and `sessionStorage` under `mira:opfs-initialized:<appId>`. The value is the configured `databaseName`, which defaults to `appId` and must match `[a-z0-9._-]{1,64}`. Pass the same value to the SQLite worker: the marker binds one logical database to the app, so a second page client with a different name fails closed with `BrowserEvictionCheckError` instead of reusing the marker.
+
+On boot, `createBrowserClient` reads the marker and probes presence of the driver's `opfs/` directory and the app's `files/<appId>/` namespace without creating either. It then takes one of five paths:
+
+| Marker | `opfs/` | `files/<appId>/` | Decision | Action |
+|---|---|---|---|---|
+| present | entries | any | existing | Start the workers and do not rewrite the marker. |
+| present | empty or absent | any | evicted | Start no worker; reject with `BrowserEvictionDetectedError`. |
+| absent | entries | any | adopt | Start the workers and write the marker after `ready`. |
+| absent | empty or absent | entries | evicted | Start no worker; surviving files are evidence of a prior app. |
+| absent | empty or absent | empty or absent | first boot | Start the workers and write the marker after `ready`. |
+
+An evicted boot starts neither worker, so collection requests, file routes, and telemetry reads and writes have no client to run through. `BrowserEvictionDetectedError` carries `reset()` and a message that names the app and database without claiming a cause.
+
+`reset()` is the only recovery entry point. It reacquires the Web Lock, re-runs the probe, and proceeds only when the current state is still evicted. It deletes the driver's `opfs/` directory, the app's `files/<appId>/` namespace, and the marker, in that order; `files/` entries for another app survive. The page then calls `location.reload()`, which destroys the old client, acquires the lock fresh, writes the marker, and creates a new schema including the shared telemetry tables. Reset is destructive: rows and app files that survive a partial eviction are deleted too. A `BrowserStorageResetError` names the failing step (`lock`, `probe`, `state`, `database`, `files`, or `marker`) and leaves the marker last, so a retry still sees the eviction when an earlier step fails.
+
+The other boot failures offer Reload, not Reset:
+
+- An unreadable marker with no database, a failed probe, or a marker that names a different database rejects with `BrowserEvictionCheckError`. The page shows the message and a Reload control, keeps writes disabled, and starts no worker.
+- An unreadable marker with a present database adopts the database and serves; `BrowserClient.storageWarning` carries the read failure and the page shows a visible warning. The next boot retries the write.
+- A marker write failure after a successful boot keeps the app serving with a visible `storageWarning`; the next boot retries the write.
+
+The marker is a same-origin heuristic, not integrity evidence. Any script on the origin can read, forge, or clear it, and the probe checks presence only. Detection has these limits:
+
+- A partial eviction or a leftover placeholder in `opfs/` can be a false negative. Checking schema integrity needs a database open and is out of scope.
+- If the browser clears OPFS, `localStorage`, and `sessionStorage` together and the app never wrote files, the next boot is a first boot with no signal.
+- Clearing one marker storage is covered by the other. Clearing both is covered by the files row for an app that wrote files.
+- A database evicted before this feature shipped has no marker and cannot be detected retroactively.
+- Eviction is detected at boot only. A running tab sees the normal write errors, not an eviction warning.
+
+One app and one logical database per origin are supported. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. Usage display and automatic reclamation remain follow-ups; this slice adds detection, the warning, and Reset.
 
 The client does not silently fall back to memory. Memory mode is chosen only when the page omits `sqliteWorkerUrl` and the request worker receives no port.
 
@@ -307,7 +341,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#32](https://github.com/GetterSethya/mira/issues/32): browser runtime support and the scope decision.
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
-- [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset.
+- [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
 The browser runtime is `Limited` in the support matrix: the client SDK is supported today, while the in-tab backend is scoped in #32 and not shipped for production use.

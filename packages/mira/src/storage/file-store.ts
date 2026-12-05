@@ -8,7 +8,8 @@
  */
 import { Data, Effect, Ref, Result, Stream } from "effect"
 
-import { assertAppId, DEFAULT_BROWSER_MAX_STORE_BYTES } from "@/browser/config.js"
+import { DEFAULT_BROWSER_MAX_STORE_BYTES } from "@/browser/config.js"
+import { assertAppId, FILE_NAMESPACE_ROOT } from "@/storage/paths.js"
 import { isQuotaError } from "@/storage/quota.js"
 import { FileStorageError, FileStorageNotFound } from "@/storage/storage.js"
 
@@ -88,8 +89,6 @@ export interface BrowserFileStore {
   /** Delete every file under `files/<appId>/` and return the deleted count. */
   clear(): Effect.Effect<number, FileStorageError>
 }
-
-const APP_DIRECTORY = "files"
 
 const BUDGET_REASON = "file store budget exceeded; clear files to reclaim space"
 
@@ -193,10 +192,10 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
   const resolveAppDirectory = (create: boolean): Effect.Effect<DirectoryNode, FileTreeFailure> =>
     Effect.gen(function* () {
       const root = yield* treeCall("open tree root", () => tree.root())
-      const files = yield* treeCall(`open ${APP_DIRECTORY}`, () =>
-        root.directory(APP_DIRECTORY, create)
+      const files = yield* treeCall(`open ${FILE_NAMESPACE_ROOT}`, () =>
+        root.directory(FILE_NAMESPACE_ROOT, create)
       )
-      return yield* treeCall(`open ${APP_DIRECTORY}/${appId}`, () =>
+      return yield* treeCall(`open ${FILE_NAMESPACE_ROOT}/${appId}`, () =>
         files.directory(appId, create)
       )
     })

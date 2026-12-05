@@ -87,7 +87,7 @@ Verified against the worktree:
 | OPFS ownership | `FileSystemSyncAccessHandle` exists only in dedicated workers. | The database owner is a dedicated worker. A Service Worker can only proxy to it. |
 | Cookies | `Set-Cookie` is a forbidden response header on a synthetic `Response`. | No browser-only host can mint an `HttpOnly` cookie. |
 | Password hashing | Web Crypto has PBKDF2, not scrypt or Argon2id. | A browser adapter is required, and existing scrypt rows need a migration or reset. |
-| Storage durability | OPFS survives reloads but is subject to eviction. | Call `navigator.storage.persist()` and document denial and eviction. |
+| Storage durability | OPFS survives reloads but is subject to eviction. | Call `navigator.storage.persist()` and document denial and eviction. #92 ships the eviction marker, warning, and Reset; partial eviction, cleared markers, and in-session eviction remain limits. |
 | Node globals | `Buffer` is used on the create and config paths. | A `node:` import scan is not enough; the boot path must run. |
 | WASM journal | The OPFS VFS is a rollback-journal VFS with no shared-memory API. | The browser preset must not assume WAL and must report the real journal mode. |
 | Package entry | The root entry re-exports the Node platform and all database presets. | The browser surface needs its own `./browser` subpath. |
@@ -150,7 +150,7 @@ v1 never promises that a browser-created database can be opened by Node or Bun.
 - The normal demo passes `migrations: { allowDestructive: false }`. The #89 rebuild verification passes `true` only on the boots that change a column, and only against a disposable verification database. The S2b harness set it directly.
 - OPFS mode uses an origin-wide Web Lock named `mira-browser-db` with `navigator.locks.request(name, { ifAvailable: true }, ...)`. The page acquires the lock before it starts the SQLite worker and releases it on `pagehide` or `dispose`. The SQLite worker never acquires the lock. A second tab shows a blocked state and does not start the worker. The #89 verification derives a lock name from its disposable verification database; that is a test-harness exception, not a supported multi-app mode, and concurrent coexistence with a demo tab is not tested.
 - On a bfcache `pageshow` with `event.persisted`, the page disposes the worker and shows a reload prompt. It never keeps the database open after a restore.
-- If OPFS fails or is evicted, the app does not silently fall back to memory. It shows a visible warning and does not write until the user clicks Reset; Reset creates a fresh schema. The page sets `localStorage["mira:opfs-initialized:<appId>"]` after the first successful OPFS boot; if the OPFS database is missing while that marker exists, the page reports an eviction instead of a first boot.
+- If OPFS fails or is evicted, the app does not silently fall back to memory. The marker, visible warning, and Reset ship in #92; see `docs/designs/browser-opfs-eviction.md`. The page writes `mira:opfs-initialized:<appId>` with the configured `databaseName` after the first successful OPFS boot, starts no worker when a marker exists without a database (or app files survive with neither), and Reset re-probes under the Web Lock before deleting `opfs/`, `files/<appId>/`, and the marker. Reset creates a fresh schema.
 
 ### v1 storage: browser storage preset
 
@@ -386,7 +386,7 @@ These become sub-issues under #32 only when a spike fails or a decision proves u
 
 ### Known gaps outside v1
 
-These are constraints, not slice blockers, and do not need a spike or a sub-issue under #32: S3 storage, SMTP and email flows, thumbnails, dashboard SPA hosting, crons, multi-tab writes, `HttpOnly` cookies, and Firefox/Safari support. File storage is no longer a gap: it ships in #90, with its limits, budget, clearFiles recovery, and #92 dependency recorded in `docs/designs/browser-opfs-files.md`.
+These are constraints, not slice blockers, and do not need a spike or a sub-issue under #32: S3 storage, SMTP and email flows, thumbnails, dashboard SPA hosting, crons, multi-tab writes, `HttpOnly` cookies, and Firefox/Safari support. File storage is no longer a gap: it ships in #90, with its limits, budget, and clearFiles recovery recorded in `docs/designs/browser-opfs-files.md`. The eviction marker, warning, and Reset ship in #92; see `docs/designs/browser-opfs-eviction.md`. Usage display and automatic reclamation remain follow-ups.
 
 ## Acceptance Criteria
 

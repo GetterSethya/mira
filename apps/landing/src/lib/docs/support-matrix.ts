@@ -51,7 +51,7 @@ export const runtimes: ReadonlyArray<RuntimeRow> = [
     name: "Browser",
     status: "Limited",
     version: "-",
-    notes: "Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery; eviction and reclamation are tracked in #92. Client SDK remains supported.",
+    notes: "Server runtime scoped as an in-tab backend in #32; Chromium 121+ policy floor, tested on 158; not shipped; no security boundary; not for production data. Persisted telemetry on OPFS is opt-in in #88. Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up. Client SDK remains supported.",
     evidence: []
   }
 ]
@@ -243,7 +243,7 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
 
 export const notSupported: ReadonlyArray<string> = [
   "**Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.",
-  "**Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, persisted telemetry is opt-in in #88, and files are OPFS-backed with a 32 MiB per-app budget and an explicit clearFiles recovery. Eviction and reclamation are tracked in #92.",
+  "**Browser server runtime.** Browsers get the client SDK today. An in-tab server runtime is scoped in #32 and not shipped; it has no security boundary and is not for production data; OPFS is the persistence path, persisted telemetry is opt-in in #88, and files are OPFS-backed with a 32 MiB per-app budget and an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.",
   "**SQLite WASM.** No package dependency and no preset yet. #39 follows the #32 scope decision.",
   "**Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.",
   "**Dedicated telemetry on file-backed PGlite.** A second instance on the same `dataDir` is unsafe, so the layer refuses it. Use shared storage or `memory://`.",
@@ -287,7 +287,7 @@ export function renderSupportMatrix() {
 
 ${runtimeTable()}
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery; #92 owns eviction and reclamation.
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK today; the in-tab server runtime is scoped in #32 and not shipped. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
 
 ## Databases
 

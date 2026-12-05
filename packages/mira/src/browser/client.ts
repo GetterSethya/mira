@@ -33,9 +33,46 @@ export {
 } from "./config.js"
 
 import { assertBrowserHost } from "./host.js"
+import { assertAppId } from "./config.js"
+import {
+  BrowserEvictionCheckError,
+  BrowserEvictionDetectedError,
+  probeOpfs,
+  resetBrowserStorage,
+  type OpfsPresence
+} from "./eviction-adapter.js"
+import { makeOpfsFileTree } from "./opfs-tree.js"
+import { assertDatabaseName } from "@/storage/paths.js"
+import {
+  decideOpfsBoot,
+  markerMatchesDatabase,
+  readEvictionMarker,
+  shouldWriteMarker,
+  writeEvictionMarker,
+  type OpfsBootDecision,
+  type StorageLike
+} from "@/storage/eviction-policy.js"
+
+export {
+  BrowserEvictionCheckError,
+  BrowserEvictionDetectedError,
+  BrowserStorageResetError,
+  isBrowserEvictionCheckError,
+  isBrowserEvictionDetectedError
+} from "./eviction-adapter.js"
 
 export interface BrowserClientConfig {
   readonly appId: string
+  /**
+   * Logical database label. Defaults to `appId`. The caller must give the
+   * SQLite worker the same name; the marker binds to this value.
+   */
+  readonly databaseName?: string
+  /**
+   * `"on"` (default) runs the marker and eviction check. `"off"` is a
+   * test-harness escape hatch and is not for production.
+   */
+  readonly evictionDetection?: "on" | "off"
   /** URL of the request worker entry emitted by the app bundler. */
   readonly requestWorkerUrl: string | URL
   /** URL of the SQLite worker entry. Omit for memory mode. */
@@ -65,8 +102,18 @@ export interface ClearFilesResult {
 
 /** Page-side handle for the in-tab backend. */
 export interface BrowserClient {
-  /** Resolves after the worker has migrated and is serving. */
+  /**
+   * Resolves after the worker has migrated, is serving, and, on a first boot
+   * or adoption, the eviction marker write has been attempted.
+   */
   readonly ready: Promise<void>
+  /** Logical database label. Defaults to the app id. */
+  readonly databaseName: string
+  /**
+   * The marker write warning, or a marker read warning when the database is
+   * present. `undefined` when detection is healthy or disabled.
+   */
+  readonly storageWarning: string | undefined
   fetch(request: Request): Promise<Response>
   /**
    * Resolve a record-addressed file route against the page origin and fetch it
@@ -150,16 +197,101 @@ const acquireDatabaseLock = async (name: string): Promise<() => void> => {
  */
 export const createBrowserClient = async (config: BrowserClientConfig): Promise<BrowserClient> => {
   assertBrowserHost(config.allowPublicOrigin === true)
+  assertAppId(config.appId)
+  const databaseName = config.databaseName ?? config.appId
+  assertDatabaseName(databaseName)
+  const detection = config.evictionDetection ?? "on"
+  const sqliteWorkerUrl = config.sqliteWorkerUrl
+  const isOpfs = sqliteWorkerUrl !== undefined
 
   const lockName = config.lockName ?? "mira-browser-db"
-  const releaseLock =
-    config.sqliteWorkerUrl === undefined ? () => undefined : await acquireDatabaseLock(lockName)
+  const releaseLock = isOpfs ? await acquireDatabaseLock(lockName) : () => undefined
 
-  const sqliteWorker =
-    config.sqliteWorkerUrl === undefined ? undefined : new Worker(config.sqliteWorkerUrl, { type: "module" })
-  const requestWorker = new Worker(config.requestWorkerUrl, { type: "module" })
+  let storageWarning: string | undefined
+  let decision: OpfsBootDecision = "existing"
+  let storages: ReadonlyArray<StorageLike> = []
 
-  if (config.sqliteWorkerUrl !== undefined) {
+  if (isOpfs && detection === "on") {
+    try {
+      storages = [localStorage, sessionStorage]
+    } catch (error) {
+      releaseLock()
+      throw new BrowserEvictionCheckError({
+        appId: config.appId,
+        databaseName,
+        message: `The eviction marker storage is unavailable: ${String(error)}`
+      })
+    }
+
+    const evictionTree = makeOpfsFileTree()
+    const marker = readEvictionMarker(storages, config.appId)
+    let presence: OpfsPresence
+    try {
+      presence = await probeOpfs(evictionTree, config.appId, databaseName)
+    } catch (error) {
+      releaseLock()
+      throw error
+    }
+
+    if (!marker.ok) {
+      if (!presence.databasePresent) {
+        releaseLock()
+        throw new BrowserEvictionCheckError({
+          appId: config.appId,
+          databaseName,
+          message:
+            `The eviction marker could not be read and no database was found: ${marker.message}`
+        })
+      }
+      decision = "adopt"
+      storageWarning = marker.message
+    } else {
+      if (marker.value !== null && !markerMatchesDatabase(marker.value, databaseName)) {
+        releaseLock()
+        throw new BrowserEvictionCheckError({
+          appId: config.appId,
+          databaseName,
+          message:
+            "The origin is initialized for a different database; one logical database per app is supported."
+        })
+      }
+      decision = decideOpfsBoot({
+        markerPresent: marker.value !== null,
+        ...presence
+      })
+      if (decision === "evicted") {
+        releaseLock()
+        throw new BrowserEvictionDetectedError({
+          appId: config.appId,
+          databaseName,
+          message:
+            `No database was found for app "${config.appId}" (database "${databaseName}"). ` +
+            `Reset deletes the database directory, files under files/${config.appId}, and the marker.`,
+          reset: () =>
+            resetBrowserStorage({
+              appId: config.appId,
+              databaseName,
+              tree: evictionTree,
+              storages,
+              lock: () => acquireDatabaseLock(lockName)
+            })
+        })
+      }
+    }
+  }
+
+  let sqliteWorker: Worker | undefined
+  let requestWorker: Worker
+  try {
+    sqliteWorker =
+      sqliteWorkerUrl === undefined ? undefined : new Worker(sqliteWorkerUrl, { type: "module" })
+    requestWorker = new Worker(config.requestWorkerUrl, { type: "module" })
+  } catch (error) {
+    releaseLock()
+    throw error
+  }
+
+  if (sqliteWorkerUrl !== undefined) {
     // `StorageManager.persist()` is available on the page, not in the worker.
     // A denial is not fatal; it only makes eviction more likely.
     const storage = typeof navigator === "undefined" ? undefined : navigator.storage
@@ -176,12 +308,12 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   let readyReject: ((error: unknown) => void) | undefined
   let closedResolve: (() => void) | undefined
 
-  const ready = new Promise<void>((resolve, reject) => {
+  const workerReady = new Promise<void>((resolve, reject) => {
     readyResolve = resolve
     readyReject = reject
   })
   // Avoid an unhandled rejection when the caller only awaits `fetch`.
-  ready.catch(() => undefined)
+  workerReady.catch(() => undefined)
 
   const failBoot = (error: unknown) => {
     if (disposed) return
@@ -208,6 +340,24 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       })
     )
   }, READY_TIMEOUT_MS)
+
+  const ready =
+    isOpfs &&
+    detection === "on" &&
+    shouldWriteMarker(decision)
+      ? workerReady.then(() => {
+          if (disposed) return
+          const result = writeEvictionMarker(storages, config.appId, databaseName)
+          if (
+            !result.wrote &&
+            result.warning !== undefined &&
+            storageWarning === undefined
+          ) {
+            storageWarning = result.warning
+          }
+        })
+      : workerReady
+  ready.catch(() => undefined)
 
   const handleMessage = (data: unknown) => {
     if (typeof data !== "object" || data === null) return
@@ -308,15 +458,20 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     ...(config.maxStoreBytes === undefined ? {} : { maxStoreBytes: config.maxStoreBytes })
   }
 
-  if (sqliteWorker !== undefined) {
-    const channel = new MessageChannel()
-    sqliteWorker.postMessage({ type: "init", port: channel.port2 }, [channel.port2])
-    requestWorker.postMessage(
-      { type: "init", appId: config.appId, ...workerLimits, port: channel.port1 },
-      [channel.port1]
-    )
-  } else {
-    requestWorker.postMessage({ type: "init", appId: config.appId, ...workerLimits })
+  try {
+    if (sqliteWorker !== undefined) {
+      const channel = new MessageChannel()
+      sqliteWorker.postMessage({ type: "init", port: channel.port2 }, [channel.port2])
+      requestWorker.postMessage(
+        { type: "init", appId: config.appId, ...workerLimits, port: channel.port1 },
+        [channel.port1]
+      )
+    } else {
+      requestWorker.postMessage({ type: "init", appId: config.appId, ...workerLimits })
+    }
+  } catch (error) {
+    releaseLock()
+    throw error
   }
 
   const timeoutMs = config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -514,6 +669,10 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
   return {
     ready,
+    databaseName,
+    get storageWarning() {
+      return storageWarning
+    },
     fetch: fetchThroughBridge,
     fetchFile,
     clearFiles: sendClearFiles,

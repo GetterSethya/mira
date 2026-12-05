@@ -70,9 +70,35 @@ from `dist/`.
   is created and every reload starts with an empty database.
 
 OPFS data belongs to the origin and can be evicted by the browser under storage
-pressure. The example does not treat eviction as a fallback to memory: a missing
-database after a previous boot is a fresh schema, not a silent downgrade. Call
-`navigator.storage.persist()` when you need a stronger durability request.
+pressure. After the first successful OPFS boot the page writes
+`mira:opfs-initialized:<appId>` to `localStorage` and `sessionStorage`; the value
+is the configured `databaseName` (`example-browser.sqlite3`), which the page and
+the SQLite worker must agree on. On a later boot the page combines the marker
+with a presence probe of `opfs/` and `files/<appId>/`:
+
+- Marker and database present: existing. Serve and do not rewrite the marker.
+- Marker present, database absent: eviction. `createBrowserClient` rejects with
+  `BrowserEvictionDetectedError`.
+- Marker absent, database present: adoption. Serve and write the marker after
+  `ready`.
+- Marker absent, database absent, app files present: eviction. Surviving files
+  are evidence of a prior app.
+- All three absent: first boot. Serve and write the marker after `ready`.
+
+An eviction starts no worker, so collection, file, and telemetry requests cannot
+run. The page shows a warning, disables every data control, and offers Reset.
+Reset reacquires the Web Lock, re-probes, and deletes only while the state is
+still evicted: `opfs/`, `files/<appId>/`, then the marker. The page reloads after
+Reset. A failed probe or an unreadable marker with no database rejects with
+`BrowserEvictionCheckError` and offers Reload, not Reset. An unreadable marker
+with a present database adopts it and shows `storageWarning`; a marker write
+failure also shows `storageWarning` while the app serves. The marker is a
+same-origin heuristic, not integrity evidence. A partial eviction, a browser that
+clears OPFS and both web storages together, a database evicted before this feature
+shipped, and an in-session eviction can go undetected. One app and one logical
+database per origin are supported.
+
+Call `navigator.storage.persist()` when you need a stronger durability request.
 Telemetry lives in the same database, so eviction removes app data and telemetry
 together.
 
@@ -97,8 +123,9 @@ Changing `appId` orphans that scope's files.
 - The 32 MiB budget is measured by walking `files/<appId>/` before each upload and
   is capped at one quarter of the reported origin quota. **Clear all files** deletes
   the app namespace and resets usage; it also deletes attachments that surviving
-  records still reference, so those records return 404. #92 owns automatic
-  eviction detection, usage display, and Reset.
+  records still reference, so those records return 404. Eviction detection, the
+  warning, and Reset ship in #92, and Reset also deletes the app namespace. Usage
+  display remains a follow-up.
 - `?thumb=` is ignored. The browser platform supplies the no-op thumbnail
   service, so a thumbnail request returns the original bytes.
 
@@ -175,6 +202,18 @@ Protocol, and overrides the origin quota to the finished boot usage plus 1 MiB. 
 then uploads a 2 MiB file and asserts `507 insufficient_storage`, followed by a
 16 KiB upload that succeeds. The override follows the boot so it never falls
 below the SQLite footprint.
+
+## Eviction smoke
+
+```sh
+pnpm --filter mira-example-browser eviction
+```
+
+The script boots OPFS in Chrome and covers the first boot, the marker in both
+storages, no marker rewrite on a later boot, adoption, an eviction that starts no
+worker, Reset's deletions, file-namespace isolation, marker read and write
+failures, probe failure, and a failed boot that writes no marker. Run `build`
+first; the script serves `dist/`.
 
 ## OPFS table rebuild verification
 

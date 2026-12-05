@@ -61,7 +61,7 @@ Four constraints shape the plan:
 
 - Amazon S3 or any remote storage in the browser.
 - Thumbnails and image transforms. `?thumb=` is ignored and the browser platform supplies a no-op thumbnail service.
-- A background sweeper, boot-time reconciliation, or automatic reclamation. #92 owns the eviction marker, warning, Reset, and the long-term usage story. #90 ships a per-app file budget and an explicit `clearFiles` recovery.
+- A background sweeper, boot-time reconciliation, or automatic reclamation. #92 ships the eviction marker, warning, and Reset; usage display and automatic reclamation remain follow-ups. #90 ships a per-app file budget and an explicit `clearFiles` recovery.
 - Cross-tab writes, a second Mira app on one origin, or multi-app isolation. One app owns one origin.
 - Export or import of OPFS bytes with the database.
 - Firefox and Safari. Chromium is the tested host.
@@ -75,7 +75,7 @@ Four constraints shape the plan:
 
 ## Decisions
 
-These are the design decisions. The 32 MiB file budget ships with the explicit `clearFiles` recovery; #92 owns automatic reclamation, usage reporting, and Reset.
+These are the design decisions. The 32 MiB file budget ships with the explicit `clearFiles` recovery. #92 ships the eviction marker, warning, Reset, and `files/<appId>/` clearing; usage reporting and automatic reclamation remain a follow-up.
 
 | Decision | Rule | Consequence |
 |---|---|---|
@@ -84,7 +84,7 @@ These are the design decisions. The 32 MiB file budget ships with the explicit `
 | Memory mode | A memory database uses an in-memory tree. | Files die with the rows. No OPFS writes without an OPFS database. |
 | Module split | `src/storage/file-store.ts` is the DOM-free policy; `src/storage/memory-tree.ts` is the DOM-free Map tree; `src/browser/storage.ts` is the factory; `src/browser/opfs-tree.ts` is the OPFS adapter. | The policy and memory tree are shared and testable in Node; the OPFS adapter and page path are e2e. The shared barrel does not export them. |
 | Upload limit | One ceiling, `maxUploadBytes`, default 9 MiB. The effective request budget is `min(64 MiB, ceiling, 1 MiB + Σ per-file max)`. | A schema whose sum cannot fit the ceiling is rejected at boot. The worker owns enforcement; the page preflights the ceiling. |
-| Total file budget | A per-app cap, `maxStoreBytes`, default 32 MiB. The effective cap is the smaller of that value and one quarter of the reported origin quota when `estimate()` returns one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` deletes the app's file namespace and resets usage. | The cap reduces the chance that a burst of uploads starves SQLite; it is a policy cap, not a reservation. A small origin can still be exhausted, and the residual is accepted until #92. The 507 reason names `clearFiles`, which deletes referenced files too. |
+| Total file budget | A per-app cap, `maxStoreBytes`, default 32 MiB. The effective cap is the smaller of that value and one quarter of the reported origin quota when `estimate()` returns one. Usage is measured by walking `files/<appId>/` before each upload. `BrowserApp.clearFiles()` deletes the app's file namespace and resets usage. | The cap reduces the chance that a burst of uploads starves SQLite; it is a policy cap, not a reservation. A small origin can still be exhausted, and the residual is accepted until a reclamation follow-up. The 507 reason names `clearFiles`, which deletes referenced files too. |
 | Download identity | The record stores the key. The page resolves `buildFileUrl(collection, id, filename, token?)` (or `BrowserClient.fetchFile`) through the bridge. `BrowserStorage.url(key)` returns the key and is not fetchable. | Four names stay distinct: storage key, record filename, route URL, storage identifier. |
 | Thumbnail backend | The main builder uses the no-op layer when no collection has a file field. When a collection has a file field, it uses the platform layer: `NodePlatform` supplies lazy Photon, `BunPlatform` supplies its native layer, `BrowserPlatform` supplies the no-op. `app.ts` imports only the no-op; it never imports Photon. | The browser source graph does not reach Photon. A Node app with no file field still avoids the Photon cost. A custom platform that omitted `thumbnailLayer` gets the no-op when a file field exists. |
 | Key extension | The browser extension comes from the validated MIME type, not the client filename; unknown types use `bin`. The server sanitizes the original extension to one alphanumeric segment and keeps the media type. | A browser `image/png` upload always serves as `image/png`; a `.html` filename cannot override the allowlist. A server upload keeps `mp4`, `mp3`, `wav`, `css`, or `js` instead of being downgraded to `bin`. |
@@ -92,7 +92,7 @@ These are the design decisions. The 32 MiB file budget ships with the explicit `
 | Rendering | Images display in `<img>`; text displays with `textContent`; everything else downloads through an `<a download>`. Never `innerHTML`, `iframe`, `window.open`, or top-level navigation; a Blob URL is only an `<img>` source or a download anchor. | The page controls the display type. The library cannot sanitize bytes. |
 | Cleanup scope | Cleanup is bound to the `svc.create`/`svc.update` effect. Parse failures stay in the parser. Post-service failures never delete. Record delete stays in the collection service. | A committed record never loses the keys this request uploaded. |
 | Bulk cleanup | Bulk update/delete collect the `afterCommit` effects from `updateOne`/`deleteOne` and run them after their own `sql.withTransaction` commits. | A rolled-back bulk entry does not lose bytes. A caller that nests a bulk method inside a wider transaction is outside the guarantee. This is a shared correctness fix, not oracle-owned. |
-| Eviction | #90 ships the storage, the budget, and `clearFiles` as the file-side recovery. #92 must surface file usage and clear `files/<appId>/` on Reset. | A crash orphan consumes the budget until `clearFiles` and shared origin quota until the origin is cleared or #92 ships. |
+| Eviction | #90 ships the storage, the budget, and `clearFiles` as the file-side recovery. #92 ships the eviction marker, warning, and Reset, and Reset deletes `files/<appId>/`. File usage display remains a follow-up. | A crash orphan consumes the budget until `clearFiles` and shared origin quota until the origin is cleared or reclamation ships. |
 
 ## Critical User Journeys
 
@@ -130,7 +130,7 @@ These are the design decisions. The 32 MiB file budget ships with the explicit `
 
 - **Given:** an origin whose OPFS quota is smaller than the upload, as in a DevTools override, or a file tree at the 32 MiB `maxStoreBytes` budget.
 - **When:** the page uploads.
-- **Then:** the response is 507 `{ error: "insufficient_storage", reason }`, no partial key remains, and a following small upload succeeds. For the budget, `BrowserApp.clearFiles()` deletes `files/<appId>/` and the small upload succeeds without clearing the database. For the real quota, the user frees origin space or #92 provides the Reset.
+- **Then:** the response is 507 `{ error: "insufficient_storage", reason }`, no partial key remains, and a following small upload succeeds. For the budget, `BrowserApp.clearFiles()` deletes `files/<appId>/` and the small upload succeeds without clearing the database. For the real quota, the user frees origin space or uses the Reset that ships in #92.
 
 ### CUJ 7: delete, replace, and failed write
 
@@ -403,7 +403,7 @@ There is no boundary against same-origin code or the device user. The page, both
 - The request worker serializes every request. A file transfer blocks other requests for its duration. This slice does not add concurrency; the public browser docs state the limit.
 - OPFS writes are chunked through `createWritable`; the store aborts and deletes a partial node on failure.
 - `list` is recursive. The browser never writes thumbnail keys; a missing prefix returns `[]`.
-- Files and SQLite share one origin quota. The 32 MiB per-app file budget, capped at one quarter of the reported origin quota, reduces the chance that a burst of uploads starves SQLite; it is a policy cap, not a reservation. A small origin can still be exhausted, and the next record write can fail as a generic `SqlError` 500. `clearFiles` frees the app's bytes after an orphan or a failed delete; a crash orphan still consumes quota until the app clears files or #92 ships. The residual shared-quota risk is accepted until #92.
+- Files and SQLite share one origin quota. The 32 MiB per-app file budget, capped at one quarter of the reported origin quota, reduces the chance that a burst of uploads starves SQLite; it is a policy cap, not a reservation. A small origin can still be exhausted, and the next record write can fail as a generic `SqlError` 500. `clearFiles` frees the app's bytes after an orphan or a failed delete; a crash orphan still consumes quota until the app clears files or a reclamation follow-up ships. The residual shared-quota risk is accepted until that follow-up.
 - Eviction removes files and rows together, but files make eviction more likely because they share the quota.
 
 ### Compatibility and rollback
@@ -542,7 +542,7 @@ On each boot, list `files/<appId>/` and delete unreferenced keys older than a gr
 
 - **Pros:** reclaims orphans without a timer.
 - **Cons:** the page holds the `mira-browser-db` Web Lock, not the request worker; the worker would need a new lock flag or a second lock; memory mode takes no lock; it reads every collection and file field; it adds a boot cost and a deletion policy.
-- **Reason for Rejection for #90:** it is a separate ownership and reclamation design. #92 owns it.
+- **Reason for Rejection for #90:** it is a separate ownership and reclamation design. Reset ships in #92; automatic reclamation remains a follow-up.
 
 ### Alternative P: Keep `BrowserStorage` in `src/storage/browser.ts`
 
@@ -598,7 +598,7 @@ Keep 32 MiB and rely on the browser's site-data controls to recover.
 
 - **Pros:** no new control message or app method.
 - **Cons:** one orphan or failed delete permanently blocks uploads with 507; the only recovery also destroys the database; the user cannot tell which bytes are unreferenced.
-- **Reason for Rejection:** the explicit `clearFiles` action is the smallest recovery that does not destroy the database. #92 can replace it with a richer usage and Reset flow later.
+- **Reason for Rejection:** the explicit `clearFiles` action is the smallest recovery that does not destroy the database. #92 ships Reset, which deletes `files/<appId>/` along with the database and the marker; a richer usage display remains a follow-up.
 
 ## Non-Functional Requirements
 
@@ -622,7 +622,7 @@ Keep 32 MiB and rely on the browser's site-data controls to recover.
 ### Durability and rollout
 
 - OPFS eviction is a browser decision. Files and rows share the origin quota.
-- A crash orphan consumes the app's budget until `clearFiles` and shared origin quota until the origin is cleared or #92 ships.
+- A crash orphan consumes the app's budget until `clearFiles` and shared origin quota until the origin is cleared or a reclamation follow-up ships.
 - The change is opt-in by declaring a file field. A rollback removes the field and reverts the commit.
 - Shared correctness fixes are listed in Compatibility and ship with the feature.
 
@@ -981,7 +981,7 @@ The plan is split into a shared correctness commit and the browser feature. The 
 
 ## Future Improvements
 
-- **#92 eviction and reclamation.** Add the eviction marker, warning, Reset, usage display, and `files/<appId>/` clearing. Expose `navigator.storage.estimate()` and the persist result.
+- **#92 follow-ups.** Usage display and automatic reclamation. The eviction marker, warning, Reset, and `files/<appId>/` clearing ship in `docs/designs/browser-opfs-eviction.md`. A follow-up can expose `navigator.storage.estimate()` and the persist result.
 - **Boot reconciliation.** With #92 and a page-to-worker lock flag, reclaim unreferenced bytes older than a grace window.
 - **Chunked bridge.** A begin/chunk/end protocol would remove the 10 MiB file ceiling and the whole-body memory cost.
 - **Service Worker route.** A normal URL for downloads, with the same record and token rules.
