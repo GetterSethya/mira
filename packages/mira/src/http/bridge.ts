@@ -1,5 +1,6 @@
-import { Data, Schema } from "effect"
+import { Data, Option, Schema } from "effect"
 
+import { errorMessage, errorTag } from "@/errors/cause.js"
 import {
   TelemetryDeleteResultSchema,
   TelemetryLogPageSchema,
@@ -183,6 +184,8 @@ export class BrowserDisposedError extends Data.TaggedError("BrowserDisposedError
 export const decodeInbound = Schema.decodeUnknownEffect(BridgeInboundSchema)
 export const decodeOutbound = Schema.decodeUnknownEffect(BridgeOutboundSchema)
 
+// The bridge carries bytes as `Uint8Array` in both directions. Schema decodes
+// that to a plain array, which loses the byte view, so this brand check stays.
 const isBinaryBody = (value: unknown): value is Uint8Array => value instanceof Uint8Array
 
 const toHeadersInit = (headers: ReadonlyArray<readonly [string, string]>) => {
@@ -292,26 +295,27 @@ export const decodeResponse = (message: BridgeResponse): Response => {
   })
 }
 
+const TaggedErrorEnvelopeSchema = Schema.Struct({
+  _tag: Schema.String,
+  message: Schema.String,
+  status: Schema.optional(Schema.Finite)
+})
+
+const decodeTaggedErrorEnvelope = Schema.decodeUnknownOption(TaggedErrorEnvelopeSchema)
+
 /** Convert a thrown value into the bridge error envelope. */
 export const toBridgeError = (id: number, error: unknown): BridgeError => {
-  if (typeof error === "object" && error !== null) {
-    const tag = Reflect.get(error, "_tag")
-    const message = Reflect.get(error, "message")
-    const status = Reflect.get(error, "status")
-    if (typeof tag === "string" && typeof message === "string") {
-      return {
-        type: "error",
-        id,
-        error: {
-          tag,
-          message,
-          ...(typeof status === "number" ? { status } : {})
-        }
+  const tagged = decodeTaggedErrorEnvelope(error)
+  if (Option.isSome(tagged)) {
+    return {
+      type: "error",
+      id,
+      error: {
+        tag: tagged.value._tag,
+        message: tagged.value.message,
+        ...(tagged.value.status === undefined ? {} : { status: tagged.value.status })
       }
     }
   }
-  if (error instanceof Error) {
-    return { type: "error", id, error: { tag: error.name, message: error.message } }
-  }
-  return { type: "error", id, error: { tag: "Error", message: String(error) } }
+  return { type: "error", id, error: { tag: errorTag(error), message: errorMessage(error) } }
 }

@@ -7,6 +7,7 @@
   },
   "include": [
     "src/browser",
+    "src/errors/cause.ts",
     "src/platforms/browser.ts",
     "src/storage/eviction-policy.ts",
     "src/storage/file-store.ts",

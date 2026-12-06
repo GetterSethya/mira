@@ -1,5 +1,7 @@
 import { Effect, HashMap, Schema } from "effect"
 import { SqlSchema } from "effect/sql"
+
+import { isError } from "@/errors/cause.js"
 import type { SqlClient } from "effect/sql"
 
 import type { DialectType } from "@/dialect/dialect.js"
@@ -22,7 +24,7 @@ export type PersistedCronState = typeof PersistedCronStateSchema.Type
 const ConfigRowSchema = Schema.Struct({ value: Schema.String })
 
 const stringifyUnknown = (value: unknown): string => {
-  if (value instanceof Error) return `${value.name}: ${value.message}`
+  if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
 }

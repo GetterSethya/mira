@@ -4,6 +4,8 @@ import type { Scope } from "effect"
 import { SqlClient, SqlError } from "effect/sql"
 import type { Connection } from "effect/sql/SqlConnection"
 
+import { isError } from "@/errors/cause.js"
+
 import type {
   LockConnection,
   MigrationDialect,
@@ -326,11 +328,11 @@ const HEARTBEAT_QUERY_TIMEOUT = "10 seconds"
 const MAX_LOCK_CLEAR_ATTEMPTS = 8
 
 function describeError(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === "object" && error !== null) {
-    if ("message" in error && typeof error.message === "string") return error.message
-    if ("cause" in error && typeof error.cause === "string") return error.cause
-  }
+  if (isError(error)) return error.message
+  const withMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))(error)
+  if (Option.isSome(withMessage)) return withMessage.value.message
+  const withCause = Schema.decodeUnknownOption(Schema.Struct({ cause: Schema.String }))(error)
+  if (Option.isSome(withCause)) return withCause.value.cause
   return String(error)
 }
 

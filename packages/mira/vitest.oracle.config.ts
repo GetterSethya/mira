@@ -3,7 +3,11 @@ import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   test: {
-    include: ["tests/collection-service/*.oracle.ts", "tests/storage/*.oracle.ts"],
+    include: [
+      "tests/browser/*.oracle.ts",
+      "tests/collection-service/*.oracle.ts",
+      "tests/storage/*.oracle.ts"
+    ],
     testTimeout: 120_000,
     hookTimeout: 120_000,
   },

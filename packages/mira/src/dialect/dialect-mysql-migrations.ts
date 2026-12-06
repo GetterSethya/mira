@@ -14,6 +14,7 @@
  */
 import { Effect, Schema } from "effect"
 
+import { isError } from "@/errors/cause.js"
 import { UnsupportedMigrationStepError } from "@/migrator/errors.js"
 import type { ColumnDef, IndexShape, MigrationStep } from "@/migrator/types.js"
 
@@ -118,7 +119,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const showDefaultValue = (value: unknown) => encodeJson(value) ?? String(value)
 
 const unknownToText = (value: unknown): string => {
-  if (value instanceof Error) return `${value.name}: ${value.message}`
+  if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return encodeJson(value)
   return String(value)
 }

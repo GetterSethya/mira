@@ -1,5 +1,5 @@
 import type { Context } from "effect"
-import { Cause, Effect, Exit, Layer, Scope } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import type { Etag, HttpPlatform, HttpServer } from "effect/http"
 import { ServeError } from "effect/http/HttpServerError"
 
@@ -7,13 +7,26 @@ import type { HttpServerFactory } from "./server-factory.js"
 
 const DEFAULT_MAX_ATTEMPTS = 10
 
+const AddressInUseSchema = Schema.Struct({
+  code: Schema.optional(Schema.String),
+  message: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown)
+})
+const decodeAddressInUse = Schema.decodeUnknownOption(AddressInUseSchema)
+
+const ServeErrorSchema = Schema.TaggedStruct("ServeError", {
+  cause: Schema.optional(Schema.Unknown)
+})
+const decodeServeError = Schema.decodeUnknownOption(ServeErrorSchema)
+
 const isAddressInUseValue = (value: unknown, depth = 0): boolean => {
-  if (depth > 4 || typeof value !== "object" || value === null) return false
-  const code: unknown = Reflect.get(value, "code")
-  if (code === "EADDRINUSE") return true
-  const message: unknown = Reflect.get(value, "message")
-  if (typeof message === "string" && message.includes("EADDRINUSE")) return true
-  const cause: unknown = Reflect.get(value, "cause")
+  if (depth > 4) return false
+  const decoded = decodeAddressInUse(value)
+  if (Option.isNone(decoded)) return false
+  if (decoded.value.code === "EADDRINUSE") return true
+  const message = decoded.value.message
+  if (message !== undefined && message.includes("EADDRINUSE")) return true
+  const cause = decoded.value.cause
   if (cause !== undefined && cause !== value) {
     return isAddressInUseValue(cause, depth + 1)
   }
@@ -28,13 +41,9 @@ const isAddressInUseValue = (value: unknown, depth = 0): boolean => {
 const serveErrorFromCause = (cause: Cause.Cause<unknown>): ServeError | null => {
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
-      const error: unknown = reason.error
-      const errorCause: unknown = typeof error === "object" && error !== null ? Reflect.get(error, "cause") : undefined
-      const isServeError =
-        error instanceof ServeError ||
-        (typeof error === "object" && error !== null && Reflect.get(error, "_tag") === "ServeError")
-      if (isServeError && isAddressInUseValue(errorCause)) {
-        return error instanceof ServeError ? error : new ServeError({ cause: errorCause })
+      const decoded = decodeServeError(reason.error)
+      if (Option.isSome(decoded) && isAddressInUseValue(decoded.value.cause)) {
+        return new ServeError({ cause: decoded.value.cause })
       }
     }
     if (Cause.isDieReason(reason) && isAddressInUseValue(reason.defect)) {

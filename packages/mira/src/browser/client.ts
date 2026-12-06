@@ -22,7 +22,7 @@ import {
   encodeRequest
 } from "@/http/bridge.js"
 import type { BridgeOutbound, BridgeResponse } from "@/http/bridge.js"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpClientError, InvalidUrlError, TransportError } from "effect/http/HttpClientError"
 import { fromWeb } from "effect/http/HttpClientResponse"
@@ -36,6 +36,7 @@ export {
 
 import { assertBrowserHost, BrowserDatabaseKindMismatchError, BrowserStorageQuotaError } from "./host.js"
 import { mapWorkerError } from "./worker-error.js"
+import { decodeWorkerId, decodeWorkerOutbound } from "./worker-protocol.js"
 import { assertAppId } from "./config.js"
 import {
   BrowserDatabaseVersionMismatchError,
@@ -166,7 +167,7 @@ const bootMessage = (
   reason: BrowserBootRefusal,
   markerMessage: string | undefined,
   adapterKind: string
-): string => {
+) => {
   if (reason === "foreign-store") {
     return adapterKind.startsWith("pglite-")
       ? "A SQLite OPFS store is present on this origin, but the page descriptor is PGlite. " +
@@ -194,10 +195,9 @@ const DEFAULT_TIMEOUT_MS = 30_000
 const READY_TIMEOUT_MS = 20_000
 const DISPOSE_TIMEOUT_MS = 5_000
 
-const decodeMessage = (data: unknown): Promise<BridgeOutbound> =>
-  Effect.runPromise(decodeOutbound(data))
+const decodeMessage = (data: unknown) => Effect.runPromise(decodeOutbound(data))
 
-const acquireDatabaseLock = async (name: string): Promise<() => void> => {
+const acquireDatabaseLock = async (name: string) => {
   const locks: LockManager | undefined = navigator.locks
   if (locks === undefined) {
     throw new BrowserLockUnavailableError({
@@ -289,7 +289,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   let storages: ReadonlyArray<StorageLike> = []
   let storageFilesPresent = false
 
-  const updateFilesWritten = async (written: boolean): Promise<void> => {
+  const updateFilesWritten = async (written: boolean) => {
     if (adapter === undefined || detection !== "on") return
     const read = adapter.readMarker(storages, config.appId)
     if (!read.ok || read.value === null) return
@@ -311,7 +311,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
    * Called after a successful mutation and after `clearFiles`. Best effort: the
    * mutation already succeeded, so a probe failure only loses the warning aid.
    */
-  const refreshFilesPresence = async (): Promise<void> => {
+  const refreshFilesPresence = async () => {
     if (adapter === undefined || detection !== "on") return
     try {
       const filesPresent =
@@ -383,51 +383,50 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   }, readyTimeoutMs)
 
   const handleMessage = (data: unknown) => {
-    if (typeof data !== "object" || data === null) return
-    const type: unknown = Reflect.get(data, "type")
-    if (type === "database-kind") {
-      const kind: unknown = Reflect.get(data, "kind")
-      const hasFiles: unknown = Reflect.get(data, "hasFiles")
-      if (!kindSettled && typeof kind === "string") {
-        kindSettled = true
-        kindResolve?.({ kind, hasFiles: hasFiles === true })
+    const control = decodeWorkerOutbound(data)
+    if (Option.isSome(control)) {
+      const message = control.value
+      if (message.type === "database-kind") {
+        if (!kindSettled) {
+          kindSettled = true
+          kindResolve?.({ kind: message.kind, hasFiles: message.hasFiles === true })
+        }
+        return
       }
-      return
-    }
-    if (type === "ready") {
-      clearTimeout(readyTimer)
-      if (!readySettled) {
-        readySettled = true
-        const version: unknown = Reflect.get(data, "databaseVersion")
-        readyResolve?.(typeof version === "string" && version.length > 0 ? version : undefined)
+      if (message.type === "ready") {
+        clearTimeout(readyTimer)
+        if (!readySettled) {
+          readySettled = true
+          readyResolve?.(
+            message.databaseVersion !== undefined && message.databaseVersion.length > 0
+              ? message.databaseVersion
+              : undefined
+          )
+        }
+        return
       }
-      return
-    }
-    if (type === "error") {
-      const id: unknown = Reflect.get(data, "id")
-      if (typeof id === "number") {
-        const entry = pending.get(id)
+      if (message.type === "closed") {
+        closedResolve?.()
+        return
+      }
+
+      if (message.id !== undefined) {
+        const entry = pending.get(message.id)
         if (entry !== undefined) {
-          pending.delete(id)
+          pending.delete(message.id)
           entry.cleanup()
-          const error: unknown = Reflect.get(data, "error")
-          const tag = typeof error === "object" && error !== null ? Reflect.get(error, "tag") : undefined
-          const message = typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined
-          const text = typeof message === "string" ? message : String(error)
-          const status = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined
-          const tagText = typeof tag === "string" ? tag : "Error"
           const mapped = mapWorkerError(
-            typeof tag === "string" ? tag : undefined,
-            text,
-            typeof status === "number" ? status : 500
+            message.error.tag,
+            message.error.message,
+            message.error.status ?? 500
           )
           if (mapped !== undefined) {
             entry.reject(mapped)
           } else {
             entry.reject(
               new BridgeWorkerError({
-                tag: tagText,
-                message: text
+                tag: message.error.tag,
+                message: message.error.message
               })
             )
           }
@@ -436,26 +435,12 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       }
 
       clearTimeout(readyTimer)
-      const error: unknown = Reflect.get(data, "error")
-      const message =
-        typeof error === "object" && error !== null
-          ? String(Reflect.get(error, "message") ?? "The request worker failed to boot.")
-          : String(error)
-      const tag =
-        typeof error === "object" && error !== null ? Reflect.get(error, "tag") : undefined
-      const mapped = mapWorkerError(
-        typeof tag === "string" ? tag : undefined,
-        message
-      )
+      const mapped = mapWorkerError(message.error.tag, message.error.message)
       if (mapped !== undefined) {
         failBoot(mapped)
       } else {
-        failBoot(new BrowserBootError({ message }))
+        failBoot(new BrowserBootError({ message: message.error.message }))
       }
-      return
-    }
-    if (type === "closed") {
-      closedResolve?.()
       return
     }
 
@@ -472,11 +457,11 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         }
       })
       .catch((error: unknown) => {
-        const id: unknown = Reflect.get(data, "id")
-        if (typeof id !== "number") return
-        const entry = pending.get(id)
+        const id = decodeWorkerId(data)
+        if (Option.isNone(id)) return
+        const entry = pending.get(id.value.id)
         if (entry === undefined) return
-        pending.delete(id)
+        pending.delete(id.value.id)
         entry.cleanup()
         entry.reject(error)
       })
@@ -608,7 +593,11 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       stopWorkers()
       const resetLock = lock
       if (resetLock === undefined) {
-        throw new Error("A browser database eviction adapter requires a lockName.")
+        throw new BrowserEvictionCheckError({
+          appId: config.appId,
+          databaseName,
+          message: "A browser database eviction adapter requires a lockName."
+        })
       }
       const markerInstanceId = boot.marker?.instanceId
       throw new BrowserEvictionDetectedError({
@@ -663,7 +652,11 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       const runtime = runtimeVersion ?? "unknown"
       const resetLock = lock
       if (resetLock === undefined) {
-        throw new Error("A browser database eviction adapter requires a lockName.")
+        throw new BrowserEvictionCheckError({
+          appId: config.appId,
+          databaseName,
+          message: "A browser database eviction adapter requires a lockName."
+        })
       }
       const error = new BrowserDatabaseVersionMismatchError({
         appId: config.appId,
@@ -727,7 +720,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
   const timeoutMs = config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  const fetchThroughBridge = async (request: Request): Promise<Response> => {
+  const fetchThroughBridge = async (request: Request) => {
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
     await ready
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
@@ -794,7 +787,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     message: Readonly<Record<string, unknown>>,
     expected: "telemetry-logs" | "telemetry-spans" | "telemetry-maintain-result",
     select: (reply: BridgeOutbound) => A | undefined
-  ): Promise<A> => {
+  ) => {
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
     await ready
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
@@ -837,7 +830,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     return outcome
   }
 
-  const sendClearFiles = async (): Promise<ClearFilesResult> => {
+  const sendClearFiles = async () => {
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
     await ready
     if (disposed) throw new BrowserDisposedError({ message: "The browser client has been disposed." })
@@ -876,7 +869,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     }
   }
 
-  const pageOrigin = (): string => {
+  const pageOrigin = () => {
     const locationValue: unknown = Reflect.get(globalThis, "location")
     if (typeof locationValue !== "object" || locationValue === null) {
       throw new BrowserOriginError({ message: "fetchFile needs a page origin" })
@@ -893,7 +886,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     id: string,
     filename: string,
     opts?: BrowserFileFetchOptions
-  ): Promise<Response> => {
+  ) => {
     const route = buildFileUrl("", collection, id, filename, opts)
     return fetchThroughBridge(new Request(`${pageOrigin()}${route}`))
   }
@@ -923,7 +916,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     })
   )
 
-  const dispose = async (): Promise<void> => {
+  const dispose = async () => {
     if (disposed) return
     disposed = true
     if (!readySettled) {

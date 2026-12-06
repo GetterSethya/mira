@@ -92,10 +92,7 @@ const QUOTA_MESSAGE_TAGS: ReadonlySet<string> = new Set([
   "Error"
 ])
 
-export const quotaMessageOf = (
-  tag: string | undefined,
-  message: string
-): string | undefined => {
+export const quotaMessageOf = (tag: string | undefined, message: string) => {
   if (tag !== undefined && !QUOTA_MESSAGE_TAGS.has(tag)) return undefined
   return isDriverQuotaError({ name: tag === undefined ? "Error" : tag, message })
     ? message
@@ -108,7 +105,7 @@ export const quotaMessageOf = (
  * `allowPublicOrigin` only suppresses the hostname check. A non-secure context
  * still fails because Web Crypto and OPFS are unavailable there.
  */
-export const assertBrowserHost = (allowPublicOrigin: boolean): void => {
+export const assertBrowserHost = (allowPublicOrigin: boolean) => {
   const location = Reflect.get(globalThis, "location")
   if (typeof location !== "object" || location === null) {
     throw new BrowserOriginError({ message: "This API must run in a browser or worker with a location" })
