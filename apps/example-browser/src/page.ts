@@ -695,7 +695,16 @@ const uploadFile = async () => {
   form.set("author", accountId)
   form.set("attachment", selected, selected.name)
   setFileStatus(`Uploading ${selected.name} (${selected.size} bytes).`)
-  const response = await apiFetch("/api/collections/posts", { method: "POST", body: form })
+  let response: Response
+  try {
+    response = await apiFetch("/api/collections/posts", { method: "POST", body: form })
+  } catch (error) {
+    if (isBrowserStorageQuotaError(error)) {
+      setFileStatus(`Upload failed (507 insufficient_storage): ${error.message}`)
+      return
+    }
+    throw error
+  }
   const text = await response.text()
   if (response.status !== 201) {
     setFileStatus(`Upload failed (${response.status} ${readError(text)}).`)

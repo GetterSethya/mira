@@ -156,7 +156,11 @@ error on the real route path, not only on a synthetic throw.
 - `createBrowserClient` uses `mapWorkerError` for per-request and boot-time
   worker envelopes.
 - The example page adds a distinct `Storage quota exceeded.` state with Reload
-  and no Reset, and disposes the client so the Web Lock is released.
+  and no Reset, and disposes the client so the Web Lock is released. A file
+  upload that hits the file budget keeps its file-status message
+  (`Upload failed (507 insufficient_storage)`), because the page can clear files
+  and retry; the terminal state is for a database write the action cannot
+  recover from.
 - The example worker gets a test-only `?quotaFail=1` hook that answers a post
   create with the same 507 `insufficient_storage` body the route produces, so
   the Chrome smoke proves the response path and the client mapping.
