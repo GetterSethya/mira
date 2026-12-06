@@ -72,7 +72,11 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
       .then(() => options.build(init))
       .then((created) => {
         app = created
-        scope.postMessage({ type: "database-kind", kind: created.databaseKind })
+        scope.postMessage({
+          type: "database-kind",
+          kind: created.databaseKind,
+          hasFiles: created.hasFiles === true
+        })
         return proceed.then(() => created)
       })
       .then((created) =>
@@ -115,9 +119,26 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     const controller = new AbortController()
     inflight.set(message.id, controller)
     try {
-      const response = await current.fetch(decodeRequest(message, controller.signal))
+      const request = decodeRequest(message, controller.signal)
+      const revisionBefore = current.filesRevision?.()
+      const response = await current.fetch(request)
+      const method = request.method.toUpperCase()
+      let filesPresent: boolean | undefined
+      if (
+        method !== "GET" &&
+        method !== "HEAD" &&
+        revisionBefore !== undefined &&
+        current.filesRevision !== undefined &&
+        current.filesRevision() !== revisionBefore
+      ) {
+        try {
+          filesPresent = await current.filesPresent?.()
+        } catch {
+          // Presence is a warning aid; the request already succeeded.
+        }
+      }
       const encoded = await encodeResponse(message.id, response)
-      scope.postMessage(encoded)
+      scope.postMessage(filesPresent === undefined ? encoded : { ...encoded, filesPresent })
     } catch (error) {
       scope.postMessage(toBridgeError(message.id, error))
     } finally {

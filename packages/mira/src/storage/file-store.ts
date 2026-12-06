@@ -88,6 +88,8 @@ export interface BrowserFileStore {
   list(prefix: string): Effect.Effect<ReadonlyArray<string>, FileStorageError>
   /** Delete every file under `files/<appId>/` and return the deleted count. */
   clear(): Effect.Effect<number, FileStorageError>
+  /** Monotonic counter incremented by upload, delete, and a non-empty clear. */
+  revision(): number
 }
 
 const BUDGET_REASON = "file store budget exceeded; clear files to reclaim space"
@@ -188,6 +190,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
   const { appId, tree } = options
   assertAppId(appId)
   const maxStoreBytes = options.maxStoreBytes ?? DEFAULT_BROWSER_MAX_STORE_BYTES
+  let revision = 0
 
   const resolveAppDirectory = (create: boolean): Effect.Effect<DirectoryNode, FileTreeFailure> =>
     Effect.gen(function* () {
@@ -358,6 +361,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         yield* Effect.ignore(treeCall(`delete partial ${key}`, () => file.delete()))
         return yield* mapTreeFailure("close writer", closed.failure)
       }
+      revision += 1
       return key
     })
 
@@ -411,6 +415,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
       if (Result.isFailure(deleted)) {
         return yield* mapTreeFailure("delete", deleted.failure)
       }
+      revision += 1
       return
     })
 
@@ -463,7 +468,9 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     Effect.gen(function* () {
       const appDirectory = yield* appDirectoryOrMissing(false)
       if (appDirectory === undefined) return 0
-      return yield* clearDirectory(appDirectory, "")
+      const deleted = yield* clearDirectory(appDirectory, "")
+      if (deleted > 0) revision += 1
+      return deleted
     }).pipe(Effect.mapError((error) => mapTreeFailure("clear", error)))
 
   return {
@@ -473,6 +480,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     read,
     exists,
     list,
-    clear
+    clear,
+    revision: () => revision
   }
 }

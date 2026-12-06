@@ -1,5 +1,5 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import type { BrowserMiraDatabase, BrowserWorkerInit, RuleBinding } from "@gettersethya/mira/browser"
+import type { BrowserApp, BrowserMiraDatabase, BrowserWorkerInit, RuleBinding } from "@gettersethya/mira/browser"
 import { BrowserPlatform, browserSharedTelemetry, browserStorage, makeBrowserApp, Mira } from "@gettersethya/mira/browser"
 import { Data } from "effect"
 
@@ -79,6 +79,42 @@ export interface ExampleAppInit {
   readonly params: URLSearchParams
 }
 
+const QUOTA_BODY =
+  '{"error":"insufficient_storage","reason":"The database storage quota was exceeded.","quota":true}'
+
+/**
+ * Test-only wrapper for the eviction smoke. It answers a post create with the
+ * same 507 `insufficient_storage` response that `catchCollectionErrors`
+ * produces for a quota-shaped `SqlError`, so the page proves the real response
+ * path and the typed client mapping.
+ */
+const withQuotaResponse = (app: BrowserApp): BrowserApp => ({
+  appId: app.appId,
+  databaseKind: app.databaseKind,
+  ...(app.hasFiles === undefined ? {} : { hasFiles: app.hasFiles }),
+  ...(app.filesPresent === undefined ? {} : { filesPresent: app.filesPresent }),
+  ...(app.filesRevision === undefined ? {} : { filesRevision: app.filesRevision }),
+  start: () => app.start(),
+  get ready() {
+    return app.ready
+  },
+  fetch: async (request) => {
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/api/collections/posts"
+    ) {
+      return new Response(QUOTA_BODY, {
+        status: 507,
+        headers: { "content-type": "application/json" }
+      })
+    }
+    return app.fetch(request)
+  },
+  dispose: () => app.dispose(),
+  clearFiles: () => app.clearFiles(),
+  telemetry: app.telemetry
+})
+
 /** The shared app wiring for the SQLite and PGlite request workers. */
 export const createExampleApp = (init: ExampleAppInit) => {
   if (init.params.get("failBoot") === "1") {
@@ -90,7 +126,7 @@ export const createExampleApp = (init: ExampleAppInit) => {
   const collections = selected?.collections ?? [Users, Posts, PresetProbe]
   const rules = selected?.rules ?? [userRules, postRules, presetProbeRules]
 
-  return makeBrowserApp(
+  const app = makeBrowserApp(
     Mira.builder()
       .platform(BrowserPlatform)
       .database(init.database)
@@ -102,4 +138,5 @@ export const createExampleApp = (init: ExampleAppInit) => {
       .build(),
     init.workerInit
   )
+  return init.params.get("quotaFail") === "1" ? withQuotaResponse(app) : app
 }

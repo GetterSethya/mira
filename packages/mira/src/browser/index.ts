@@ -59,10 +59,12 @@ export {
   BrowserDatabaseKindMismatchError,
   BrowserDatabaseLockRequiredError,
   BrowserDatabaseNameMismatchError,
+  BrowserStorageQuotaError,
   BrowserTelemetryQuotaError,
   BrowserTelemetryRequestError,
   BrowserTelemetryUnavailableError,
-  BrowserUnsupportedFeatureError
+  BrowserUnsupportedFeatureError,
+  isBrowserStorageQuotaError
 } from "./host.js"
 export type { RuleBinding } from "@/app/define-rule.js"
 export { defineRule } from "@/app/define-rule.js"

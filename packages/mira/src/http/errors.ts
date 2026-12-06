@@ -6,6 +6,7 @@ import type { AuthEmailError } from "@/auth/errors.js"
 import type { CollectionError } from "@/collection-service/errors.js"
 import type { EmailNotConfiguredError, EmailSendError } from "@/email/types.js"
 import type { AuthError } from "./auth.js"
+import { isDriverQuotaError } from "@/storage/quota.js"
 import type { FileStorageError } from "@/storage/storage.js"
 
 /**
@@ -26,6 +27,7 @@ import type { FileStorageError } from "@/storage/storage.js"
  * | `BatchMutationNestedTransactionError` | 500 |
  * | `FileStorageError { quota: true }` | 507 |
  * | `FileStorageError` | 502 |
+ * | `SqlError` with a quota cause | 507 |
  * | `SqlError` | 500 |
  *
  * The 503 family carries `{ error: "batch_unavailable", operation, retryable }`.
@@ -145,10 +147,21 @@ export const catchCollectionErrors = <A, R>(
               { status: 502 as const }
             )
           ),
-    SqlError: () =>
-      Effect.fail(
-        HttpServerResponse.jsonUnsafe({ error: "internal_error" }, { status: 500 as const })
-      ),
+    SqlError: (e) =>
+      isDriverQuotaError(e)
+        ? Effect.fail(
+            HttpServerResponse.jsonUnsafe(
+              {
+                error: "insufficient_storage",
+                reason: "The database storage quota was exceeded.",
+                quota: true
+              },
+              { status: 507 as const }
+            )
+          )
+        : Effect.fail(
+            HttpServerResponse.jsonUnsafe({ error: "internal_error" }, { status: 500 as const })
+          ),
   })
 
 const withRetryAfter = (

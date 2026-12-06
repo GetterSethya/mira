@@ -101,7 +101,9 @@ export const BridgeResponseSchema = Schema.Struct({
   status: Schema.Finite,
   statusText: Schema.optional(Schema.String),
   headers: HeaderList,
-  body: Schema.optional(Schema.Unknown)
+  body: Schema.optional(Schema.Unknown),
+  /** The file namespace changed during this request. */
+  filesPresent: Schema.optional(Schema.Boolean)
 })
 
 export const BridgeErrorSchema = Schema.Struct({

@@ -142,6 +142,12 @@ export interface BrowserApp {
   readonly appId: string
   /** The preset's store kind, reported to the page before `ready`. */
   readonly databaseKind: string
+  /** True when at least one collection declares a file field. */
+  readonly hasFiles?: boolean
+  /** True when `files/<appId>/` has at least one entry. */
+  readonly filesPresent?: () => Promise<boolean>
+  /** Monotonic counter incremented by a file change. */
+  readonly filesRevision?: () => number
   /**
    * Start the handler layer and resolve the runtime database version, when the
    * preset has one. The request worker calls this only after `proceed`.
@@ -170,6 +176,8 @@ export interface BrowserAppSource {
         readonly hasAuth: boolean
         readonly hasFiles: boolean
         readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+        readonly filesPresent?: () => Promise<boolean>
+        readonly filesRevision?: () => number
       }
     | undefined
   buildWebHandler(options?: WebHandlerOptions): BrowserWebHandler
@@ -274,6 +282,13 @@ export const makeBrowserApp = (
   return {
     appId: descriptor.appId,
     databaseKind: descriptor.databaseKind,
+    hasFiles: descriptor.hasFiles,
+    ...(descriptor.filesPresent === undefined
+      ? {}
+      : { filesPresent: descriptor.filesPresent }),
+    ...(descriptor.filesRevision === undefined
+      ? {}
+      : { filesRevision: descriptor.filesRevision }),
     start,
     get ready() {
       return start().then(() => undefined)

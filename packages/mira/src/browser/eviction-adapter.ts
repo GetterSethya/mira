@@ -107,6 +107,24 @@ const probeFilesAt = async (root: DirectoryNode, appId: string): Promise<boolean
   return appFiles === undefined ? false : await hasEntries(appFiles)
 }
 
+/** Probe only `files/<appId>/`; never opens the database store. */
+export const probeFileNamespace = async (
+  tree: FileTree,
+  appId: string,
+  databaseName: string
+): Promise<boolean> => {
+  try {
+    const root = await tree.root()
+    return await probeFilesAt(root, appId)
+  } catch (error) {
+    throw new BrowserEvictionCheckError({
+      appId,
+      databaseName,
+      message: `Could not check the app files for "${appId}": ${errorMessage(error)}`
+    })
+  }
+}
+
 /** Probe the driver directory and the app file namespace without creating either. */
 export const probeOpfs = async (
   tree: FileTree,

@@ -59,7 +59,12 @@ export const makeBrowserStorage = (options: BrowserStorageOptions) => {
         list: store.list
       })
     ),
-    browser: { appId: options.appId, durable: options.durable },
+    browser: {
+      appId: options.appId,
+      durable: options.durable,
+      filesPresent: async () => (await Effect.runPromise(store.list(""))).length > 0,
+      filesRevision: () => store.revision()
+    },
     clearFiles: async () => ({ deleted: await Effect.runPromise(store.clear()) })
   }
 

@@ -159,6 +159,22 @@ describe("marker codec", () => {
     expect(decodeEvictionMarker(encodeEvictionMarker(value))).toEqual({ ok: true, value })
   })
 
+  it("round-trips the filesWritten flag", () => {
+    const value: EvictionMarker = {
+      ...marker("a.b", "pglite-idb", "18.7"),
+      filesWritten: true,
+      filesChangedAt: 123
+    }
+    expect(decodeEvictionMarker(encodeEvictionMarker(value))).toEqual({ ok: true, value })
+  })
+
+  it("decodes an older marker without filesWritten", () => {
+    const value = marker("a.b", "pglite-idb", "18.7")
+    const decoded = decodeEvictionMarker(encodeEvictionMarker(value))
+    expect(decoded.ok).toBe(true)
+    if (decoded.ok) expect(decoded.value.filesWritten).toBeUndefined()
+  })
+
   it("decodes a legacy plain database name", () => {
     expect(decodeEvictionMarker("a.b")).toEqual({
       ok: true,
@@ -230,6 +246,67 @@ describe("marker storage", () => {
     })
     const session = makeStorage({
       [evictionMarkerKey(appId)]: encodeEvictionMarker(marker("session.sqlite3"))
+    })
+    expect(readEvictionMarker([local, session], appId)).toMatchObject({
+      ok: false,
+      reason: "disagree"
+    })
+  })
+
+  it("merges two markers that differ only in filesWritten", () => {
+    const local = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: false
+      })
+    })
+    const session = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: true
+      })
+    })
+    expect(readEvictionMarker([local, session], appId)).toEqual({
+      ok: true,
+      value: { ...marker("a.b"), filesWritten: true }
+    })
+  })
+
+  it("lets the latest filesChangedAt win over a stale true", () => {
+    const local = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: true,
+        filesChangedAt: 100
+      })
+    })
+    const session = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: false,
+        filesChangedAt: 200
+      })
+    })
+    expect(readEvictionMarker([local, session], appId)).toEqual({
+      ok: true,
+      value: { ...marker("a.b"), filesWritten: false, filesChangedAt: 200 }
+    })
+  })
+
+  it("still fails closed when the markers differ by instance id", () => {
+    const local = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: true,
+        instanceId: "a"
+      })
+    })
+    const session = makeStorage({
+      [evictionMarkerKey(appId)]: encodeEvictionMarker({
+        ...marker("a.b"),
+        filesWritten: true,
+        instanceId: "b"
+      })
     })
     expect(readEvictionMarker([local, session], appId)).toMatchObject({
       ok: false,

@@ -372,3 +372,38 @@ describe("FileStorageError quota marker", () => {
     assert.strictEqual(missing._tag, "FileStorageNotFound")
   })
 })
+
+describe("file store revision", () => {
+  it.effect("increments on upload, delete, and non-empty clear only", () =>
+    Effect.gen(function* () {
+      const store = makeBrowserFileStore({
+        appId: "app",
+        tree: makeMemoryFileTree()
+      })
+      assert.strictEqual(store.revision(), 0)
+      yield* upload(store, "a.txt", bytes(1))
+      assert.strictEqual(store.revision(), 1)
+      yield* store.delete("a.txt")
+      assert.strictEqual(store.revision(), 2)
+      yield* upload(store, "b.txt", bytes(1))
+      assert.strictEqual(store.revision(), 3)
+      assert.strictEqual(yield* store.clear(), 1)
+      assert.strictEqual(store.revision(), 4)
+      assert.strictEqual(yield* store.clear(), 0)
+      assert.strictEqual(store.revision(), 4)
+
+      const failingTree = makeRecordingTree()
+      const failingStore = makeBrowserFileStore({
+        appId: "app",
+        tree: failingTree.tree
+      })
+      failingTree.setFail("write")
+      const failed = yield* Effect.result(upload(failingStore, "c.txt", bytes(1)))
+      assert.isTrue(Result.isFailure(failed))
+      assert.strictEqual(failingStore.revision(), 0)
+      failingTree.setFail(undefined)
+      yield* failingStore.delete("missing.txt")
+      assert.strictEqual(failingStore.revision(), 0)
+    })
+  )
+})

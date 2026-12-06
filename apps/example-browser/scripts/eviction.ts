@@ -8,6 +8,13 @@ const APP_ID = "example-browser"
 const MARKER_KEY = `mira:opfs-initialized:${APP_ID}`
 const DATABASE_NAME = "example-browser.sqlite3"
 const PGLITE_DATABASE_NAME = `pglite-${Date.now().toString(36)}`
+const TWO_TAB_DATABASE_NAME = `two-tab-${Date.now().toString(36)}`
+const QUOTA_DATABASE_NAME = `quota-${Date.now().toString(36)}`
+const DELETE_DATABASE_NAME = `delete-${Date.now().toString(36)}`
+const ADOPT_DATABASE_NAME = `adopt-${Date.now().toString(36)}`
+const CLEAR_DATABASE_NAME = `clear-${Date.now().toString(36)}`
+const PATCH_DATABASE_NAME = `patch-${Date.now().toString(36)}`
+const LIVE_DATABASE_NAME = `live-${Date.now().toString(36)}`
 const PASSWORD = "correct horse battery staple"
 const runId = Date.now().toString(36)
 const email = `eviction-${runId}@example.com`
@@ -17,7 +24,9 @@ const MarkerSchema = Schema.Struct({
   databaseName: Schema.String,
   kind: Schema.String,
   serverVersion: Schema.optional(Schema.String),
-  instanceId: Schema.optional(Schema.String)
+  instanceId: Schema.optional(Schema.String),
+  filesWritten: Schema.optional(Schema.Boolean),
+  filesChangedAt: Schema.optional(Schema.Finite)
 })
 const decodeMarkerOption = Schema.decodeUnknownOption(Schema.fromJsonString(MarkerSchema))
 const encodeMarker = Schema.encodeSync(Schema.fromJsonString(MarkerSchema))
@@ -145,6 +154,8 @@ const setMarker = async (
     readonly kind: string
     readonly serverVersion?: string | undefined
     readonly instanceId?: string | undefined
+    readonly filesWritten?: boolean | undefined
+    readonly filesChangedAt?: number | undefined
   }
 ): Promise<void> => {
   const value = encodeMarker(marker)
@@ -174,14 +185,14 @@ const dispose = async (page: Page): Promise<void> => {
   })
 }
 
-const waitNoLock = async (page: Page): Promise<void> => {
+const waitNoLock = async (page: Page, timeout = 5_000): Promise<void> => {
   await page.waitForFunction(
     async () => {
       const result = await navigator.locks.query()
       return !(result.held ?? []).some((lock) => lock.name === "mira-browser-db")
     },
     undefined,
-    { timeout: 5_000 }
+    { timeout }
   )
 }
 
@@ -249,8 +260,29 @@ const goMemoryAndRemoveOpfs = async (page: Page, serverUrl: string): Promise<voi
   await removeOpfsChildren(page)
 }
 
+const checkPageErrors = async (page: Page, label: string): Promise<void> => {
+  const errors = await page.evaluate(() => ({
+    count: Number(sessionStorage.getItem("__pageErrors") ?? "0"),
+    last: sessionStorage.getItem("__lastPageError")
+  }))
+  check(
+    errors.count === 0,
+    `${label} had ${errors.count} uncaught page error(s): ${errors.last ?? ""}`
+  )
+}
+
 const addInitScript = async (context: BrowserContext): Promise<void> => {
   await context.addInitScript(() => {
+    window.addEventListener("error", (event) => {
+      const count = Number(sessionStorage.getItem("__pageErrors") ?? "0") + 1
+      sessionStorage.setItem("__pageErrors", String(count))
+      sessionStorage.setItem("__lastPageError", String(event.message))
+    })
+    window.addEventListener("unhandledrejection", (event) => {
+      const count = Number(sessionStorage.getItem("__pageErrors") ?? "0") + 1
+      sessionStorage.setItem("__pageErrors", String(count))
+      sessionStorage.setItem("__lastPageError", String(event.reason))
+    })
     // oxlint-disable-next-line typescript/unbound-method -- the wrapper calls the original with the storage receiver
     const getItem = Storage.prototype.getItem
     Storage.prototype.getItem = function (key) {
@@ -404,6 +436,7 @@ try {
   const rowFourOpfs = await opfsEntries(page)
   check(!rowFourOpfs.some((entry) => entry.startsWith("files/example-browser/")), "row-4 Reset kept the app files")
   check(rowFourOpfs.includes("files/keep-me/keep.txt:file"), "row-4 Reset removed the unrelated file")
+  await checkPageErrors(page, "main")
   await context.close()
 
   // Fresh context: unreadable marker with no database.
@@ -419,6 +452,7 @@ try {
   check(!(await lockHeld(readPage)), "the Web Lock was not released on the check failure")
   await readPage.goto(server.url, { waitUntil: "load" })
   await waitStatus(readPage, "Ready (OPFS)")
+  await checkPageErrors(readPage, "marker read failure")
   await readContext.close()
 
   // Fresh context: localStorage write fails, sessionStorage protects.
@@ -434,6 +468,7 @@ try {
   await goMemoryAndRemoveOpfs(fallbackPage, server.url)
   await fallbackPage.goto(server.url, { waitUntil: "load" })
   await waitStatus(fallbackPage, "Storage evicted.")
+  await checkPageErrors(fallbackPage, "fallback")
   await fallbackContext.close()
 
   // Fresh context: every marker write fails.
@@ -445,6 +480,7 @@ try {
   check(await writePage.locator("#storage-warning").isVisible(), "marker write failure did not warn")
   const writeMarkers = await markers(writePage)
   check(writeMarkers.local === null && writeMarkers.session === null, "marker write failure left a marker")
+  await checkPageErrors(writePage, "marker write failure")
   await writeContext.close()
 
   // Fresh context: probe failure, then a normal boot.
@@ -458,6 +494,7 @@ try {
   check(!(await lockHeld(probePage)), "the Web Lock was not released on a probe failure")
   await probePage.goto(server.url, { waitUntil: "load" })
   await waitStatus(probePage, "Ready (OPFS)")
+  await checkPageErrors(probePage, "probe failure")
   await probeContext.close()
 
   // Fresh context: failed boot does not write a marker.
@@ -468,6 +505,7 @@ try {
   await waitText(failedPage, "#status", "Boot failed")
   const failedMarkers = await markers(failedPage)
   check(failedMarkers.local === null && failedMarkers.session === null, "failed boot wrote a marker")
+  await checkPageErrors(failedPage, "boot failure")
   await failedContext.close()
 
   // Fresh context: unreadable marker with surviving files fails closed.
@@ -484,6 +522,7 @@ try {
   check(await filesPage.locator("#reload-storage").isVisible(), "Reload is not visible for surviving files")
   check(!(await filesPage.locator("#reset-storage").isVisible()), "Reset is visible for surviving files")
   check((await opfsEntries(filesPage)).filter((entry) => entry.startsWith("opfs/")).length === 0, "opfs was recreated for surviving files")
+  await checkPageErrors(filesPage, "surviving files")
   await filesContext.close()
 
   // SQLite must see a PGlite IndexedDB store as a foreign store, not an
@@ -526,6 +565,7 @@ try {
     !(await reversePage.locator("#reset-storage").isVisible()),
     "reverse foreign store offered Reset"
   )
+  await checkPageErrors(reversePage, "reverse foreign")
   await reverseContext.close()
 
   // PGlite: first boot, version tamper, IndexedDB eviction, OPFS split,
@@ -545,6 +585,10 @@ try {
 
   await pglitePage.goto(pgliteUrl, { waitUntil: "load" })
   await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check(
+    !(await pglitePage.locator("#storage-warning").isVisible()),
+    "a fresh PGlite app with file fields warned before any upload"
+  )
   const runtimeVersion = await pglitePage.evaluate(() => {
     const value: unknown = Reflect.get(globalThis, "__miraDatabaseVersion")
     return typeof value === "string" ? value : undefined
@@ -735,6 +779,38 @@ try {
     (await listPosts(pglitePage)).includes(`Split ${runId}`),
     "OPFS clear lost the PGlite rows"
   )
+  check(
+    await pglitePage.locator("#storage-warning").isVisible(),
+    "OPFS split over PGlite rows did not show a storage warning"
+  )
+  check(
+    (await pglitePage.locator("#storage-warning").textContent())?.includes(
+      "Restore the files, or use Clear files"
+    ) === true,
+    "OPFS split warning does not name the recovery text"
+  )
+
+  // A JSON login and text post must not hide the split. Only a file mutation
+  // reconciles the marker.
+  await login(pglitePage, `pglite-split-${email}`)
+  await createPost(pglitePage, `Split text ${runId}`)
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check(
+    await pglitePage.locator("#storage-warning").isVisible(),
+    "a non-file mutation hid the split warning"
+  )
+
+  // Clear files keeps the rows and records filesWritten false, so the next boot
+  // does not warn again. This is the non-destructive acknowledgement path.
+  await click(pglitePage, "Clear all files")
+  await waitText(pglitePage, "#file-status", "Cleared")
+  await pglitePage.reload({ waitUntil: "load" })
+  await waitStatus(pglitePage, "Ready (PGlite, IndexedDB).")
+  check(
+    !(await pglitePage.locator("#storage-warning").isVisible()),
+    "Clear files left the split warning armed"
+  )
 
   const split = requireMarker((await markers(pglitePage)).local)
   await setMarker(pglitePage, split)
@@ -765,7 +841,303 @@ try {
     !(await pglitePage.locator("#reset-storage").isVisible()),
     "cross-kind marker offered Reset"
   )
+  await checkPageErrors(pglitePage, "pglite")
   await pgliteContext.close()
+
+  // Deleting the last file-bearing record removes the file. The client records
+  // filesWritten false after the successful DELETE, so the next boot does not
+  // falsely warn that the files were evicted.
+  const deleteContext = await browser.newContext()
+  await addInitScript(deleteContext)
+  const deletePage = await deleteContext.newPage()
+  deletePage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const deleteUrl = `${server.url}?preset=pglite&db=${DELETE_DATABASE_NAME}`
+  await deletePage.goto(deleteUrl, { waitUntil: "load" })
+  await waitStatus(deletePage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(deletePage, `delete-${email}`)
+  await uploadTextFile(deletePage, `Delete ${runId}`, `delete ${runId}`)
+  check(
+    (await opfsEntries(deletePage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "the delete case did not write an app file"
+  )
+  await click(deletePage, "Delete last post and read it")
+  await waitText(deletePage, "#file-status", "Deleted post")
+  check(
+    !(await opfsEntries(deletePage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "the delete did not remove the app file"
+  )
+  const afterDelete = requireMarker((await markers(deletePage)).local)
+  check(afterDelete.filesWritten === false, "the delete did not clear filesWritten")
+  await deletePage.reload({ waitUntil: "load" })
+  await waitStatus(deletePage, "Ready (PGlite, IndexedDB).")
+  check(
+    !(await deletePage.locator("#storage-warning").isVisible()),
+    "deleting the last file-bearing post left a split warning"
+  )
+  await checkPageErrors(deletePage, "delete")
+  await deleteContext.close()
+
+  // Clear all files removes a real file and records filesWritten false, so the
+  // next boot does not warn.
+  const clearContext = await browser.newContext()
+  await addInitScript(clearContext)
+  const clearPage = await clearContext.newPage()
+  clearPage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const clearUrl = `${server.url}?preset=pglite&db=${CLEAR_DATABASE_NAME}`
+  await clearPage.goto(clearUrl, { waitUntil: "load" })
+  await waitStatus(clearPage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(clearPage, `clear-${email}`)
+  await uploadTextFile(clearPage, `Clear ${runId}`, `clear ${runId}`)
+  check(
+    (await opfsEntries(clearPage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "the clear case did not write an app file"
+  )
+  const beforeClear = requireMarker((await markers(clearPage)).local)
+  check(beforeClear.filesWritten === true, "the upload did not set filesWritten")
+  await click(clearPage, "Clear all files")
+  await waitText(clearPage, "#file-status", "Cleared")
+  check(
+    !(await opfsEntries(clearPage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "Clear all files left the app file"
+  )
+  const afterClear = requireMarker((await markers(clearPage)).local)
+  check(afterClear.filesWritten === false, "Clear all files did not clear filesWritten")
+  await clearPage.reload({ waitUntil: "load" })
+  await waitStatus(clearPage, "Ready (PGlite, IndexedDB).")
+  check(
+    !(await clearPage.locator("#storage-warning").isVisible()),
+    "Clear all files left a split warning"
+  )
+  await checkPageErrors(clearPage, "clear")
+  await clearContext.close()
+
+  // A JSON PATCH that clears the last attachment deletes the file server-side.
+  // The worker reports the presence change, so the next boot does not warn.
+  const patchContext = await browser.newContext()
+  await addInitScript(patchContext)
+  const patchPage = await patchContext.newPage()
+  patchPage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const patchUrl = `${server.url}?preset=pglite&db=${PATCH_DATABASE_NAME}&patchTest=1`
+  await patchPage.goto(patchUrl, { waitUntil: "load" })
+  await waitStatus(patchPage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(patchPage, `patch-${email}`)
+  await uploadTextFile(patchPage, `Patch ${runId}`, `patch ${runId}`)
+  check(
+    (await opfsEntries(patchPage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "the patch case did not write an app file"
+  )
+  const beforePatch = requireMarker((await markers(patchPage)).local)
+  check(beforePatch.filesWritten === true, "the upload did not set filesWritten")
+  const patchStatus = await patchPage.evaluate(async () => {
+    const fn: unknown = Reflect.get(window, "__miraClearAttachment")
+    if (typeof fn !== "function") throw new Error("patch hook missing")
+    const result: unknown = await Reflect.apply(fn, window, [])
+    return typeof result === "number" ? result : -1
+  })
+  check(patchStatus === 200, `the attachment PATCH returned ${String(patchStatus)}`)
+  check(
+    !(await opfsEntries(patchPage)).some((entry) =>
+      entry.startsWith("files/example-browser/")
+    ),
+    "the attachment PATCH did not remove the app file"
+  )
+  await patchPage.reload({ waitUntil: "load" })
+  await waitStatus(patchPage, "Ready (PGlite, IndexedDB).")
+  check(
+    !(await patchPage.locator("#storage-warning").isVisible()),
+    "a JSON attachment clear left a split warning"
+  )
+  await checkPageErrors(patchPage, "patch")
+  await patchContext.close()
+
+  // An ambient eviction while the page is open is not a request-caused file
+  // change. A JSON text post must not lower filesWritten and hide the split.
+  const liveContext = await browser.newContext()
+  await addInitScript(liveContext)
+  const livePage = await liveContext.newPage()
+  livePage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const liveUrl = `${server.url}?preset=pglite&db=${LIVE_DATABASE_NAME}`
+  await livePage.goto(liveUrl, { waitUntil: "load" })
+  await waitStatus(livePage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(livePage, `live-${email}`)
+  await uploadTextFile(livePage, `Live ${runId}`, `live ${runId}`)
+  const beforeLive = requireMarker((await markers(livePage)).local)
+  check(beforeLive.filesWritten === true, "the live case did not record files")
+  await removeAppFiles(livePage, APP_ID)
+  await createPost(livePage, `Live text ${runId}`)
+  await livePage.reload({ waitUntil: "load" })
+  await waitStatus(livePage, "Ready (PGlite, IndexedDB).")
+  check(
+    await livePage.locator("#storage-warning").isVisible(),
+    "an ambient eviction was hidden by a non-file mutation"
+  )
+  check(
+    (await livePage.locator("#storage-warning").textContent())?.includes(
+      "Restore the files, or use Clear files"
+    ) === true,
+    "the live split warning is not the split text"
+  )
+  await checkPageErrors(livePage, "live split")
+  await liveContext.close()
+
+  // Adoption with existing files records filesWritten true, so a later file
+  // loss is still a split.
+  const adoptContext = await browser.newContext()
+  await addInitScript(adoptContext)
+  const adoptPage = await adoptContext.newPage()
+  adoptPage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const adoptUrl = `${server.url}?preset=pglite&db=${ADOPT_DATABASE_NAME}`
+  await adoptPage.goto(adoptUrl, { waitUntil: "load" })
+  await waitStatus(adoptPage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(adoptPage, `adopt-${email}`)
+  await uploadTextFile(adoptPage, `Adopt ${runId}`, `adopt ${runId}`)
+  await dispose(adoptPage)
+  await waitNoLock(adoptPage)
+  await clearMarkers(adoptPage)
+  await adoptPage.reload({ waitUntil: "load" })
+  await waitStatus(adoptPage, "Ready (PGlite, IndexedDB).")
+  const adoptedFiles = requireMarker((await markers(adoptPage)).local)
+  check(adoptedFiles.filesWritten === true, "adoption did not record the existing files")
+  await dispose(adoptPage)
+  await waitNoLock(adoptPage)
+  await removeAppFiles(adoptPage, APP_ID)
+  await adoptPage.reload({ waitUntil: "load" })
+  await waitStatus(adoptPage, "Ready (PGlite, IndexedDB).")
+  check(
+    await adoptPage.locator("#storage-warning").isVisible(),
+    "adoption with files did not warn after the files were removed"
+  )
+  check(
+    (await adoptPage.locator("#storage-warning").textContent())?.includes(
+      "Restore the files, or use Clear files"
+    ) === true,
+    "the adoption split warning is not the split text"
+  )
+  await checkPageErrors(adoptPage, "adoption")
+  await adoptContext.close()
+
+  // Two tabs with the same idb:// name: the second cannot boot while the first
+  // holds the Web Lock. After the first is disposed, the second boots and both
+  // distinct writes survive.
+  const twoTabContext = await browser.newContext()
+  await addInitScript(twoTabContext)
+  const tabA = await twoTabContext.newPage()
+  const tabB = await twoTabContext.newPage()
+  tabA.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  tabB.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const twoTabUrl = `${server.url}?preset=pglite&db=${TWO_TAB_DATABASE_NAME}`
+  const twoTabEmail = `two-tab-${email}`
+
+  await tabA.goto(twoTabUrl, { waitUntil: "load" })
+  await waitStatus(tabA, "Ready (PGlite, IndexedDB).")
+  check(await lockHeld(tabA), "tab A did not hold the Web Lock")
+  await registerAndLogin(tabA, twoTabEmail)
+  await createPost(tabA, `Tab A ${runId}`)
+  const tabABefore = await listPosts(tabA)
+
+  await tabB.goto(twoTabUrl, { waitUntil: "load" })
+  await waitText(tabB, "#status", "Boot failed")
+  check(
+    (await tabB.locator("#storage-message").textContent())?.includes(
+      "already open in another tab"
+    ) === true,
+    "tab B did not report the lock conflict"
+  )
+  check(
+    await tabB.locator("#reload-storage").isVisible(),
+    "tab B has no Reload on the lock conflict"
+  )
+  check(
+    await tabB.locator("#create-post").isDisabled(),
+    "tab B left writes enabled while the lock was held"
+  )
+  check(
+    (await listPosts(tabA)) === tabABefore,
+    "tab B wrote while the lock was held"
+  )
+
+  await checkPageErrors(tabA, "two-tab A")
+  await dispose(tabA)
+  await waitNoLock(tabB)
+  await tabB.reload({ waitUntil: "load" })
+  await waitStatus(tabB, "Ready (PGlite, IndexedDB).")
+  await login(tabB, twoTabEmail)
+  check(
+    (await listPosts(tabB)).includes(`Tab A ${runId}`),
+    "tab B did not see tab A's row after the lock was released"
+  )
+  await createPost(tabB, `Tab B ${runId}`)
+  const twoTabPosts = await listPosts(tabB)
+  check(twoTabPosts.includes(`Tab A ${runId}`), "the distinct tab A row was lost")
+  check(twoTabPosts.includes(`Tab B ${runId}`), "the distinct tab B row was lost")
+  const twoTabMarker = markerOf((await markers(tabB)).local)
+  check(
+    twoTabMarker?.databaseName === TWO_TAB_DATABASE_NAME,
+    "the two-tab marker names the wrong database"
+  )
+  await checkPageErrors(tabB, "two-tab B")
+  await twoTabContext.close()
+
+  // A quota failure from a database write reaches the page as a typed error
+  // with a Reload path and no Reset.
+  const quotaContext = await browser.newContext()
+  await addInitScript(quotaContext)
+  const quotaPage = await quotaContext.newPage()
+  quotaPage.on("dialog", (dialog) => {
+    void dialog.accept()
+  })
+  const quotaUrl = `${server.url}?preset=pglite&db=${QUOTA_DATABASE_NAME}&quotaFail=1`
+  await quotaPage.goto(quotaUrl, { waitUntil: "load" })
+  await waitStatus(quotaPage, "Ready (PGlite, IndexedDB).")
+  await registerAndLogin(quotaPage, `quota-${email}`)
+  await quotaPage.locator("#post-title").fill(`Quota ${runId}`)
+  await click(quotaPage, "Create post with token")
+  await waitText(quotaPage, "#status", "Storage quota exceeded.")
+  check(
+    (await quotaPage.locator("#storage-message").textContent())?.includes(
+      "quota was exceeded"
+    ) === true,
+    "the quota state does not name the quota failure"
+  )
+  check(
+    await quotaPage.locator("#reload-storage").isVisible(),
+    "the quota state has no Reload"
+  )
+  check(
+    !(await quotaPage.locator("#reset-storage").isVisible()),
+    "the quota state offered Reset"
+  )
+  check(
+    await quotaPage.locator("#create-post").isDisabled(),
+    "the quota state left writes enabled"
+  )
+  await waitNoLock(quotaPage, 20_000)
+  await checkPageErrors(quotaPage, "quota")
+  await quotaContext.close()
 
   console.log(`PASS: browser OPFS and PGlite eviction smoke on ${server.url}`)
 } catch (error) {
@@ -775,9 +1147,3 @@ try {
   await browser?.close()
   await server.close()
 }
-
-
-
-
-
-

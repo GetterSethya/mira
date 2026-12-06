@@ -3,8 +3,7 @@ import {
   DEFAULT_RETENTION_DAYS,
   LOG_QUERY,
   SPAN_QUERY,
-  resolveTelemetryQuery,
-  telemetryClientError
+  resolveTelemetryQuery
 } from "./telemetry.js"
 
 import { buildFileUrl } from "@gettersethya/mira-client"
@@ -35,7 +34,8 @@ export {
   DEFAULT_BROWSER_MAX_UPLOAD_BYTES
 } from "./config.js"
 
-import { assertBrowserHost, BrowserDatabaseKindMismatchError } from "./host.js"
+import { assertBrowserHost, BrowserDatabaseKindMismatchError, BrowserStorageQuotaError } from "./host.js"
+import { mapWorkerError } from "./worker-error.js"
 import { assertAppId } from "./config.js"
 import {
   BrowserDatabaseVersionMismatchError,
@@ -65,6 +65,7 @@ export {
   isBrowserEvictionCheckError,
   isBrowserEvictionDetectedError
 } from "./eviction-adapter.js"
+export { BrowserStorageQuotaError, isBrowserStorageQuotaError } from "./host.js"
 export { browserPglite, browserSqliteWasm } from "./database.js"
 export type { BrowserDatabaseOptions, BrowserMiraDatabase } from "./database-plan.js"
 
@@ -286,6 +287,42 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- oxlint's type program does not resolve the `@/*` alias for the excluded `src/browser` file; `tsc` resolves `EvictionMarker`
   let evictionMarker: EvictionMarker | null = null
   let storages: ReadonlyArray<StorageLike> = []
+  let storageFilesPresent = false
+
+  const updateFilesWritten = async (written: boolean): Promise<void> => {
+    if (adapter === undefined || detection !== "on") return
+    const read = adapter.readMarker(storages, config.appId)
+    if (!read.ok || read.value === null) return
+    if (read.value.filesWritten === written) return
+    const next: EvictionMarker = {
+      ...read.value,
+      filesWritten: written,
+      filesChangedAt: Date.now()
+    }
+    const result = adapter.writeMarker(storages, config.appId, next)
+    if (!result.wrote && result.warning !== undefined && storageWarning === undefined) {
+      storageWarning = result.warning
+    }
+    evictionMarker = next
+  }
+
+  /**
+   * Reconcile the marker's `filesWritten` flag with the current file namespace.
+   * Called after a successful mutation and after `clearFiles`. Best effort: the
+   * mutation already succeeded, so a probe failure only loses the warning aid.
+   */
+  const refreshFilesPresence = async (): Promise<void> => {
+    if (adapter === undefined || detection !== "on") return
+    try {
+      const filesPresent =
+        adapter.probeFiles === undefined
+          ? (await adapter.probe(config.appId, databaseName)).filesPresent
+          : await adapter.probeFiles(config.appId, databaseName)
+      await updateFilesWritten(filesPresent)
+    } catch {
+      // Keep the successful response; the marker refresh is a warning aid.
+    }
+  }
 
   const pending = new Map<number, PendingRequest>()
   let nextId = 0
@@ -294,7 +331,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   let kindSettled = false
   let readyResolve: ((version: string | undefined) => void) | undefined
   let readyReject: ((error: unknown) => void) | undefined
-  let kindResolve: ((kind: string) => void) | undefined
+  let kindResolve: ((descriptor: { readonly kind: string; readonly hasFiles: boolean }) => void) | undefined
   let kindReject: ((error: unknown) => void) | undefined
   let closedResolve: (() => void) | undefined
 
@@ -305,11 +342,11 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   // Avoid an unhandled rejection when the caller only awaits `fetch`.
   workerReady.catch(() => undefined)
 
-  const workerKind = new Promise<string>((resolve, reject) => {
+  const workerDescriptor = new Promise<{ readonly kind: string; readonly hasFiles: boolean }>((resolve, reject) => {
     kindResolve = resolve
     kindReject = reject
   })
-  workerKind.catch(() => undefined)
+  workerDescriptor.catch(() => undefined)
 
   const stopWorkers = () => {
     requestWorker.terminate()
@@ -350,9 +387,10 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     const type: unknown = Reflect.get(data, "type")
     if (type === "database-kind") {
       const kind: unknown = Reflect.get(data, "kind")
+      const hasFiles: unknown = Reflect.get(data, "hasFiles")
       if (!kindSettled && typeof kind === "string") {
         kindSettled = true
-        kindResolve?.(kind)
+        kindResolve?.({ kind, hasFiles: hasFiles === true })
       }
       return
     }
@@ -377,7 +415,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
           const message = typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined
           const text = typeof message === "string" ? message : String(error)
           const status = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined
-          const mapped = telemetryClientError(
+          const tagText = typeof tag === "string" ? tag : "Error"
+          const mapped = mapWorkerError(
             typeof tag === "string" ? tag : undefined,
             text,
             typeof status === "number" ? status : 500
@@ -387,7 +426,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
           } else {
             entry.reject(
               new BridgeWorkerError({
-                tag: typeof tag === "string" ? tag : "Error",
+                tag: tagText,
                 message: text
               })
             )
@@ -398,14 +437,20 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
       clearTimeout(readyTimer)
       const error: unknown = Reflect.get(data, "error")
-      if (typeof error === "object" && error !== null) {
-        failBoot(
-          new BrowserBootError({
-            message: String(Reflect.get(error, "message") ?? "The request worker failed to boot.")
-          })
-        )
+      const message =
+        typeof error === "object" && error !== null
+          ? String(Reflect.get(error, "message") ?? "The request worker failed to boot.")
+          : String(error)
+      const tag =
+        typeof error === "object" && error !== null ? Reflect.get(error, "tag") : undefined
+      const mapped = mapWorkerError(
+        typeof tag === "string" ? tag : undefined,
+        message
+      )
+      if (mapped !== undefined) {
+        failBoot(mapped)
       } else {
-        failBoot(new BrowserBootError({ message: String(error) }))
+        failBoot(new BrowserBootError({ message }))
       }
       return
     }
@@ -482,7 +527,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     throw error
   }
 
-  const workerDatabaseKind = await workerKind
+  const workerDescriptorValue = await workerDescriptor
+  const workerDatabaseKind = workerDescriptorValue.kind
   if (plan !== undefined && workerDatabaseKind !== plan.kind) {
     stopWorkers()
     throw new BrowserDatabaseKindMismatchError({
@@ -530,13 +576,19 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     } finally {
       if (probeTimer !== undefined) clearTimeout(probeTimer)
     }
+    storageFilesPresent = presence.filesPresent
 
     const boot = decideBrowserBoot({
       marker,
       presence,
       databaseName,
       adapterKind: adapter.kind,
-      versionRequired: plan?.kind.startsWith("pglite-") === true
+      versionRequired: plan?.kind.startsWith("pglite-") === true,
+      warnOnMissingFiles:
+        workerDescriptorValue.hasFiles &&
+        marker.ok &&
+        marker.value !== null &&
+        marker.value.filesWritten === true
     })
 
     if (boot.kind === "check-error") {
@@ -644,6 +696,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       databaseName,
       kind: adapter.kind,
       instanceId: evictionMarker?.instanceId ?? crypto.randomUUID(),
+      filesWritten: evictionMarker?.filesWritten ?? storageFilesPresent,
+      filesChangedAt: evictionMarker?.filesChangedAt ?? Date.now(),
       ...(runtimeVersion === undefined ? {} : { serverVersion: runtimeVersion })
     }
     const result: MarkerWrite = adapter.writeMarker(storages, config.appId, marker)
@@ -725,6 +779,14 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
     requestWorker.postMessage({ ...message, type: "request" }, [])
     const response = await outcome
+    if (response.filesPresent !== undefined) {
+      await updateFilesWritten(response.filesPresent)
+    }
+    if (response.status === 507) {
+      throw new BrowserStorageQuotaError({
+        message: "The browser storage quota was exceeded."
+      })
+    }
     return decodeResponse(response)
   }
 
@@ -806,7 +868,12 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     })
 
     requestWorker.postMessage({ type: "clear-files", id })
-    return outcome
+    try {
+      const result = await outcome
+      return result
+    } finally {
+      await refreshFilesPresence()
+    }
   }
 
   const pageOrigin = (): string => {

@@ -46,6 +46,14 @@ export type EvictionMarker = {
   readonly kind: string
   readonly serverVersion?: string | undefined
   readonly instanceId?: string | undefined
+  /**
+   * True when the app's file namespace had files at the last observation. The
+   * page updates it after a successful mutation and after `clearFiles`, so an
+   * intentional delete does not look like an eviction.
+   */
+  readonly filesWritten?: boolean | undefined
+  /** Epoch milliseconds of the last filesWritten observation. */
+  readonly filesChangedAt?: number | undefined
 }
 
 const EvictionMarkerSchema = Schema.Struct({
@@ -53,7 +61,9 @@ const EvictionMarkerSchema = Schema.Struct({
   databaseName: Schema.String,
   kind: Schema.String,
   serverVersion: Schema.optional(Schema.String),
-  instanceId: Schema.optional(Schema.String)
+  instanceId: Schema.optional(Schema.String),
+  filesWritten: Schema.optional(Schema.Boolean),
+  filesChangedAt: Schema.optional(Schema.Finite)
 })
 
 const EvictionMarkerJson = Schema.fromJsonString(EvictionMarkerSchema)
@@ -124,7 +134,15 @@ export interface BrowserBootInputs {
   readonly databaseName: string
   readonly adapterKind: string
   readonly versionRequired: boolean
+  /**
+   * True only when the app declares file fields and the marker says it wrote
+   * files. The client computes the combined condition; passing `hasFiles`
+   * alone would warn on a fresh app that has not uploaded yet.
+   */
+  readonly warnOnMissingFiles: boolean
 }
+
+export type BrowserWarningKind = "split" | "version" | "marker"
 
 export type BrowserBootAction =
   | {
@@ -132,6 +150,7 @@ export type BrowserBootAction =
       readonly decision: OpfsBootDecision
       readonly marker: EvictionMarker | null
       readonly warning?: string
+      readonly warningKind?: BrowserWarningKind
     }
   | { readonly kind: "evicted"; readonly marker: EvictionMarker | null }
   | { readonly kind: "check-error"; readonly reason: BrowserBootRefusal }
@@ -155,7 +174,13 @@ export const decideBrowserBoot = (input: BrowserBootInputs): BrowserBootAction =
     ) {
       return { kind: "check-error", reason: "marker" }
     }
-    return { kind: "proceed", decision: "adopt", marker: null, warning: input.marker.message }
+    return {
+      kind: "proceed",
+      decision: "adopt",
+      marker: null,
+      warning: input.marker.message,
+      warningKind: "marker"
+    }
   }
   const marker = input.marker.value
   if (marker !== null && marker.kind !== "unknown" && marker.kind !== input.adapterKind) {
@@ -171,16 +196,29 @@ export const decideBrowserBoot = (input: BrowserBootInputs): BrowserBootAction =
   })
   if (decision === "evicted") return { kind: "evicted", marker }
   const markerVersion = marker?.serverVersion
-  const warning =
+  const versionWarning =
     input.versionRequired &&
     (decision === "adopt" || (decision === "existing" && markerVersion === undefined))
+  const splitWarning =
+    decision === "existing" && input.warnOnMissingFiles && !input.presence.filesPresent
+  const warningKind: BrowserWarningKind | undefined = splitWarning
+    ? "split"
+    : versionWarning
+      ? "version"
+      : undefined
+  const warning =
+    warningKind === "split"
+      ? "The database rows are present but the app's OPFS files are missing. " +
+        "Restore the files, or use Clear files to keep the rows and accept the missing attachments."
+      : warningKind === "version"
+        ? "The PGlite store had no version marker; the current server version will be recorded."
+        : undefined
   return {
     kind: "proceed",
     decision,
     marker,
-    ...(warning
-      ? { warning: "The PGlite store had no version marker; the current server version will be recorded." }
-      : {})
+    ...(warning === undefined ? {} : { warning }),
+    ...(warningKind === undefined ? {} : { warningKind })
   }
 }
 
@@ -226,39 +264,82 @@ const errorMessage = (error: unknown): string => {
 /**
  * Read the marker from each storage in order.
  *
- * A non-null value wins and stops the walk. A readable null continues to the
- * next storage. A thrown read is remembered; if no storage produced a marker,
- * the result is `ok: false` so the caller can fail closed instead of treating
- * an unknown state as a first boot.
+ * A readable null continues to the next storage. Non-null values are collected;
+ * when the storages disagree, the result is a merge only if every value is a
+ * valid marker for the same database, kind, server version, and instance and
+ * the only difference is `filesWritten`/`filesChangedAt`. The latest
+ * `filesChangedAt` wins; a tie ORs the flag to true, so a partial write cannot
+ * re-arm a warning that a newer Clear files already cleared. Any other
+ * difference is `ok: false` with `reason: "disagree"`. A thrown read is
+ * remembered; if no storage produced a marker, the result is `ok: false` so the
+ * caller can fail closed instead of treating an unknown state as a first boot.
  */
+const sameIdentity = (left: EvictionMarker, right: EvictionMarker) =>
+  left.version === right.version &&
+  left.databaseName === right.databaseName &&
+  left.kind === right.kind &&
+  (left.serverVersion ?? null) === (right.serverVersion ?? null) &&
+  (left.instanceId ?? null) === (right.instanceId ?? null)
+
+const mergeFilesWritten = (values: ReadonlyArray<string>): MarkerRead | undefined => {
+  const markers: Array<EvictionMarker> = []
+  for (const value of values) {
+    const decoded = decodeEvictionMarker(value)
+    if (!decoded.ok) return undefined
+    markers.push(decoded.value)
+  }
+  const [first] = markers
+  if (first === undefined) return undefined
+  if (!markers.every((marker) => sameIdentity(first, marker))) return undefined
+  const latestAt = Math.max(...markers.map((marker) => marker.filesChangedAt ?? 0))
+  const latest = markers.filter((marker) => (marker.filesChangedAt ?? 0) === latestAt)
+  const [latestMarker] = latest
+  if (latestMarker === undefined) return undefined
+  const filesWritten = latest.some((marker) => marker.filesWritten === true)
+    ? true
+    : latest.some((marker) => marker.filesWritten === false)
+      ? false
+      : undefined
+  return {
+    ok: true,
+    value: {
+      ...latestMarker,
+      ...(filesWritten === undefined ? {} : { filesWritten })
+    }
+  }
+}
+
 export const readEvictionMarker = (
   storages: ReadonlyArray<StorageLike>,
   appId: string
 ): MarkerRead => {
   const key = evictionMarkerKey(appId)
-  let found: string | undefined
+  const readings: Array<string> = []
   let failure: string | undefined
   for (const storage of storages) {
     try {
       const value = storage.getItem(key)
-      if (value !== null) {
-        if (found !== undefined && found !== value) {
-          return {
-            ok: false,
-            reason: "disagree",
-            message: "The eviction markers in localStorage and sessionStorage disagree."
-          }
-        }
-        found = value
-      }
+      if (value !== null) readings.push(value)
     } catch (error) {
       failure = errorMessage(error)
     }
   }
-  if (found !== undefined) return decodeEvictionMarker(found)
-  return failure === undefined
-    ? { ok: true, value: null }
-    : { ok: false, reason: "read", message: failure }
+  if (readings.length === 0) {
+    return failure === undefined
+      ? { ok: true, value: null }
+      : { ok: false, reason: "read", message: failure }
+  }
+  const unique = [...new Set(readings)]
+  const [first] = unique
+  if (unique.length === 1 && first !== undefined) return decodeEvictionMarker(first)
+  const merged = mergeFilesWritten(unique)
+  return (
+    merged ?? {
+      ok: false,
+      reason: "disagree",
+      message: "The eviction markers in localStorage and sessionStorage disagree."
+    }
+  )
 }
 
 export interface MarkerWrite {

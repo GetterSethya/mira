@@ -7,7 +7,8 @@ import {
   createBrowserClient,
   isBrowserDatabaseVersionMismatchError,
   isBrowserEvictionCheckError,
-  isBrowserEvictionDetectedError
+  isBrowserEvictionDetectedError,
+  isBrowserStorageQuotaError
 } from "@gettersethya/mira/browser/client"
 import { Option, Schema } from "effect"
 
@@ -142,6 +143,7 @@ declare global {
     __miraVerify?: VerifyHandle
     __miraPreset?: VerifyHandle
     __miraDispose?: () => Promise<void>
+    __miraClearAttachment?: () => Promise<number>
     __miraDatabaseVersion?: string
   }
 }
@@ -287,6 +289,23 @@ const showBootError = (error: unknown) => {
   setControlsEnabled(false)
   telemetryElement.textContent = "Telemetry is unavailable until the boot succeeds."
   setResult("Reload to retry the boot.")
+}
+
+const showQuotaError = (error: { readonly message: string }) => {
+  evictionActive = true
+  pendingReset = undefined
+  void client?.dispose()
+  client = undefined
+  statusElement.textContent = "Storage quota exceeded."
+  storageMessageElement.textContent =
+    `${error.message} Free storage space, then Reload to retry.`
+  storageStateElement.hidden = false
+  resetStorageButton.hidden = true
+  reloadStorageButton.hidden = false
+  reloadStorageButton.disabled = false
+  setControlsEnabled(false)
+  telemetryElement.textContent = "Telemetry is unavailable until storage is freed."
+  setResult("Storage quota exceeded. Free space, then Reload.")
 }
 
 const resetStorage = async () => {
@@ -748,6 +767,10 @@ const run = async (action: () => Promise<unknown>) => {
   try {
     await action()
   } catch (error) {
+    if (isBrowserStorageQuotaError(error)) {
+      showQuotaError(error)
+      return
+    }
     setResult(`Failed: ${errorMessage(error)}`)
   }
 }
@@ -781,6 +804,7 @@ const boot = async () => {
     if (schemaParam !== null) requestWorkerUrl.searchParams.set("schema", schemaParam)
   }
   if (search.get("failBoot") === "1") requestWorkerUrl.searchParams.set("failBoot", "1")
+  if (search.get("quotaFail") === "1") requestWorkerUrl.searchParams.set("quotaFail", "1")
 
   // A verification boot must never open the demo database. A manual
   // `?verify=1&schema=v2` without `db` gets its own file, a malformed name gets a
@@ -856,6 +880,10 @@ const boot = async () => {
       showCheckError(error)
       return
     }
+    if (isBrowserStorageQuotaError(error)) {
+      showQuotaError(error)
+      return
+    }
     throw error
   }
 }
@@ -903,6 +931,17 @@ reloadStorageButton.addEventListener("click", reloadStorage)
 
 window.__miraDispose = async () => {
   await client?.dispose()
+}
+
+if (search.get("patchTest") === "1") {
+  window.__miraClearAttachment = async () => {
+    if (lastPostId === undefined) throw new Error("No post with an attachment.")
+    const response = await apiFetch(`/api/collections/posts/${lastPostId}`, {
+      method: "PATCH",
+      body: encodeJson({ attachment: null })
+    })
+    return response.status
+  }
 }
 
 window.addEventListener("pagehide", () => {

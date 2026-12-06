@@ -60,6 +60,11 @@ export interface BrowserEvictionAdapter {
     marker: EvictionMarker
   ): MarkerWrite
   probe(appId: string, databaseName: string): Promise<EvictionPresence>
+  /**
+   * True when `files/<appId>/` has at least one entry; never opens the database.
+   * Optional on a custom adapter; the client falls back to `probe` when absent.
+   */
+  probeFiles?(appId: string, databaseName: string): Promise<boolean>
   decide(input: EvictionInputs): EvictionDecision
   shouldWrite(decision: EvictionDecision, marker: EvictionMarker | null): boolean
   matchesDatabase(value: EvictionMarker | null, databaseName: string): boolean

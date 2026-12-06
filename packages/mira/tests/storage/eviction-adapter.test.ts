@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { pgliteEviction, sqliteWasmEviction } from "@/browser/eviction.js"
-import { probeOpfs, probePglite, resetBrowserStorage, resetPgliteStorage } from "@/browser/eviction-adapter.js"
+import { probeFileNamespace, probeOpfs, probePglite, resetBrowserStorage, resetPgliteStorage } from "@/browser/eviction-adapter.js"
 import { encodeEvictionMarker, writeEvictionMarker, type EvictionMarker, type StorageLike } from "@/storage/eviction-policy.js"
 import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
@@ -217,6 +217,21 @@ const resetPglite = (
     authorization: options.authorization ?? { kind: "evicted" }
   }).then(() => ({ local, session, lock }))
 }
+
+describe("probeFileNamespace", () => {
+  it("reports the app file namespace without opening the database", async () => {
+    const tree = makeMemoryFileTree()
+    await expect(probeFileNamespace(tree, appId, databaseName)).resolves.toBe(false)
+    await addAppFile(tree)
+    await expect(probeFileNamespace(tree, appId, databaseName)).resolves.toBe(true)
+  })
+
+  it("does not count a file outside the app namespace", async () => {
+    const tree = makeMemoryFileTree()
+    await addFile(tree, "files", "other.txt")
+    await expect(probeFileNamespace(tree, appId, databaseName)).resolves.toBe(false)
+  })
+})
 
 describe("probeOpfs", () => {
   it("reports missing directories as absent", async () => {
