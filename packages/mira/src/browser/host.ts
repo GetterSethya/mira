@@ -1,6 +1,7 @@
 import { Data } from "effect"
 
 import { BrowserOriginError } from "@/http/bridge.js"
+import { isDriverQuotaError } from "@/storage/quota.js"
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
 
@@ -54,6 +55,52 @@ export class BrowserTelemetryRequestError extends Data.TaggedError(
   readonly message: string
   readonly status: number
 }> {}
+
+/** Raised when a browser database or file write hits the origin storage quota. */
+export class BrowserStorageQuotaError extends Data.TaggedError(
+  "BrowserStorageQuotaError"
+)<{
+  readonly message: string
+}> {}
+
+/** True when an unknown value is a `BrowserStorageQuotaError`. */
+export const isBrowserStorageQuotaError = (
+  error: unknown
+): error is BrowserStorageQuotaError => {
+  if (typeof error !== "object" || error === null) return false
+  return (
+    Reflect.get(error, "_tag") === "BrowserStorageQuotaError" &&
+    typeof Reflect.get(error, "message") === "string"
+  )
+}
+
+/**
+ * The quota message a bridge envelope carries, when the envelope is a quota
+ * failure. The worker sends a `{ tag, message }` pair; a `QuotaExceededError`
+ * keeps its name as the tag and the cause chain keeps the deepest message.
+ *
+ * The message fallback is restricted to driver and transport tags. An
+ * application error such as `ValidationError` can contain the word "quota" in
+ * its message, and must not put the page into the terminal storage state.
+ */
+const QUOTA_MESSAGE_TAGS: ReadonlySet<string> = new Set([
+  "QuotaExceededError",
+  "SqlError",
+  "FileStorageError",
+  "BrowserBootError",
+  "UnknownError",
+  "Error"
+])
+
+export const quotaMessageOf = (
+  tag: string | undefined,
+  message: string
+): string | undefined => {
+  if (tag !== undefined && !QUOTA_MESSAGE_TAGS.has(tag)) return undefined
+  return isDriverQuotaError({ name: tag === undefined ? "Error" : tag, message })
+    ? message
+    : undefined
+}
 
 /**
  * Secure-context and loopback guard. Runs before any worker is spawned.

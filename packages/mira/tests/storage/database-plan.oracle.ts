@@ -64,6 +64,7 @@ const fakeAdapter: BrowserEvictionAdapter = {
       filesPresent: false,
       foreignDatabasePresent: false
     }),
+  probeFiles: () => Promise.resolve(false),
   decide: () => "first-boot",
   shouldWrite: () => true,
   matchesDatabase: () => true,

@@ -103,6 +103,7 @@ interface BootHistory {
   readonly markerVersioned: boolean
   readonly adapterKind: "sqlite-wasm-opfs" | "pglite-idb"
   readonly versionRequired: boolean
+  readonly warnOnMissingFiles: boolean
   readonly databasePresent: boolean
   readonly filesPresent: boolean
   readonly foreignDatabasePresent: boolean
@@ -116,6 +117,7 @@ const bootArb: fc.Arbitrary<BootHistory> = fc.record({
   markerVersioned: fc.boolean(),
   adapterKind: fc.constantFrom("sqlite-wasm-opfs", "pglite-idb"),
   versionRequired: fc.boolean(),
+  warnOnMissingFiles: fc.boolean(),
   databasePresent: fc.boolean(),
   filesPresent: fc.boolean(),
   foreignDatabasePresent: fc.boolean()
@@ -132,36 +134,115 @@ const bootDecisionTable: Readonly<Record<string, "first-boot" | "adopt" | "exist
   "true,true,true": "existing"
 }
 
-const bootModel = (input: BootHistory): { readonly action: string; readonly warning: boolean } => {
+type WarningKind = "split" | "version" | "marker" | "none"
+
+const SPLIT_WARNING =
+  "The database rows are present but the app's OPFS files are missing. " +
+  "Restore the files, or use Clear files to keep the rows and accept the missing attachments."
+const VERSION_WARNING =
+  "The PGlite store had no version marker; the current server version will be recorded."
+
+interface BootModelResult {
+  readonly action: string
+  readonly warningKind: WarningKind
+  readonly warningText: string | null
+  readonly warningPresent: boolean
+}
+
+const noWarning = (): Pick<BootModelResult, "warningKind" | "warningText" | "warningPresent"> => ({
+  warningKind: "none",
+  warningText: null,
+  warningPresent: false
+})
+
+const warningTextOf = (kind: WarningKind): string | null =>
+  kind === "split" ? SPLIT_WARNING : kind === "version" ? VERSION_WARNING : null
+
+/**
+ * Independent warning table. The key is decision | warnOnMissingFiles |
+ * filesPresent | versionApplies. Split wins over version when both apply.
+ */
+const warningTable: Readonly<Record<string, WarningKind>> = {
+  "existing|true|false|true": "split",
+  "existing|true|false|false": "split",
+  "existing|true|true|true": "version",
+  "existing|true|true|false": "none",
+  "existing|false|false|true": "version",
+  "existing|false|false|false": "none",
+  "existing|false|true|true": "version",
+  "existing|false|true|false": "none",
+  "adopt|true|false|true": "version",
+  "adopt|true|false|false": "none",
+  "adopt|true|true|true": "version",
+  "adopt|true|true|false": "none",
+  "adopt|false|false|true": "version",
+  "adopt|false|false|false": "none",
+  "adopt|false|true|true": "version",
+  "adopt|false|true|false": "none"
+}
+
+/**
+ * Independent version-warning table. The key is decision | marker version
+ * state | versionRequired. `has` means the marker carries a server version,
+ * `legacy` means a legacy or versionless marker, and `none` means no marker.
+ */
+const versionWarningTable: Readonly<Record<string, boolean>> = {
+  "adopt|none|true": true,
+  "adopt|none|false": false,
+  "existing|has|true": false,
+  "existing|has|false": false,
+  "existing|legacy|true": true,
+  "existing|legacy|false": false
+}
+
+const bootModel = (input: BootHistory): BootModelResult => {
   if (input.foreignDatabasePresent) {
-    return { action: "check-error:foreign-store", warning: false }
+    return { action: "check-error:foreign-store", ...noWarning() }
   }
   if (input.marker === "disagree") {
-    return { action: "check-error:marker", warning: false }
+    return { action: "check-error:marker", ...noWarning() }
   }
   if (input.marker === "unreadable" || input.marker === "corrupt") {
     if (!input.databasePresent || input.versionRequired) {
-      return { action: "check-error:marker", warning: false }
+      return { action: "check-error:marker", ...noWarning() }
     }
-    return { action: "proceed:adopt", warning: true }
+    return {
+      action: "proceed:adopt",
+      warningKind: "marker",
+      warningText: input.marker === "unreadable" ? "read failed" : "corrupt",
+      warningPresent: true
+    }
   }
   const markerPresent = input.marker !== "absent"
   if (markerPresent && input.markerKind !== "unknown" && input.markerKind !== input.adapterKind) {
-    return { action: "check-error:kind", warning: false }
+    return { action: "check-error:kind", ...noWarning() }
   }
   if (markerPresent && input.markerOther) {
-    return { action: "check-error:database", warning: false }
+    return { action: "check-error:database", ...noWarning() }
   }
   const decision = bootDecisionTable[`${markerPresent},${input.databasePresent},${input.filesPresent}`]
   if (decision === undefined) throw new Error("boot decision table has no row")
-  if (decision === "evicted") return { action: "evicted", warning: false }
-  const markerVersion =
-    input.marker === "versioned" ? input.markerVersioned : input.marker === "legacy" ? false : undefined
+  if (decision === "evicted") return { action: "evicted", ...noWarning() }
+  if (decision === "first-boot") return { action: "proceed:first-boot", ...noWarning() }
+  const markerVersionKey =
+    input.marker === "versioned" && input.markerVersioned
+      ? "has"
+      : input.marker === "absent"
+        ? "none"
+        : "legacy"
+  const versionApplies =
+    versionWarningTable[`${decision}|${markerVersionKey}|${input.versionRequired}`]
+  if (versionApplies === undefined) {
+    throw new Error(`version table has no row ${decision}|${markerVersionKey}|${input.versionRequired}`)
+  }
+  const key = `${decision}|${input.warnOnMissingFiles}|${input.filesPresent}|${versionApplies}`
+  const warningKind = warningTable[key]
+  if (warningKind === undefined) throw new Error(`warning table has no row ${key}`)
   return {
     action: `proceed:${decision}`,
-    warning:
-      input.versionRequired &&
-      (decision === "adopt" || (decision === "existing" && markerVersion !== true))
+    warningKind,
+    warningText: warningTextOf(warningKind),
+    warningPresent: warningKind !== "none"
   }
 }
 
@@ -194,10 +275,11 @@ const bootPresence = (input: BootHistory) => ({
 })
 
 const bootReach = (input: BootHistory): string => {
-  const action = bootModel(input).action
-  if (action.startsWith("check-error:")) return action.slice("check-error:".length)
-  if (action === "evicted") return "evicted"
-  if (bootModel(input).warning) return "adopt-warning"
+  const model = bootModel(input)
+  if (model.action.startsWith("check-error:")) return model.action.slice("check-error:".length)
+  if (model.action === "evicted") return "evicted"
+  if (model.warningKind === "split") return "split-warning"
+  if (model.warningKind === "version" || model.warningKind === "marker") return "adopt-warning"
   return "proceed"
 }
 
@@ -205,20 +287,25 @@ oracleProperty({
   id: "browser-pglite-eviction/boot-gate",
   law: {
     statement:
-      "For every marker read, presence, database name, store kind, and version-required flag, decideBrowserBoot " +
-      "returns the documented action: foreign store, foreign kind, different database, a disagreeing marker, " +
-      "or an unreadable PGlite marker is a check error; an unreadable SQLite marker over a present store is an " +
-      "adoption; otherwise the boot table decides, with a PGlite adoption warning.",
-    authority: "docs/designs/browser-pglite-eviction.md#boot-sequence.",
+      "For every marker read, presence, database name, store kind, marker version presence, version-required " +
+      "flag, and warnOnMissingFiles flag, decideBrowserBoot returns the documented action and the documented " +
+      "warning kind. A foreign store, foreign kind, different database, disagreeing marker, or unreadable PGlite " +
+      "marker is a check error; an unreadable SQLite marker over a present store is an adoption with the marker " +
+      "warning; otherwise the boot table decides. A split warning takes precedence over the version warning when " +
+      "both apply, and an eviction, a first boot, an adoption, or a files-present store has no split warning.",
+    authority:
+      "docs/designs/browser-109-cross-tab.md#2-split-store-warning and " +
+      "docs/designs/browser-109-cross-tab.md#4-oracle-laws.",
     limits:
-      "The client maps the action to a user-facing message and throws the tagged errors; that wiring is a Chrome limit."
+      "The oracle compares the exact warning text and presence. The client computes warnOnMissingFiles, the page " +
+      "renders the warning, and the tagged error wiring are unit and Chrome limits."
   },
   owns: ["src/storage/eviction-policy.ts#decideBrowserBoot"],
   histories: {
     arbitrary: bootArb,
     runs: 50,
     fixedSeeds: [20261205],
-    states: ["proceed", "evicted", "foreign-store", "kind", "database", "marker", "adopt-warning"],
+    states: ["proceed", "evicted", "foreign-store", "kind", "database", "marker", "adopt-warning", "split-warning"],
     constructed: [
       {
         name: "first-boot",
@@ -243,7 +330,154 @@ oracleProperty({
           filesPresent: false,
           foreignDatabasePresent: false,
           versionRequired: true,
+          warnOnMissingFiles: true,
           adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "adopt-no-split",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          warnOnMissingFiles: true,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "adopt-files-present",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          warnOnMissingFiles: true,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "adopt-version-no-files",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: true,
+          warnOnMissingFiles: false,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "adopt-files-present-version",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false,
+          versionRequired: true,
+          warnOnMissingFiles: true,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "adopt-files-present-version-no-warn",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false,
+          versionRequired: true,
+          warnOnMissingFiles: false,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "adopt-files-present-no-version",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          warnOnMissingFiles: false,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "adopt-no-files-no-warn",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          warnOnMissingFiles: false,
+          adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "existing-version-not-required",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: false,
+          warnOnMissingFiles: false,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "existing-legacy-not-required",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: false,
+          adapterKind: "pglite-idb",
+          versionRequired: false,
+          warnOnMissingFiles: false,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "first-boot-warn",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          versionRequired: false,
+          warnOnMissingFiles: true,
+          adapterKind: "sqlite-wasm-opfs"
         })
       },
       {
@@ -257,8 +491,111 @@ oracleProperty({
           markerVersioned: true,
           adapterKind: "pglite-idb",
           versionRequired: true,
+          warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "split-warning",
+        enters: ["split-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: true,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "split-files-present",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: true,
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "split-over-version",
+        enters: ["split-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: false,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: true,
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "files-present-version",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: false,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: true,
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "files-present-version-no-warn",
+        enters: ["adopt-warning"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: false,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: false,
+          databasePresent: true,
+          filesPresent: true,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "existing-files-present-no-version",
+        enters: ["proceed"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          versionRequired: true,
+          warnOnMissingFiles: false,
+          databasePresent: true,
+          filesPresent: true,
           foreignDatabasePresent: false
         })
       },
@@ -273,6 +610,7 @@ oracleProperty({
           markerVersioned: false,
           adapterKind: "pglite-idb",
           versionRequired: true,
+          warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false
@@ -291,6 +629,20 @@ oracleProperty({
           versionRequired: true,
           databasePresent: false,
           filesPresent: false,
+          foreignDatabasePresent: false
+        })
+      },
+      {
+        name: "evicted-files",
+        enters: ["evicted"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          adapterKind: "sqlite-wasm-opfs",
+          versionRequired: false,
+          warnOnMissingFiles: true,
+          databasePresent: false,
+          filesPresent: true,
           foreignDatabasePresent: false
         })
       },
@@ -389,7 +741,9 @@ oracleProperty({
     const marker = expected.action.startsWith("check-error") ? null : bootMarker(input)
     return {
       action: expected.action,
-      warning: expected.warning,
+      warningKind: expected.warningKind,
+      warningText: expected.warningText,
+      warningPresent: expected.warningPresent,
       markerIdentity: marker !== null && marker.ok ? marker.value : null
     }
   },
@@ -401,7 +755,8 @@ oracleProperty({
         presence: bootPresence(input),
         databaseName: input.databaseName,
         adapterKind: input.adapterKind,
-        versionRequired: input.versionRequired
+        versionRequired: input.versionRequired,
+        warnOnMissingFiles: input.warnOnMissingFiles
       })
       observe(
         "action",
@@ -411,11 +766,17 @@ oracleProperty({
             ? "evicted"
             : `proceed:${action.decision}`
       )
-      observe("warning", action.kind === "proceed" && action.warning !== undefined)
+      const warningKind =
+        action.kind === "proceed" ? action.warningKind ?? "none" : "none"
+      observe("warningKind", warningKind)
+      observe("warningText", action.kind === "proceed" ? action.warning ?? null : null)
+      observe("warningPresent", action.kind === "proceed" && "warning" in action)
       observe("markerIdentity", action.kind === "check-error" ? null : action.marker)
     } catch {
       observe("action", "threw")
-      observe("warning", false)
+      observe("warningKind", "none")
+      observe("warningText", null)
+      observe("warningPresent", false)
       observe("markerIdentity", null)
     }
   },
@@ -451,6 +812,193 @@ oracleProperty({
         trace.map((entry) =>
           entry.checkpoint === "action"
             ? { checkpoint: entry.checkpoint, value: "proceed:adopt" }
+            : entry
+        )
+    },
+    {
+      name: "split-warning-suppressed",
+      law: "M2b",
+      history: { constructed: "split-warning" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "none" }
+            : entry
+        )
+    },
+    {
+      name: "split-warning-as-version",
+      law: "M2b",
+      history: { constructed: "split-over-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "version" }
+            : entry
+        )
+    },
+    {
+      name: "files-present-warned",
+      law: "M2b",
+      history: { constructed: "split-files-present" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "evicted-warned",
+      law: "M2b",
+      history: { constructed: "evicted-files" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "version-warning-as-split",
+      law: "M2b",
+      history: { constructed: "existing-versionless" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "files-present-version-as-split",
+      law: "M2b",
+      history: { constructed: "files-present-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "files-present-version-as-none",
+      law: "M2b",
+      history: { constructed: "files-present-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "none" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-warned-split",
+      law: "M2b",
+      history: { constructed: "adopt-no-split" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "first-boot-warned-split",
+      law: "M2b",
+      history: { constructed: "first-boot-warn" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-files-present-version-as-split",
+      law: "M2b",
+      history: { constructed: "adopt-files-present-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-files-present-version-as-none",
+      law: "M2b",
+      history: { constructed: "adopt-files-present-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "none" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-files-present-version-no-warn-as-split",
+      law: "M2b",
+      history: { constructed: "adopt-files-present-version-no-warn" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "split" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-files-present-version-no-warn-as-none",
+      law: "M2b",
+      history: { constructed: "adopt-files-present-version-no-warn" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "none" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-files-present-no-version-warned",
+      law: "M2b",
+      history: { constructed: "adopt-files-present-no-version" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "version" }
+            : entry
+        )
+    },
+    {
+      name: "adopt-no-files-no-warn-warned",
+      law: "M2b",
+      history: { constructed: "adopt-no-files-no-warn" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "version" }
+            : entry
+        )
+    },
+    {
+      name: "existing-version-not-required-warned",
+      law: "M2b",
+      history: { constructed: "existing-version-not-required" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "version" }
+            : entry
+        )
+    },
+    {
+      name: "existing-legacy-not-required-warned",
+      law: "M2b",
+      history: { constructed: "existing-legacy-not-required" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "warningKind"
+            ? { checkpoint: entry.checkpoint, value: "version" }
             : entry
         )
     }

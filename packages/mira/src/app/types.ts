@@ -27,6 +27,10 @@ export interface BrowserAppDescriptor {
   readonly hasAuth: boolean
   readonly hasFiles: boolean
   readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+  /** True when `files/<appId>/` has at least one entry. */
+  readonly filesPresent?: () => Promise<boolean>
+  /** Monotonic counter incremented by a file change. */
+  readonly filesRevision?: () => number
 }
 
 /**
@@ -107,6 +111,8 @@ export interface MiraStorage<R = FileSystem.FileSystem | Path.Path> {
   readonly browser?: {
     readonly appId: string
     readonly durable: boolean
+    readonly filesPresent?: () => Promise<boolean>
+    readonly filesRevision?: () => number
   }
   /** Optional whole-store clear; the browser bridge exposes it as `clearFiles`. */
   readonly clearFiles?: () => Promise<{ readonly deleted: number }>

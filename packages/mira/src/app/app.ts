@@ -282,13 +282,17 @@ export class MiraApp<
       Object.values(c.schema.properties).some((prop) => prop["x-kind"] === "file")
     )
     const clearFiles = this.#config.storage.clearFiles
+    const filesPresent = storage.filesPresent
+    const filesRevision = storage.filesRevision
     return {
       appId: storage.appId,
       databaseKind: database.kind,
       durable: database.durable,
       hasAuth,
       hasFiles,
-      ...(clearFiles === undefined ? {} : { clearFiles })
+      ...(clearFiles === undefined ? {} : { clearFiles }),
+      ...(filesPresent === undefined ? {} : { filesPresent }),
+      ...(filesRevision === undefined ? {} : { filesRevision })
     }
   }
 

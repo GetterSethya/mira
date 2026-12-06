@@ -28,13 +28,19 @@ const marker = (
   }
 })
 
-const boot = (marker: MarkerRead, presence: BrowserBootPresence, versionRequired = false) =>
+const boot = (
+  marker: MarkerRead,
+  presence: BrowserBootPresence,
+  versionRequired = false,
+  warnOnMissingFiles = false
+) =>
   decideBrowserBoot({
     marker,
     presence,
     databaseName: "a.b",
     adapterKind: versionRequired ? "pglite-idb" : "sqlite-wasm-opfs",
-    versionRequired
+    versionRequired,
+    warnOnMissingFiles
   })
 
 describe("decideBrowserBoot", () => {
@@ -118,7 +124,8 @@ describe("decideBrowserBoot", () => {
       kind: "proceed",
       decision: "adopt",
       marker: null,
-      warning: "read failed"
+      warning: "read failed",
+      warningKind: "marker"
     })
   })
 
@@ -132,6 +139,77 @@ describe("decideBrowserBoot", () => {
     expect(boot({ ok: false, reason: "read", message: "read failed" }, presence(false, false))).toEqual({
       kind: "check-error",
       reason: "marker"
+    })
+  })
+
+  it("warns when rows survive but the expected app files are gone", () => {
+    const result = boot(marker("a.b", "pglite-idb", "18.7"), presence(true, false), true, true)
+    expect(result).toEqual({
+      kind: "proceed",
+      decision: "existing",
+      marker: {
+        version: 1,
+        databaseName: "a.b",
+        kind: "pglite-idb",
+        serverVersion: "18.7"
+      },
+      warning:
+        "The database rows are present but the app's OPFS files are missing. " +
+        "Restore the files, or use Clear files to keep the rows and accept the missing attachments.",
+      warningKind: "split"
+    })
+  })
+
+  it("prefers the split warning over the version warning", () => {
+    const result = boot(marker("a.b", "pglite-idb"), presence(true, false), true, true)
+    expect(result).toMatchObject({
+      warningKind: "split",
+      warning: expect.stringContaining("Restore the files, or use Clear files")
+    })
+    expect(result).not.toMatchObject({
+      warning: expect.stringContaining("no version marker")
+    })
+  })
+
+  it("keeps the version warning when the app files are present", () => {
+    const result = boot(marker("a.b", "pglite-idb"), presence(true, true), true, true)
+    expect(result).toMatchObject({
+      warningKind: "version",
+      warning: expect.stringContaining("no version marker")
+    })
+  })
+
+  it("does not warn about files when the app declares no file fields", () => {
+    expect(boot(marker("a.b", "pglite-idb", "18.7"), presence(true, false), true, false)).toEqual({
+      kind: "proceed",
+      decision: "existing",
+      marker: {
+        version: 1,
+        databaseName: "a.b",
+        kind: "pglite-idb",
+        serverVersion: "18.7"
+      }
+    })
+  })
+
+  it("does not warn when the app files are present", () => {
+    expect(boot(marker("a.b", "pglite-idb", "18.7"), presence(true, true), true, true)).toEqual({
+      kind: "proceed",
+      decision: "existing",
+      marker: {
+        version: 1,
+        databaseName: "a.b",
+        kind: "pglite-idb",
+        serverVersion: "18.7"
+      }
+    })
+  })
+
+  it("keeps the files-only split as an eviction, not a warning", () => {
+    const value = marker("a.b", "pglite-idb", "18.7")
+    expect(boot(value, presence(false, true), true, true)).toEqual({
+      kind: "evicted",
+      marker: value.ok ? value.value : null
     })
   })
 })

@@ -9,6 +9,7 @@
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import { makeIndexedDbPort } from "@/browser/pglite-idb.js"
 import {
+  probeFileNamespace,
   probeOpfs,
   probePglite,
   resetBrowserStorage,
@@ -59,6 +60,7 @@ export const sqliteWasmEviction = (
         databaseName,
         pglitePort === undefined ? undefined : () => probeAnyPgliteStore(pglitePort)
       ),
+    probeFiles: (appId, databaseName) => probeFileNamespace(tree, appId, databaseName),
     decide: (input) => decideOpfsBoot(input),
     shouldWrite: (decision, marker) => shouldWriteMarker(decision, marker, "sqlite-wasm-opfs"),
     matchesDatabase: (value, databaseName) => markerMatchesDatabase(value, databaseName),
@@ -88,6 +90,7 @@ export const pgliteEviction = (options?: {
     readMarker: (storages, appId) => readEvictionMarker(storages, appId),
     writeMarker: (storages, appId, marker) => writeEvictionMarker(storages, appId, marker),
     probe: (appId, databaseName) => probePglite(port, tree, appId, databaseName),
+    probeFiles: (appId, databaseName) => probeFileNamespace(tree, appId, databaseName),
     decide: (input) => decideOpfsBoot(input),
     shouldWrite: (decision, marker) => shouldWriteMarker(decision, marker, "pglite-idb"),
     matchesDatabase: (value, databaseName) => markerMatchesDatabase(value, databaseName),
