@@ -36,7 +36,11 @@ export {
 
 import { assertBrowserHost, BrowserDatabaseKindMismatchError, BrowserStorageQuotaError } from "./host.js"
 import { mapWorkerError } from "./worker-error.js"
-import { decodeWorkerId, decodeWorkerOutbound } from "./worker-protocol.js"
+import {
+  decodeWorkerErrorField,
+  decodeWorkerId,
+  decodeWorkerOutbound
+} from "./worker-protocol.js"
 import { assertAppId } from "./config.js"
 import {
   BrowserDatabaseVersionMismatchError,
@@ -387,9 +391,10 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     if (Option.isSome(control)) {
       const message = control.value
       if (message.type === "database-kind") {
-        if (!kindSettled) {
+        const kind = message.kind
+        if (!kindSettled && typeof kind === "string") {
           kindSettled = true
-          kindResolve?.({ kind: message.kind, hasFiles: message.hasFiles === true })
+          kindResolve?.({ kind, hasFiles: message.hasFiles === true })
         }
         return
       }
@@ -397,11 +402,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         clearTimeout(readyTimer)
         if (!readySettled) {
           readySettled = true
-          readyResolve?.(
-            message.databaseVersion !== undefined && message.databaseVersion.length > 0
-              ? message.databaseVersion
-              : undefined
-          )
+          const version = message.databaseVersion
+          readyResolve?.(typeof version === "string" && version.length > 0 ? version : undefined)
         }
         return
       }
@@ -410,36 +412,46 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         return
       }
 
-      if (message.id !== undefined) {
+      const field = decodeWorkerErrorField(message.error)
+      const tag =
+        Option.isSome(field) && typeof field.value.tag === "string" ? field.value.tag : undefined
+      const status =
+        Option.isSome(field) &&
+        typeof field.value.status === "number" &&
+        Number.isFinite(field.value.status)
+          ? field.value.status
+          : undefined
+      if (typeof message.id === "number" && Number.isFinite(message.id)) {
         const entry = pending.get(message.id)
         if (entry !== undefined) {
           pending.delete(message.id)
           entry.cleanup()
-          const mapped = mapWorkerError(
-            message.error.tag,
-            message.error.message,
-            message.error.status ?? 500
-          )
+          const text =
+            Option.isSome(field) && typeof field.value.message === "string"
+              ? field.value.message
+              : String(message.error)
+          const mapped = mapWorkerError(tag, text, status ?? 500)
           if (mapped !== undefined) {
             entry.reject(mapped)
           } else {
-            entry.reject(
-              new BridgeWorkerError({
-                tag: message.error.tag,
-                message: message.error.message
-              })
-            )
+            entry.reject(new BridgeWorkerError({ tag: tag ?? "Error", message: text }))
           }
         }
         return
       }
 
       clearTimeout(readyTimer)
-      const mapped = mapWorkerError(message.error.tag, message.error.message)
+      const text =
+        typeof message.error !== "object" || message.error === null
+          ? String(message.error)
+          : Option.isSome(field) && typeof field.value.message === "string"
+            ? field.value.message
+            : "The request worker failed to boot."
+      const mapped = mapWorkerError(tag, text)
       if (mapped !== undefined) {
         failBoot(mapped)
       } else {
-        failBoot(new BrowserBootError({ message: message.error.message }))
+        failBoot(new BrowserBootError({ message: text }))
       }
       return
     }
@@ -524,7 +536,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     })
   }
 
-  if (adapter !== undefined && detection === "on") {
+  if (plan !== undefined && adapter !== undefined && detection === "on") {
     try {
       storages = [localStorage, sessionStorage]
     } catch (error) {
@@ -591,14 +603,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
     if (boot.kind === "evicted") {
       stopWorkers()
-      const resetLock = lock
-      if (resetLock === undefined) {
-        throw new BrowserEvictionCheckError({
-          appId: config.appId,
-          databaseName,
-          message: "A browser database eviction adapter requires a lockName."
-        })
-      }
+      const resetLock = () => acquireDatabaseLock(plan.lockName)
       const markerInstanceId = boot.marker?.instanceId
       throw new BrowserEvictionDetectedError({
         appId: config.appId,
@@ -631,9 +636,9 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     const runtimeVersion = await workerReady
     databaseVersion = runtimeVersion
     if (disposed) return
-    if (adapter === undefined || detection !== "on") return
+    if (plan === undefined || adapter === undefined || detection !== "on") return
 
-    const versionRequired = plan?.kind.startsWith("pglite-") === true
+    const versionRequired = plan.kind.startsWith("pglite-") === true
     const versionDecision = decideVersion(evictionMarker, runtimeVersion, versionRequired)
     if (versionDecision === "unknown") {
       const error = new BrowserEvictionCheckError({
@@ -650,14 +655,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       const storedVersion = evictionMarker?.serverVersion ?? ""
       const instanceId = evictionMarker?.instanceId
       const runtime = runtimeVersion ?? "unknown"
-      const resetLock = lock
-      if (resetLock === undefined) {
-        throw new BrowserEvictionCheckError({
-          appId: config.appId,
-          databaseName,
-          message: "A browser database eviction adapter requires a lockName."
-        })
-      }
+      const resetLock = () => acquireDatabaseLock(plan.lockName)
       const error = new BrowserDatabaseVersionMismatchError({
         appId: config.appId,
         databaseName,

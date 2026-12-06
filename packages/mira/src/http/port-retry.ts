@@ -8,8 +8,8 @@ import type { HttpServerFactory } from "./server-factory.js"
 const DEFAULT_MAX_ATTEMPTS = 10
 
 const AddressInUseSchema = Schema.Struct({
-  code: Schema.optional(Schema.String),
-  message: Schema.optional(Schema.String),
+  code: Schema.optional(Schema.Unknown),
+  message: Schema.optional(Schema.Unknown),
   cause: Schema.optional(Schema.Unknown)
 })
 const decodeAddressInUse = Schema.decodeUnknownOption(AddressInUseSchema)
@@ -18,14 +18,16 @@ const ServeErrorSchema = Schema.TaggedStruct("ServeError", {
   cause: Schema.optional(Schema.Unknown)
 })
 const decodeServeError = Schema.decodeUnknownOption(ServeErrorSchema)
+const ServeErrorInstance = Schema.instanceOf(ServeError)
+const isServeErrorInstance = Schema.is(ServeErrorInstance)
 
-const isAddressInUseValue = (value: unknown, depth = 0): boolean => {
+const isAddressInUseValue = (value: unknown, depth = 0) => {
   if (depth > 4) return false
   const decoded = decodeAddressInUse(value)
   if (Option.isNone(decoded)) return false
   if (decoded.value.code === "EADDRINUSE") return true
   const message = decoded.value.message
-  if (message !== undefined && message.includes("EADDRINUSE")) return true
+  if (typeof message === "string" && message.includes("EADDRINUSE")) return true
   const cause = decoded.value.cause
   if (cause !== undefined && cause !== value) {
     return isAddressInUseValue(cause, depth + 1)
@@ -38,12 +40,14 @@ const isAddressInUseValue = (value: unknown, depth = 0): boolean => {
  * with a typed `ServeError`. Normalize both shapes so port retry works on Node
  * and Bun.
  */
-const serveErrorFromCause = (cause: Cause.Cause<unknown>): ServeError | null => {
+const serveErrorFromCause = (cause: Cause.Cause<unknown>) => {
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
       const decoded = decodeServeError(reason.error)
       if (Option.isSome(decoded) && isAddressInUseValue(decoded.value.cause)) {
-        return new ServeError({ cause: decoded.value.cause })
+        return isServeErrorInstance(reason.error)
+          ? reason.error
+          : new ServeError({ cause: decoded.value.cause })
       }
     }
     if (Cause.isDieReason(reason) && isAddressInUseValue(reason.defect)) {

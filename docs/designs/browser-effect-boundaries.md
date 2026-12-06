@@ -72,20 +72,25 @@ silently ignored.
 
 ### New module: `packages/mira/src/browser/worker-protocol.ts`
 
-A pure, DOM-free module that owns the control-message contract. Each decoder
-builds its schema inside the function, so a broken schema is a call-time failure
-the oracle can see, not a module-load failure. It exports:
+A pure, DOM-free module. The schemas live in `worker-protocol-schemas.ts` and
+are built once; the decoders in `worker-protocol.ts` are hoisted, so a page
+message pays one decode, not one schema construction. The inbound decoders are
+strict. The outbound decoder extracts the discriminant and keeps the enrichment
+fields raw, so a numeric `databaseVersion`, a string boot error, or a wrong-typed
+`hasFiles` still reaches the page and fails fast. It exports:
 
 - `decodeWorkerInit`: `{ type: "init", appId: string, databaseName?, databaseKind?, locked?, maxUploadBytes?, maxStoreBytes?, port?: unknown }`.
 - `decodeWorkerProceed`: `{ type: "proceed" }`.
 - `decodeWorkerCancel`: `{ type: "cancel", id: number }`.
 - `decodeWorkerDrain`: `{ type: "drain" }`.
 - `decodeWorkerId`: `{ id: number }`, for the error paths that only need an id.
+- `decodeWorkerAppId`: `{ appId: string }`, to tell "Missing appId" from "Malformed init message".
 - `decodeWorkerType`: `{ type?: string }`, for routing a non-control message.
 - `decodeSqliteWorkerInit`: `{ databaseName?, port? }`, for the OPFS SQLite worker.
-- `decodeWorkerOutbound`: the `database-kind`, `ready`, `closed`, and `error` union.
+- `decodeWorkerOutbound`: the `database-kind`, `ready`, `closed`, and `error` union, with raw fields.
+- `decodeWorkerErrorField`: the raw `tag` / `message` / `status` of an error envelope.
 - `readPort(value: unknown)`: the one remaining `instanceof MessagePort` brand
-  check, fed a decoded `unknown` field.
+  check, guarded by `typeof MessagePort`, fed a decoded `unknown` field.
 - `errorText`: the deepest cause message, then the error message.
 
 The module has no `Request`, `Worker`, or `MessagePort` constructor call, so the
@@ -109,9 +114,12 @@ oracle can own it without a DOM.
   `decodeWorkerOutbound(data)`. Handle `database-kind`, `ready`, `closed`, boot
   `error`, and request `error` from the typed variants.
 - Keep `decodeMessage` (`decodeOutbound`) for request responses.
-- Replace the two `new Error("A browser database eviction adapter requires a
-  lockName.")` throws with a tagged error. If the branded plan type already
-  guarantees `lockName`, make the branch unreachable instead.
+- Coerce the raw outbound fields with the old rules: `kind` must be a string;
+  `hasFiles === true`; `databaseVersion` must be a non-empty string; `id` must
+  be a finite number; the error `tag`/`message`/`status` are read when they have
+  the right type, with the old defaults.
+- Remove the two unreachable `lockName` branches. `plan` is narrowed before the
+  reset lock is derived, so the reset uses `acquireDatabaseLock(plan.lockName)`.
 - Remove redundant return annotations on internal async helpers.
 
 ### `bridge.ts`
@@ -124,11 +132,14 @@ oracle can own it without a DOM.
 
 ### Shared cause text: `packages/mira/src/errors/cause.ts`
 
-- `errorTag(error)`: `_tag`, then `name`, then `"Error"`.
+- `errorTag(error)`: `_tag`, then the name of a real `Error`, then `"Error"`.
+  The `_tag` is read from a `Schema.Record`, so a field drop cannot become an
+  identity struct.
 - `deepestMessage(error)`: the deepest non-empty `message` on the `cause`
-  chain, up to five links.
+  chain, within five nodes. Each field is read independently, so a wrong-typed
+  `message` or `cause` on one link is skipped and the walk continues.
 - `errorMessage(error)`: an `Error` message, otherwise `String(error)`.
-- `isError(error)`: the `Schema.declare` brand.
+- `isError(error)`: `Schema.instanceOf(Error)`, the Schema-native brand.
 
 The nine dialect/migrator/CLI files swap only their `instanceof Error` check for
 `isError(value)`. They keep their own `Object.prototype.toString` or JSON
@@ -137,46 +148,51 @@ fallback, because those differ per call site. `worker-protocol.ts` composes
 
 ### Oracle-owned code
 
-- `src/browser/worker-protocol.ts` (decoders, port brand, worker error text).
-- `src/errors/cause.ts` (`errorTag`, `deepestMessage`, `errorMessage`, `isError`).
+- `src/browser/worker-protocol.ts` (decoders, port brand, outbound control, error text).
+- `src/errors/cause.ts` (`errorTag`, `deepestMessage`, `errorMessage`, `isError`, `MAX_CAUSE_DEPTH`).
+- `src/browser/worker-protocol-schemas.ts` is outside the oracle's `--source`;
+  its effects are tested through the decoders.
 
 The worker runtime (`worker.ts`, `client.ts`, `sqlite-wasm-worker.ts`) is a
-driver, not an oracle target, because it posts and awaits messages. A Chrome
-smoke covers it end to end. `decodeWorkerOutbound` and `decodeSqliteWorkerInit`
-are unowned unit/Chrome limits.
+driver, not an oracle target, because it posts and awaits messages. Unit tests
+and a Chrome smoke cover the page's coercions and the transport.
 
-### Potential laws (need approval)
+### Laws
 
 1. **Total control decode.** For every input value, each decoder returns an
-   `Option` and never throws; each error helper returns a value and never throws.
-   A malformed value returns `None`.
-2. **Valid control round trip.** For every valid init / proceed / cancel /
-   drain / type value, the decoder returns `Some` with the same `appId`,
-   `databaseName`, `databaseKind`, `locked`, `maxUploadBytes`, `maxStoreBytes`,
-   `port`, or `id` / `type`. For every value that is missing a required or
-   `type` field, or has a wrong-typed field, the decoder returns `None`.
+   `Option` and never throws; each error helper or guard returns a value and
+   never throws. A malformed value returns `None`.
+2. **Control round trip.** Init/proceed/cancel/drain require `type` and reject a
+   wrong-typed or missing required field. An id message needs a finite id and
+   rejects a non-finite or non-number id. The type-routing view returns `Some`
+   for a string or absent type and `None` for a non-string type. The port is
+   raw; L3 judges the brand.
 3. **Port brand.** `readPort` returns the value only when it is a real
    `MessagePort`; a shape-alike object, a string, `null`, or an absent value
    returns `undefined`.
 4. **Error text.** For every tagged error, `Error`, string, nested-cause object,
-   deep chain, and empty tail, `errorTag` and `errorText` match the independent
-   model: tag is `_tag` then `name` then `Error`; text is the deepest non-empty
-   message within five links.
+   deep chain, five-node chain, empty tail, and non-string intermediate,
+   `errorTag`, `errorText`, `errorMessage`, and `isError` match the independent
+   model.
+5. **Outbound control.** The outbound decoder extracts the discriminant and
+   preserves every enrichment field raw, so a wrong-typed `databaseVersion`,
+   `hasFiles`, `id`, or error payload does not drop the message; a missing
+   `type` returns `None`.
 
-Each law gets a calibration that the check must reject: a decoder that returns
-`Some` for a wrong-typed field, a port check that accepts a shape-alike, and an
-error-text model that returns the wrapper instead of the deepest cause.
+Each law gets a calibration that the check must reject. The authored mutants
+`max-cause-depth`, `read-port-accepts-anything`, and `old-wrong-type-init` prove
+the check rejects the depth cap, the port brand, and the old silent drop.
 
 ### Acceptance
 
-- Oracle written first, run through `oracle-gaps` on unchanged production. This
-  is a refactor, so the oracle passes on old and new production with the same
-  seed (per `oracles-design` section 7). A calibration and an authored mutant
-  fail the intended law.
+- The oracle is written before the production behavior is frozen, and the first
+  run on the new module exposed real gaps (44), which were closed to 0. The
+  authored `old-wrong-type-init` mutant reproduces the old behavior and L2
+  rejects it.
 - Gap check on the owned files ends with `oracle-gaps: done` and `0 gaps`.
-- `pnpm --filter @gettersethya/mira typecheck`, `pnpm lint`, and
-  `pnpm lint:oracles` clean.
-- Mira unit tests pass (1855 passed / 138 skipped baseline).
+- `pnpm --filter @gettersethya/mira typecheck`, `pnpm -r typecheck`, `pnpm lint`,
+  and `pnpm lint:oracles` clean.
+- Mira unit tests pass (1870 passed / 138 skipped).
 - Browser smoke and eviction smoke pass.
 - A policy table lists every remaining `typeof` / `instanceof` / `try/catch` in
   the touched files and every kept return annotation, with its reason.
@@ -206,13 +222,14 @@ error-text model that returns the wrapper instead of the deepest cause.
 
 | File | Change | Why |
 |---|---|---|
-| `packages/mira/src/browser/worker-protocol.ts` | **New.** Inline-Schema decoders, port brand, worker error text. | One typed contract for the control channel. |
+| `packages/mira/src/browser/worker-protocol-schemas.ts` | **New.** The control schemas, built once. | One decode per message, not one schema construction. |
+| `packages/mira/src/browser/worker-protocol.ts` | **New.** Hoisted decoders, tolerant outbound, port brand, worker error text. | One typed contract for the control channel. |
 | `packages/mira/src/browser/worker-messages.ts` | **Deleted.** | The hand parsers are gone; `readPort` moved to `worker-protocol.ts`. |
-| `packages/mira/src/browser/worker.ts` | Decode control messages; delete readers; remove annotations. | The worker is the inbound boundary. |
-| `packages/mira/src/browser/client.ts` | Decode outbound control; tagged lock-name error; remove annotations. | The page is the outbound boundary. |
+| `packages/mira/src/browser/worker.ts` | Decode control messages; delete readers; remove annotations; missing-vs-malformed init. | The worker is the inbound boundary. |
+| `packages/mira/src/browser/client.ts` | Tolerant outbound coercions; remove the dead lock-name branches; remove annotations. | The page is the outbound boundary. |
 | `packages/mira/src/databases/sqlite-wasm-worker.ts` | Decode `{ databaseName, port }` with Schema. | The OPFS SQLite worker is the same boundary. |
 | `packages/mira/src/http/bridge.ts` | Schema-based `toBridgeError`; comment the `Uint8Array` brand. | One error envelope for page and worker. |
-| `packages/mira/src/errors/cause.ts` | **New.** `errorTag`, `deepestMessage`, `errorMessage`, `isError`. | One Schema-based cause formatter. |
+| `packages/mira/src/errors/cause.ts` | **New.** Tolerant per-field reads, `Schema.instanceOf(Error)`, `Schema.Record` tag. | One Schema-based cause formatter. |
 | `packages/mira/src/migrator/lock.ts` | Swap `instanceof Error` for `isError(value)`. | Typed check, same fallback. |
 | `packages/mira/src/migrator/migrator.ts` | Schema-decode `message` / `cause`, then `isError`. | Remove the `typeof`/`in` hand parse. |
 | `packages/mira/src/dialect/dialect-sqlite.ts` | Swap `instanceof Error` for `isError(value)`. | Same. |
@@ -222,13 +239,14 @@ error-text model that returns the wrapper instead of the deepest cause.
 | `packages/mira/src/cron/persistence.ts` | Swap `instanceof Error` for `isError(value)`. | Same. |
 | `packages/mira/src/databases/pglite-backup.ts` | Swap `instanceof Error` for `isError(error)`. | Same. |
 | `packages/mira/src/bin/pglite-unlock.ts` | Swap `instanceof Error` for `isError(error)`. | Same. |
-| `packages/mira/src/http/port-retry.ts` | Schema-decode `ServeError` and the address-in-use chain. | Remove `instanceof ServeError` and `Reflect.get`. |
+| `packages/mira/src/http/port-retry.ts` | Independent `code`/`message` reads, `Schema.instanceOf(ServeError)`, keep the original instance. | Remove `instanceof ServeError` and `Reflect.get`; keep the numeric-code message fallback. |
 | `packages/mira/src/storage/quota.ts` | Remove `: boolean` annotations. | Inferred. |
 | `packages/mira/src/browser/host.ts` | Remove redundant annotations; keep the predicate. | Inferred. |
-| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** The four laws, 124 tests, 0 gaps. | Oracle owns the decoders and the error helpers. |
-| `packages/mira/tests/browser/worker-dispatch.test.ts` | **New.** Malformed init, wrong-typed cancel, boot error envelope. | Unit coverage for the routing the oracle does not drive. |
+| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 192 tests, 0 gaps. | Oracle owns the decoders, outbound control, and error helpers. |
+| `packages/mira/tests/browser/worker-protocol.test.ts` | **New.** Tolerant outbound reads and the non-string cause walk. | Unit coverage for the page's coercions. |
+| `packages/mira/tests/browser/worker-dispatch.test.ts` | **New.** Missing and malformed init, wrong-typed cancel, telemetry-before-boot. | Unit coverage for the routing the oracle does not drive. |
 | `packages/mira/vitest.oracle.config.ts` | Include `tests/browser/*.oracle.ts`. | Run the new oracle. |
-| `packages/mira/tsconfig.browser.json`, `tsconfig.browser.worker.json` | Include `src/errors/cause.ts` and `worker-protocol.ts`. | The browser build needs the shared helper. |
+| `packages/mira/tsconfig.browser.json`, `tsconfig.browser.worker.json` | Include `src/errors/cause.ts`, `worker-protocol.ts`, and `worker-protocol-schemas.ts`. | The browser build needs the shared helper and schemas. |
 | `package.json` | Add the new source files to `lint:oracles`. | Lint the oracle owned code. |
 | `.egm/effect-boundaries-2026-12-06/` | Spike, draft, oracle evidence, reviews. | Artifact trail. |
 | `docs/designs/browser-effect-boundaries.md` | Final design after the council. | Durable record. |
@@ -236,7 +254,7 @@ error-text model that returns the wrapper instead of the deepest cause.
 ### Slices
 
 - **S1 (this PR):** the table above. The protocol, the shared cause formatter,
-  the tagged lock-name error, and the annotation cleanup.
+  the removed dead lock-name branches, and the annotation cleanup.
 - **S2 (follow-up):** Schema decode for `collection-service/decode.ts` and
   `filter/compiler.ts`.
 - **S3 (follow-up):** Schema decode for `http/router.ts` and `http/auth.ts`.
@@ -251,8 +269,12 @@ error-text model that returns the wrapper instead of the deepest cause.
   comment where it is not already obvious.
 - The deferred clusters in the spike are not covered by the new oracle. They are
   written limits, not silent omissions.
-- The oracle covers the pure decoders, not the `postMessage` driver. The Chrome
-  smoke covers the driver.
+- The oracle covers the pure decoders, not the `postMessage` driver. Unit tests
+  and the Chrome smoke cover the driver.
+- The schema constants live in `worker-protocol-schemas.ts`, outside the oracle's
+  `--source`; a load-time schema mutation is covered by typecheck and the module
+  import, not the gap check.
+- A cause chain deeper than five nodes is not walked.
 
 ## Exception list (approved by this draft)
 
@@ -278,3 +300,10 @@ error-text model that returns the wrapper instead of the deepest cause.
   their site-specific fallbacks instead of sharing one string.
 - 2026-12-06: worker-dispatch.test.ts covers the malformed init, the
   wrong-typed cancel, and the telemetry-before-boot reply.
+- 2026-12-06: Goldfish round 1 (oracle 67, safety 84, operator 72) found
+  all-or-nothing Structs, a strict outbound decode that could hang boot, per-call
+  schema cost, and oracle coverage gaps. The fix moved the schemas to
+  worker-protocol-schemas.ts, made the outbound enrichment fields raw, read the
+  error and cause fields independently, made isError a Schema.instanceOf
+  brand, added the outbound and real-port histories, and added three authored
+  mutants. The revised oracle is 192 tests, 55 mutants, 54 killed, 0 gaps.

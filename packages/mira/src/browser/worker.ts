@@ -2,14 +2,15 @@ import { Option, Schema } from "effect"
 
 import type { BrowserApp } from "./app.js"
 import type { BrowserWorkerInit } from "./database-plan.js"
+import { errorTag } from "@/errors/cause.js"
 import {
+  decodeWorkerAppId,
   decodeWorkerCancel,
   decodeWorkerDrain,
   decodeWorkerId,
   decodeWorkerInit,
   decodeWorkerProceed,
   decodeWorkerType,
-  errorTag,
   errorText,
   readPort
 } from "./worker-protocol.js"
@@ -219,7 +220,14 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     }
 
     if (type === "init") {
-      scope.postMessage({ type: "error", error: { tag: "BrowserBootError", message: "Missing appId" } })
+      const appId = decodeWorkerAppId(data)
+      scope.postMessage({
+        type: "error",
+        error: {
+          tag: "BrowserBootError",
+          message: Option.isSome(appId) ? "Malformed init message" : "Missing appId"
+        }
+      })
       return
     }
 

@@ -238,7 +238,7 @@ export const encodeRequest = async (id: number, request: Request) => {
 }
 
 /** Rebuild a `Request` inside the worker. */
-export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal): Request => {
+export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal) => {
   const body = message.body
   const headers = toHeadersInit(message.headers)
   if (body === undefined) {
@@ -282,7 +282,7 @@ export const encodeResponse = async (id: number, response: Response): Promise<Br
 }
 
 /** Rebuild the page-side `Response`. */
-export const decodeResponse = (message: BridgeResponse): Response => {
+export const decodeResponse = (message: BridgeResponse) => {
   const body = message.body
   if (body !== undefined && !isBinaryBody(body)) {
     throw new BridgeMessageError({ message: "Bridge response body must be a Uint8Array" })
@@ -298,7 +298,7 @@ export const decodeResponse = (message: BridgeResponse): Response => {
 const TaggedErrorEnvelopeSchema = Schema.Struct({
   _tag: Schema.String,
   message: Schema.String,
-  status: Schema.optional(Schema.Finite)
+  status: Schema.optional(Schema.Unknown)
 })
 
 const decodeTaggedErrorEnvelope = Schema.decodeUnknownOption(TaggedErrorEnvelopeSchema)
@@ -307,13 +307,14 @@ const decodeTaggedErrorEnvelope = Schema.decodeUnknownOption(TaggedErrorEnvelope
 export const toBridgeError = (id: number, error: unknown): BridgeError => {
   const tagged = decodeTaggedErrorEnvelope(error)
   if (Option.isSome(tagged)) {
+    const status = tagged.value.status
     return {
       type: "error",
       id,
       error: {
         tag: tagged.value._tag,
         message: tagged.value.message,
-        ...(tagged.value.status === undefined ? {} : { status: tagged.value.status })
+        ...(typeof status === "number" && Number.isFinite(status) ? { status } : {})
       }
     }
   }

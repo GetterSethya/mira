@@ -1,45 +1,50 @@
 /**
- * This oracle owns the page-to-worker control protocol: for every control
- * message the worker decodes an `init`, `proceed`, `cancel`, or `drain` value or
- * `None`; for every id-only message it decodes a finite id or `None`; for every
- * port field it keeps only a real `MessagePort`; and for every error value it
- * reports the tagged name and the deepest cause text. It owns
- * `src/browser/worker-protocol.ts` and the error helpers in
- * `src/errors/cause.ts`.
+ * This oracle owns the page-to-worker control protocol: for every inbound
+ * control message the worker decodes a typed value or `None`; for every
+ * outbound message the page extracts the discriminant and keeps the raw
+ * enrichment fields; for every port field `readPort` keeps only a real
+ * `MessagePort`; and for every error value the helpers report the tag and the
+ * deepest cause text. It owns `src/browser/worker-protocol.ts` and the error
+ * helpers in `src/errors/cause.ts`.
  *
  * ```ts
  * decodeWorkerInit({ type: "init", appId: "a" }) // -> Some: appId a
  * decodeWorkerInit({ appId: "a" }) // -> None: no type
+ * decodeWorkerOutbound({ type: "ready", databaseVersion: 18.7 }) // -> Some: raw 18.7
  * readPort(new MessageChannel().port1) // -> the port
- * readPort({ postMessage() {} }) // -> undefined
  * errorText({ _tag: "SqlError", message: "wrap", cause: { message: "deep" } }) // -> "deep"
  * ```
  *
  * The model is an independent table: it reads only the history fields and
- * predicts `Some` or `None`, the copied fields, the port identity, and the
- * error text. The driver calls the real decoders and records what they return.
- * The check compares every checkpoint.
+ * predicts `Some` or `None`, the copied fields, the raw outbound fields, the
+ * port identity, and the error text. The driver calls the real decoders and
+ * records what they return. The check compares every checkpoint.
  *
  * Limits: the request worker's `postMessage` driver, cancellation, the
- * transferable port hop, and the telemetry handshake are Chrome e2e and unit
- * limits. The decoders never touch the DOM.
+ * transferable port hop, and the telemetry handshake are Chrome e2e limits.
+ * The schema constants live in `worker-protocol-schemas.ts`, outside this
+ * oracle's `--source`; their effects are tested through the decoders. The
+ * cause walk stops after five nodes.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
 import { Option } from "effect"
 import fc from "fast-check"
 
 import {
+  decodeSqliteWorkerInit,
+  decodeWorkerAppId,
   decodeWorkerCancel,
   decodeWorkerDrain,
+  decodeWorkerErrorField,
   decodeWorkerId,
   decodeWorkerInit,
+  decodeWorkerOutbound,
   decodeWorkerProceed,
   decodeWorkerType,
-  errorTag,
   errorText,
   readPort
 } from "@/browser/worker-protocol.js"
-import { deepestMessage, errorMessage } from "@/errors/cause.js"
+import { deepestMessage, errorMessage, errorTag, isError } from "@/errors/cause.js"
 
 type Decoder =
   | "init"
@@ -52,6 +57,12 @@ type Decoder =
   | "deepestMessage"
   | "errorMessage"
   | "errorText"
+  | "isError"
+  | "readPort"
+  | "outbound"
+  | "errorField"
+  | "sqliteInit"
+  | "appId"
 
 interface TotalHistory {
   readonly decoder: Decoder
@@ -66,6 +77,18 @@ type Tamper =
   | "drop-required"
   | "wrong-optional"
   | "port"
+  | "real-port"
+  | "wrong-id"
+  | "non-finite-id"
+type WrongField = "databaseName" | "databaseKind" | "locked" | "maxUploadBytes" | "maxStoreBytes"
+
+const WRONG_FIELDS: ReadonlyArray<WrongField> = [
+  "databaseName",
+  "databaseKind",
+  "locked",
+  "maxUploadBytes",
+  "maxStoreBytes"
+]
 
 interface ControlHistory {
   readonly kind: ControlKind
@@ -78,6 +101,7 @@ interface ControlHistory {
   readonly port: string | undefined
   readonly id: number
   readonly tamper: Tamper
+  readonly wrongField: WrongField
 }
 
 type PortKind = "real" | "fake" | "string" | "null" | "absent"
@@ -86,7 +110,15 @@ interface PortHistory {
   readonly kind: PortKind
 }
 
-type ErrorShape = "tagged" | "error" | "string" | "nested" | "deep" | "empty-tail"
+type ErrorShape =
+  | "tagged"
+  | "error"
+  | "string"
+  | "nested"
+  | "deep"
+  | "five-nodes"
+  | "empty-tail"
+  | "non-string-intermediate"
 
 interface ErrorHistory {
   readonly shape: ErrorShape
@@ -94,6 +126,33 @@ interface ErrorHistory {
   readonly name: string
   readonly message: string
   readonly deepest: string
+}
+
+type OutboundShape =
+  | "database-kind"
+  | "database-kind-bad"
+  | "ready"
+  | "ready-bad"
+  | "ready-absent"
+  | "closed"
+  | "error-request"
+  | "error-boot"
+  | "error-string"
+  | "error-absent"
+  | "sqlite-init"
+  | "sqlite-init-absent"
+  | "sqlite-init-bad"
+
+interface OutboundHistory {
+  readonly shape: OutboundShape
+  readonly kind: string
+  readonly hasFiles: boolean
+  readonly version: number
+  readonly id: number
+  readonly tag: string
+  readonly message: string
+  readonly status: number
+  readonly databaseName: string
 }
 
 const decoderArb: fc.Arbitrary<Decoder> = fc.constantFrom(
@@ -106,7 +165,13 @@ const decoderArb: fc.Arbitrary<Decoder> = fc.constantFrom(
   "errorTag",
   "deepestMessage",
   "errorMessage",
-  "errorText"
+  "errorText",
+  "isError",
+  "readPort",
+  "outbound",
+  "errorField",
+  "sqliteInit",
+  "appId"
 )
 
 const hostileArb: fc.Arbitrary<unknown> = fc.oneof(
@@ -121,6 +186,7 @@ const totalArb: fc.Arbitrary<TotalHistory> = fc.record({
 })
 
 const stringArb = fc.string({ minLength: 1, maxLength: 8 })
+const idArb = fc.oneof(fc.integer(), fc.double())
 
 const controlArb: fc.Arbitrary<ControlHistory> = fc.record({
   kind: fc.constantFrom("init", "proceed", "cancel", "drain", "id", "type"),
@@ -131,14 +197,24 @@ const controlArb: fc.Arbitrary<ControlHistory> = fc.record({
   maxUploadBytes: fc.option(fc.integer({ min: 0, max: 1000 }), { nil: undefined }),
   maxStoreBytes: fc.option(fc.integer({ min: 0, max: 1000 }), { nil: undefined }),
   port: fc.option(stringArb, { nil: undefined }),
-  id: fc.integer({ min: 0, max: 1000 }),
+  id: idArb,
   tamper: fc.constantFrom(
     "none",
     "drop-type",
     "wrong-type",
     "drop-required",
     "wrong-optional",
-    "port"
+    "port",
+    "real-port",
+    "wrong-id",
+    "non-finite-id"
+  ),
+  wrongField: fc.constantFrom(
+    "databaseName",
+    "databaseKind",
+    "locked",
+    "maxUploadBytes",
+    "maxStoreBytes"
   )
 })
 
@@ -147,11 +223,46 @@ const portArb: fc.Arbitrary<PortHistory> = fc.record({
 })
 
 const errorArb: fc.Arbitrary<ErrorHistory> = fc.record({
-  shape: fc.constantFrom("tagged", "error", "string", "nested", "deep", "empty-tail"),
+  shape: fc.constantFrom(
+    "tagged",
+    "error",
+    "string",
+    "nested",
+    "deep",
+    "five-nodes",
+    "empty-tail",
+    "non-string-intermediate"
+  ),
   tag: stringArb,
   name: stringArb,
   message: stringArb,
   deepest: stringArb
+})
+
+const outboundArb: fc.Arbitrary<OutboundHistory> = fc.record({
+  shape: fc.constantFrom(
+    "database-kind",
+    "database-kind-bad",
+    "ready",
+    "ready-bad",
+    "ready-absent",
+    "closed",
+    "error-request",
+    "error-boot",
+    "error-string",
+    "error-absent",
+    "sqlite-init",
+    "sqlite-init-absent",
+    "sqlite-init-bad"
+  ),
+  kind: stringArb,
+  hasFiles: fc.boolean(),
+  version: fc.integer({ min: 1, max: 99 }),
+  id: fc.integer({ min: 0, max: 1000 }),
+  tag: stringArb,
+  message: stringArb,
+  status: fc.integer({ min: 100, max: 599 }),
+  databaseName: stringArb
 })
 
 const observedAt = (
@@ -179,6 +290,23 @@ const attempt = <A>(decode: () => Option.Option<A>) => {
   }
 }
 
+const observeDecoded = <A>(
+  result: { threw: boolean; decoded: Option.Option<A> | undefined },
+  observe: (checkpoint: string, value: unknown) => void
+) => {
+  observe("threw", result.threw)
+  if (result.threw || result.decoded === undefined) {
+    observe("some", false)
+    return undefined
+  }
+  if (Option.isNone(result.decoded)) {
+    observe("some", false)
+    return undefined
+  }
+  observe("some", true)
+  return result.decoded.value
+}
+
 const decodeByKind = (history: TotalHistory) => {
   switch (history.decoder) {
     case "init":
@@ -201,6 +329,18 @@ const decodeByKind = (history: TotalHistory) => {
       return errorMessage(history.value)
     case "errorText":
       return errorText(history.value)
+    case "isError":
+      return isError(history.value)
+    case "readPort":
+      return readPort(history.value)
+    case "outbound":
+      return decodeWorkerOutbound(history.value)
+    case "errorField":
+      return decodeWorkerErrorField(history.value)
+    case "sqliteInit":
+      return decodeSqliteWorkerInit(history.value)
+    case "appId":
+      return decodeWorkerAppId(history.value)
   }
 }
 
@@ -208,11 +348,11 @@ oracleProperty({
   id: "browser-worker-protocol/total-decode",
   law: {
     statement:
-      "For every input value, each worker-protocol decoder returns an Option and never throws, and each error helper returns a value and never throws.",
+      "For every input value, each decoder returns an Option and never throws, and each error helper or guard returns a value and never throws.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the control protocol decodes with Schema, and a malformed value returns None.",
     limits:
-      "The request worker's postMessage driver and the transferable port hop are Chrome e2e limits."
+      "The request worker's postMessage driver and the transferable port hop are Chrome e2e limits. The hostile generator is fc.anything at depth 3 plus null, a string, a number, a boolean, an empty string, and undefined. readPort is total only where MessagePort exists; the test runtime provides it."
   },
   owns: [
     "src/browser/worker-protocol.ts#decodeWorkerInit",
@@ -221,10 +361,16 @@ oracleProperty({
     "src/browser/worker-protocol.ts#decodeWorkerDrain",
     "src/browser/worker-protocol.ts#decodeWorkerId",
     "src/browser/worker-protocol.ts#decodeWorkerType",
+    "src/browser/worker-protocol.ts#decodeSqliteWorkerInit",
+    "src/browser/worker-protocol.ts#decodeWorkerAppId",
+    "src/browser/worker-protocol.ts#decodeWorkerOutbound",
+    "src/browser/worker-protocol.ts#decodeWorkerErrorField",
     "src/browser/worker-protocol.ts#errorText",
+    "src/browser/worker-protocol.ts#readPort",
     "src/errors/cause.ts#errorTag",
     "src/errors/cause.ts#deepestMessage",
-    "src/errors/cause.ts#errorMessage"
+    "src/errors/cause.ts#errorMessage",
+    "src/errors/cause.ts#isError"
   ],
   histories: {
     arbitrary: totalArb,
@@ -239,18 +385,11 @@ oracleProperty({
       }
     ]
   },
-  model: () => ({
-    threw: false
-  }),
+  model: () => ({ threw: false }),
   driver: (history, observe) => {
     observe("reach", "hostile")
-    let threw = false
-    try {
-      decodeByKind(history)
-    } catch {
-      threw = true
-    }
-    observe("threw", threw)
+    const result = attempt(() => Option.some(decodeByKind(history)))
+    observe("threw", result.threw)
   },
   check: (_history, trace, expected) => checkAll("L1", trace, expected),
   calibrations: [
@@ -266,18 +405,200 @@ oracleProperty({
   ]
 })
 
+const applicableTamper = (history: ControlHistory): Tamper => {
+  if (history.tamper === "none") return "none"
+  if (history.kind === "type") {
+    if (history.tamper === "wrong-type") return "wrong-type"
+    if (history.tamper === "drop-type") return "drop-type"
+    return "none"
+  }
+  if (history.kind === "init") {
+    if (history.tamper === "real-port") return "real-port"
+    if (history.tamper === "port") return "port"
+    if (history.tamper === "wrong-optional") return "wrong-optional"
+    if (history.tamper === "wrong-type") return "wrong-type"
+    if (history.tamper === "drop-type") return "drop-type"
+    if (history.tamper === "drop-required") return "drop-required"
+    return "none"
+  }
+  if (history.kind === "proceed" || history.kind === "drain") {
+    return history.tamper === "drop-type" ? "drop-type" : "none"
+  }
+  if (history.kind === "cancel") {
+    if (history.tamper === "drop-type") return "drop-type"
+    if (history.tamper === "wrong-type" || history.tamper === "wrong-id") return "wrong-id"
+    if (history.tamper === "non-finite-id") return "non-finite-id"
+    if (history.tamper === "drop-required") return "drop-required"
+    return "none"
+  }
+  if (history.tamper === "wrong-type" || history.tamper === "wrong-id") return "wrong-id"
+  if (history.tamper === "non-finite-id") return "non-finite-id"
+  if (history.tamper === "drop-required") return "drop-required"
+  return "none"
+}
+
+const wrongValue = (field: WrongField): unknown => {
+  if (field === "locked") return "yes"
+  if (field === "maxUploadBytes" || field === "maxStoreBytes") return "x"
+  return 123
+}
+
+const controlReach = (history: ControlHistory) => {
+  const tamper = applicableTamper(history)
+  if (history.kind === "type") {
+    if (tamper === "wrong-type") return "wrong-type-type"
+    return "valid-type"
+  }
+  if (tamper === "drop-type") return `drop-type-${history.kind}`
+  if (tamper === "wrong-id") return `wrong-id-${history.kind}`
+  if (tamper === "non-finite-id") return `non-finite-id-${history.kind}`
+  if (tamper === "drop-required") return `drop-required-${history.kind}`
+  if (tamper === "wrong-optional") return `wrong-optional-${history.wrongField}`
+  if (tamper === "port") return "port-init"
+  if (tamper === "real-port") return "real-port-init"
+  return `valid-${history.kind}`
+}
+
+const controlWire = (history: ControlHistory, realPort?: MessagePort): unknown => {
+  const tamper = applicableTamper(history)
+  if (history.kind === "type") {
+    if (tamper === "wrong-type") return { type: 123 }
+    if (tamper === "drop-type") return {}
+    return { type: history.appId }
+  }
+  if (history.kind === "init") {
+    const base: Record<string, unknown> = {
+      type: "init",
+      appId: history.appId,
+      ...(history.databaseName === undefined ? {} : { databaseName: history.databaseName }),
+      ...(history.databaseKind === undefined ? {} : { databaseKind: history.databaseKind }),
+      ...(history.locked === undefined ? {} : { locked: history.locked }),
+      ...(history.maxUploadBytes === undefined
+        ? {}
+        : { maxUploadBytes: history.maxUploadBytes }),
+      ...(history.maxStoreBytes === undefined ? {} : { maxStoreBytes: history.maxStoreBytes }),
+      ...(tamper === "real-port"
+        ? { port: realPort }
+        : tamper === "port"
+          ? { port: "sentinel" }
+          : history.port === undefined
+            ? {}
+            : { port: history.port })
+    }
+    if (tamper === "drop-type") {
+      const rest = { ...base }
+      delete rest.type
+      return rest
+    }
+    if (tamper === "wrong-type") return { ...base, locked: "yes" }
+    if (tamper === "wrong-optional") {
+      return { ...base, [history.wrongField]: wrongValue(history.wrongField) }
+    }
+    if (tamper === "drop-required") {
+      const rest = { ...base }
+      delete rest.appId
+      return rest
+    }
+    return base
+  }
+  if (history.kind === "proceed") {
+    return tamper === "drop-type" ? {} : { type: "proceed" }
+  }
+  if (history.kind === "cancel") {
+    if (tamper === "drop-type") return { id: history.id }
+    if (tamper === "wrong-id") return { type: "cancel", id: "x" }
+    if (tamper === "non-finite-id") return { type: "cancel", id: Number.NaN }
+    if (tamper === "drop-required") return { type: "cancel" }
+    return { type: "cancel", id: history.id }
+  }
+  if (history.kind === "drain") {
+    return tamper === "drop-type" ? {} : { type: "drain" }
+  }
+  if (tamper === "wrong-id") return { id: "x" }
+  if (tamper === "non-finite-id") return { id: Number.NaN }
+  if (tamper === "drop-required") return {}
+  return { id: history.id }
+}
+
+const emptyControl = {
+  threw: false,
+  appId: undefined,
+  databaseName: undefined,
+  databaseKind: undefined,
+  locked: undefined,
+  maxUploadBytes: undefined,
+  maxStoreBytes: undefined,
+  port: undefined,
+  portSame: undefined,
+  id: undefined,
+  type: undefined
+}
+
+const controlModel = (history: ControlHistory) => {
+  const tamper = applicableTamper(history)
+  if (history.kind === "type") {
+    if (tamper === "wrong-type") return { some: false, ...emptyControl }
+    return {
+      some: true,
+      ...emptyControl,
+      type: tamper === "drop-type" ? undefined : history.appId
+    }
+  }
+  if (tamper === "drop-type" || tamper === "wrong-optional" || tamper === "drop-required") {
+    return { some: false, ...emptyControl }
+  }
+  if (history.kind === "init") {
+    if (tamper === "wrong-type" || tamper === "real-port") {
+      if (tamper === "wrong-type") return { some: false, ...emptyControl }
+      return {
+        some: true,
+        ...emptyControl,
+        appId: history.appId,
+        databaseName: history.databaseName,
+        databaseKind: history.databaseKind,
+        locked: history.locked,
+        maxUploadBytes: history.maxUploadBytes,
+        maxStoreBytes: history.maxStoreBytes,
+        portSame: true
+      }
+    }
+    return {
+      some: true,
+      ...emptyControl,
+      appId: history.appId,
+      databaseName: history.databaseName,
+      databaseKind: history.databaseKind,
+      locked: history.locked,
+      maxUploadBytes: history.maxUploadBytes,
+      maxStoreBytes: history.maxStoreBytes,
+      port: tamper === "port" ? "sentinel" : history.port
+    }
+  }
+  if (tamper === "wrong-id" || tamper === "non-finite-id") {
+    return { some: false, ...emptyControl }
+  }
+  if (history.kind === "proceed" || history.kind === "drain") {
+    return { some: true, ...emptyControl }
+  }
+  if (!Number.isFinite(history.id)) {
+    return { some: false, ...emptyControl }
+  }
+  return { some: true, ...emptyControl, id: history.id }
+}
+
 oracleProperty({
   id: "browser-worker-protocol/control-round-trip",
   law: {
     statement:
-      "For every control history with no tamper, the matching decoder returns Some with the same fields; for every wrong-typed, missing required, or missing type field it returns None.",
+      "For every init, proceed, cancel, or drain message, a valid value returns Some with the same fields and a wrong-typed or missing required field returns None; for every id message, a finite id returns Some and a non-finite or non-number id returns None; for every type-routing message, a string or absent type returns Some and a non-string type returns None. The port field is preserved raw; its brand is L3.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: a wrong-typed control field is rejected instead of silently dropped.",
     limits:
-      "The worker's message routing and the boot side effects are unit and Chrome e2e limits."
+      "The worker's message routing and the boot side effects are unit and Chrome e2e limits. The real-port history checks identity through the decoder; the transfer of the port through postMessage is a Chrome limit."
   },
   owns: [
     "src/browser/worker-protocol.ts#decodeWorkerInit",
+    "src/browser/worker-protocol.ts#decodeWorkerProceed",
     "src/browser/worker-protocol.ts#decodeWorkerCancel",
     "src/browser/worker-protocol.ts#decodeWorkerDrain",
     "src/browser/worker-protocol.ts#decodeWorkerId",
@@ -293,20 +614,25 @@ oracleProperty({
       "valid-cancel",
       "valid-drain",
       "valid-id",
+      "valid-type",
       "drop-type-init",
       "drop-type-proceed",
       "drop-type-cancel",
       "drop-type-drain",
-      "wrong-type-init",
-      "wrong-type-cancel",
-      "wrong-type-id",
+      "wrong-id-cancel",
+      "wrong-id-id",
+      "non-finite-id-cancel",
+      "non-finite-id-id",
       "drop-required-init",
       "drop-required-cancel",
       "drop-required-id",
-      "wrong-optional-init",
+      "wrong-optional-databaseName",
+      "wrong-optional-databaseKind",
+      "wrong-optional-locked",
+      "wrong-optional-maxUploadBytes",
+      "wrong-optional-maxStoreBytes",
       "port-init",
-      "valid-type",
-      "drop-required-type",
+      "real-port-init",
       "wrong-type-type"
     ],
     constructed: [
@@ -365,6 +691,16 @@ oracleProperty({
         })
       },
       {
+        name: "valid-type",
+        enters: ["valid-type"],
+        build: (base: ControlHistory): ControlHistory => ({
+          ...base,
+          kind: "type",
+          appId: "tele",
+          tamper: "none"
+        })
+      },
+      {
         name: "drop-type-init",
         enters: ["drop-type-init"],
         build: (base: ControlHistory): ControlHistory => ({
@@ -401,30 +737,39 @@ oracleProperty({
         })
       },
       {
-        name: "wrong-type-init",
-        enters: ["wrong-type-init"],
-        build: (base: ControlHistory): ControlHistory => ({
-          ...base,
-          kind: "init",
-          tamper: "wrong-type"
-        })
-      },
-      {
-        name: "wrong-type-cancel",
-        enters: ["wrong-type-cancel"],
+        name: "wrong-id-cancel",
+        enters: ["wrong-id-cancel"],
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
-          tamper: "wrong-type"
+          tamper: "wrong-id"
         })
       },
       {
-        name: "wrong-type-id",
-        enters: ["wrong-type-id"],
+        name: "wrong-id-id",
+        enters: ["wrong-id-id"],
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "id",
-          tamper: "wrong-type"
+          tamper: "wrong-id"
+        })
+      },
+      {
+        name: "non-finite-id-cancel",
+        enters: ["non-finite-id-cancel"],
+        build: (base: ControlHistory): ControlHistory => ({
+          ...base,
+          kind: "cancel",
+          tamper: "non-finite-id"
+        })
+      },
+      {
+        name: "non-finite-id-id",
+        enters: ["non-finite-id-id"],
+        build: (base: ControlHistory): ControlHistory => ({
+          ...base,
+          kind: "id",
+          tamper: "non-finite-id"
         })
       },
       {
@@ -454,42 +799,32 @@ oracleProperty({
           tamper: "drop-required"
         })
       },
-      {
-        name: "wrong-optional-init",
-        enters: ["wrong-optional-init"],
+      ...WRONG_FIELDS.map((field) => ({
+        name: `wrong-optional-${field}`,
+        enters: [`wrong-optional-${field}`],
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
-          tamper: "wrong-optional"
+          tamper: "wrong-optional",
+          wrongField: field
         })
-      },
+      })),
       {
         name: "port-init",
         enters: ["port-init"],
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
-          port: "p",
           tamper: "port"
         })
       },
       {
-        name: "valid-type",
-        enters: ["valid-type"],
+        name: "real-port-init",
+        enters: ["real-port-init"],
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
-          kind: "type",
-          appId: "tele",
-          tamper: "none"
-        })
-      },
-      {
-        name: "drop-required-type",
-        enters: ["drop-required-type"],
-        build: (base: ControlHistory): ControlHistory => ({
-          ...base,
-          kind: "type",
-          tamper: "drop-required"
+          kind: "init",
+          tamper: "real-port"
         })
       },
       {
@@ -506,86 +841,44 @@ oracleProperty({
   model: (history) => controlModel(history),
   driver: (history, observe) => {
     observe("reach", controlReach(history))
-    const wire = controlWire(history)
+    const channel = new MessageChannel()
+    const wire = controlWire(history, channel.port1)
     if (history.kind === "init") {
-      const result = attempt(() => decodeWorkerInit(wire))
-      observe("threw", result.threw)
-      if (result.threw || result.decoded === undefined) {
-        observe("some", false)
-        return
+      const value = observeDecoded(attempt(() => decodeWorkerInit(wire)), observe)
+      if (value !== undefined) {
+        observe("appId", value.appId)
+        observe("databaseName", value.databaseName)
+        observe("databaseKind", value.databaseKind)
+        observe("locked", value.locked)
+        observe("maxUploadBytes", value.maxUploadBytes)
+        observe("maxStoreBytes", value.maxStoreBytes)
+        const real = applicableTamper(history) === "real-port"
+        observe("port", real ? undefined : value.port)
+        observe("portSame", real ? value.port === channel.port1 : undefined)
       }
-      observe("some", Option.isSome(result.decoded))
-      if (Option.isNone(result.decoded)) return
-      const value = result.decoded.value
-      observe("appId", value.appId)
-      observe("databaseName", value.databaseName)
-      observe("databaseKind", value.databaseKind)
-      observe("locked", value.locked)
-      observe("maxUploadBytes", value.maxUploadBytes)
-      observe("maxStoreBytes", value.maxStoreBytes)
-      observe("port", value.port)
-      return
+    } else if (history.kind === "proceed") {
+      observeDecoded(attempt(() => decodeWorkerProceed(wire)), observe)
+    } else if (history.kind === "cancel") {
+      const value = observeDecoded(attempt(() => decodeWorkerCancel(wire)), observe)
+      if (value !== undefined) observe("id", value.id)
+    } else if (history.kind === "drain") {
+      observeDecoded(attempt(() => decodeWorkerDrain(wire)), observe)
+    } else if (history.kind === "type") {
+      const value = observeDecoded(attempt(() => decodeWorkerType(wire)), observe)
+      if (value !== undefined) observe("type", value.type)
+    } else {
+      const value = observeDecoded(attempt(() => decodeWorkerId(wire)), observe)
+      if (value !== undefined) observe("id", value.id)
     }
-    if (history.kind === "proceed") {
-      const result = attempt(() => decodeWorkerProceed(wire))
-      observe("threw", result.threw)
-      if (result.threw || result.decoded === undefined) {
-        observe("some", false)
-        return
-      }
-      observe("some", Option.isSome(result.decoded))
-      return
-    }
-    if (history.kind === "cancel") {
-      const result = attempt(() => decodeWorkerCancel(wire))
-      observe("threw", result.threw)
-      if (result.threw || result.decoded === undefined) {
-        observe("some", false)
-        return
-      }
-      observe("some", Option.isSome(result.decoded))
-      if (Option.isNone(result.decoded)) return
-      observe("id", result.decoded.value.id)
-      return
-    }
-    if (history.kind === "drain") {
-      const result = attempt(() => decodeWorkerDrain(wire))
-      observe("threw", result.threw)
-      if (result.threw || result.decoded === undefined) {
-        observe("some", false)
-        return
-      }
-      observe("some", Option.isSome(result.decoded))
-      return
-    }
-    if (history.kind === "type") {
-      const result = attempt(() => decodeWorkerType(wire))
-      observe("threw", result.threw)
-      if (result.threw || result.decoded === undefined) {
-        observe("some", false)
-        return
-      }
-      observe("some", Option.isSome(result.decoded))
-      if (Option.isNone(result.decoded)) return
-      observe("type", result.decoded.value.type)
-      return
-    }
-    const result = attempt(() => decodeWorkerId(wire))
-    observe("threw", result.threw)
-    if (result.threw || result.decoded === undefined) {
-      observe("some", false)
-      return
-    }
-    observe("some", Option.isSome(result.decoded))
-    if (Option.isNone(result.decoded)) return
-    observe("id", result.decoded.value.id)
+    channel.port1.close()
+    channel.port2.close()
   },
   check: (_history, trace, expected) => checkAll("L2", trace, expected),
   calibrations: [
     {
       name: "coerces-wrong-type",
       law: "L2",
-      history: { constructed: "wrong-type-init" },
+      history: { constructed: "wrong-optional-locked" },
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "some" ? { checkpoint: entry.checkpoint, value: true } : entry
@@ -619,6 +912,15 @@ oracleProperty({
         trace.map((entry) =>
           entry.checkpoint === "port" ? { checkpoint: entry.checkpoint, value: undefined } : entry
         )
+    },
+    {
+      name: "drops-real-port",
+      law: "L2",
+      history: { constructed: "real-port-init" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "portSame" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
     }
   ]
 })
@@ -627,7 +929,7 @@ oracleProperty({
   id: "browser-worker-protocol/port-brand",
   law: {
     statement:
-      "For every port field, readPort returns the value only for a real MessagePort; a shape-alike, string, null, or absent field returns undefined.",
+      "For every port field, readPort returns the value only for a real MessagePort; a shape-alike, string, null, or absent value returns undefined.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: Schema cannot express a portable MessagePort brand, so one narrow instanceof stays.",
     limits: "The structured-clone transfer of the port is a Chrome e2e limit."
@@ -639,31 +941,11 @@ oracleProperty({
     fixedSeeds: [20261206],
     states: ["real", "fake", "string", "null", "absent"],
     constructed: [
-      {
-        name: "real",
-        enters: ["real"],
-        build: (base: PortHistory): PortHistory => ({ ...base, kind: "real" })
-      },
-      {
-        name: "fake",
-        enters: ["fake"],
-        build: (base: PortHistory): PortHistory => ({ ...base, kind: "fake" })
-      },
-      {
-        name: "string",
-        enters: ["string"],
-        build: (base: PortHistory): PortHistory => ({ ...base, kind: "string" })
-      },
-      {
-        name: "null",
-        enters: ["null"],
-        build: (base: PortHistory): PortHistory => ({ ...base, kind: "null" })
-      },
-      {
-        name: "absent",
-        enters: ["absent"],
-        build: (base: PortHistory): PortHistory => ({ ...base, kind: "absent" })
-      }
+      { name: "real", enters: ["real"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "real" }) },
+      { name: "fake", enters: ["fake"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "fake" }) },
+      { name: "string", enters: ["string"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "string" }) },
+      { name: "null", enters: ["null"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "null" }) },
+      { name: "absent", enters: ["absent"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "absent" }) }
     ]
   },
   model: (history) => ({ result: history.kind === "real" ? "same" : "undefined" }),
@@ -712,52 +994,63 @@ oracleProperty({
   id: "browser-worker-protocol/error-text",
   law: {
     statement:
-      "For every error value, errorTag returns the _tag, then the Error name, then Error, and errorText returns the deepest non-empty cause message.",
+      "For every error value, errorTag returns the _tag, then the name of a real Error, then Error; errorText returns the deepest non-empty cause message within five nodes; and errorMessage returns an Error message, otherwise String(error).",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: error tag and cause text come from Schema decoders, not typeof or Reflect.get.",
-    limits: "A cross-realm Error and a throwing cause getter are unit limits."
+    limits:
+      "A cross-realm Error and a throwing cause getter are unit limits. The walk reads five nodes (the root plus four cause links); a message on the sixth node is not reported."
   },
   owns: [
     "src/errors/cause.ts#errorTag",
     "src/errors/cause.ts#deepestMessage",
     "src/errors/cause.ts#errorMessage",
+    "src/errors/cause.ts#isError",
+    "src/errors/cause.ts#MAX_CAUSE_DEPTH",
     "src/browser/worker-protocol.ts#errorText"
   ],
   histories: {
     arbitrary: errorArb,
     runs: 100,
     fixedSeeds: [20261206],
-    states: ["tagged", "error", "string", "nested", "deep", "empty-tail"],
+    states: [
+      "tagged",
+      "error",
+      "string",
+      "nested",
+      "deep",
+      "five-nodes",
+      "empty-tail",
+      "non-string-intermediate"
+    ],
     constructed: [
       {
         name: "tagged",
         enters: ["tagged"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "tagged" })
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "tagged", tag: "SqlError" })
       },
-      {
-        name: "error",
-        enters: ["error"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "error" })
-      },
-      {
-        name: "string",
-        enters: ["string"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "string" })
-      },
+      { name: "error", enters: ["error"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "error" }) },
+      { name: "string", enters: ["string"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "string" }) },
       {
         name: "nested",
         enters: ["nested"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "nested" })
+        build: (base: ErrorHistory): ErrorHistory => ({
+          ...base,
+          shape: "nested",
+          message: "wrapper",
+          deepest: "deepest"
+        })
       },
+      { name: "deep", enters: ["deep"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "deep" }) },
       {
-        name: "deep",
-        enters: ["deep"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "deep" })
+        name: "five-nodes",
+        enters: ["five-nodes"],
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "five-nodes" })
       },
+      { name: "empty-tail", enters: ["empty-tail"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "empty-tail" }) },
       {
-        name: "empty-tail",
-        enters: ["empty-tail"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "empty-tail" })
+        name: "non-string-intermediate",
+        enters: ["non-string-intermediate"],
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "non-string-intermediate" })
       }
     ]
   },
@@ -765,9 +1058,11 @@ oracleProperty({
   driver: (history, observe) => {
     observe("reach", history.shape)
     const value = errorValue(history)
-    observe("tag", errorTag(value))
-    observe("text", errorText(value))
-    observe("message", errorMessage(value))
+    observe("errorTag", errorTag(value))
+    observe("errorText", errorText(value))
+    observe("errorMessage", errorMessage(value))
+    observe("isError", isError(value))
+    observe("wrapper", history.message)
   },
   check: (_history, trace, expected) => checkAll("L4", trace, expected),
   calibrations: [
@@ -777,7 +1072,9 @@ oracleProperty({
       history: { constructed: "nested" },
       corrupt: (trace) =>
         trace.map((entry) =>
-          entry.checkpoint === "text" ? { checkpoint: entry.checkpoint, value: "" } : entry
+          entry.checkpoint === "errorText"
+            ? { checkpoint: entry.checkpoint, value: observedAt(trace, "wrapper") }
+            : entry
         )
     },
     {
@@ -786,141 +1083,263 @@ oracleProperty({
       history: { constructed: "empty-tail" },
       corrupt: (trace) =>
         trace.map((entry) =>
-          entry.checkpoint === "text" ? { checkpoint: entry.checkpoint, value: "" } : entry
+          entry.checkpoint === "errorText"
+            ? { checkpoint: entry.checkpoint, value: "" }
+            : entry
         )
     }
   ]
 })
 
-function applicableTamper(history: ControlHistory): Tamper {
-  if (history.tamper === "none") return "none"
-  if (history.kind === "type") {
-    if (history.tamper === "wrong-type") return "wrong-type"
-    if (history.tamper === "drop-required") return "drop-required"
-    return "none"
-  }
-  if (history.tamper === "drop-type") return history.kind === "id" ? "none" : "drop-type"
-  if (history.tamper === "port") return history.kind === "init" ? "port" : "none"
-  if (history.tamper === "wrong-optional") return history.kind === "init" ? "wrong-optional" : "none"
-  if (history.tamper === "wrong-type") {
-    return history.kind === "init" || history.kind === "cancel" || history.kind === "id"
-      ? "wrong-type"
-      : "none"
-  }
-  return history.kind === "init" || history.kind === "cancel" || history.kind === "id"
-    ? "drop-required"
-    : "none"
-}
+oracleProperty({
+  id: "browser-worker-protocol/outbound-control",
+  law: {
+    statement:
+      "For every outbound control message, the decoder extracts the discriminant and preserves every enrichment field raw, so a wrong-typed databaseVersion, hasFiles, id, or error payload does not drop the message; a missing type returns None.",
+    authority:
+      "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the page must fail a malformed boot fast, not fall into the ready timeout, so the outbound enrichment fields are raw and the page applies the old coercions.",
+    limits:
+      "The page's coercions are unit tests. The schema constants live in worker-protocol-schemas.ts, outside this oracle's source. The transferable port is a Chrome limit."
+  },
+  owns: [
+    "src/browser/worker-protocol.ts#decodeWorkerOutbound",
+    "src/browser/worker-protocol.ts#decodeWorkerErrorField",
+    "src/browser/worker-protocol.ts#decodeSqliteWorkerInit"
+  ],
+  histories: {
+    arbitrary: outboundArb,
+    runs: 50,
+    fixedSeeds: [20261206],
+    states: [
+      "database-kind",
+      "database-kind-bad",
+      "ready",
+      "ready-bad",
+      "ready-absent",
+      "closed",
+      "error-request",
+      "error-boot",
+      "error-string",
+      "error-absent",
+      "sqlite-init",
+      "sqlite-init-absent",
+      "sqlite-init-bad"
+    ],
+    constructed: [
+      {
+        name: "database-kind",
+        enters: ["database-kind"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind", kind: "pg", hasFiles: true })
+      },
+      {
+        name: "database-kind-bad",
+        enters: ["database-kind-bad"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind-bad" })
+      },
+      {
+        name: "ready",
+        enters: ["ready"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready", version: 18 })
+      },
+      {
+        name: "ready-bad",
+        enters: ["ready-bad"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-bad" })
+      },
+      {
+        name: "ready-absent",
+        enters: ["ready-absent"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-absent" })
+      },
+      {
+        name: "closed",
+        enters: ["closed"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "closed" })
+      },
+      {
+        name: "error-request",
+        enters: ["error-request"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-request" })
+      },
+      {
+        name: "error-boot",
+        enters: ["error-boot"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-boot" })
+      },
+      {
+        name: "error-string",
+        enters: ["error-string"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-string" })
+      },
+      {
+        name: "error-absent",
+        enters: ["error-absent"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-absent" })
+      },
+      {
+        name: "sqlite-init",
+        enters: ["sqlite-init"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init" })
+      },
+      {
+        name: "sqlite-init-absent",
+        enters: ["sqlite-init-absent"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init-absent" })
+      },
+      {
+        name: "sqlite-init-bad",
+        enters: ["sqlite-init-bad"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init-bad" })
+      }
+    ]
+  },
+  model: (history) => outboundModel(history),
+  driver: (history, observe) => {
+    observe("reach", history.shape)
+    const channel = new MessageChannel()
+    const wire = outboundWire(history, channel.port1)
+    if (history.shape.startsWith("sqlite-init")) {
+      const result = attempt(() => decodeSqliteWorkerInit(wire))
+      observe("sqliteThrew", result.threw)
+      if (result.threw || result.decoded === undefined || Option.isNone(result.decoded)) {
+        observe("sqliteSome", false)
+      } else {
+        observe("sqliteSome", true)
+        observe("databaseName", result.decoded.value.databaseName)
+        observe(
+          "portSame",
+          history.shape === "sqlite-init-bad"
+            ? undefined
+            : result.decoded.value.port === channel.port1
+        )
+      }
+      channel.port1.close()
+      channel.port2.close()
+      return
+    }
+    const result = attempt(() => decodeWorkerOutbound(wire))
+    observe("threw", result.threw)
+    if (result.threw || result.decoded === undefined) {
+      observe("some", false)
+      channel.port1.close()
+      channel.port2.close()
+      return
+    }
+    observe("some", Option.isSome(result.decoded))
+    if (Option.isSome(result.decoded)) {
+      const value = result.decoded.value
+      if (value.type === "database-kind") {
+        observe("kind", value.kind)
+        observe("hasFiles", value.hasFiles)
+      } else if (value.type === "ready") {
+        observe("databaseVersion", value.databaseVersion)
+      } else if (value.type === "error") {
+        const field = decodeWorkerErrorField(value.error)
+        observe("id", value.id)
+        observe("tag", Option.isSome(field) ? field.value.tag : undefined)
+        observe("message", Option.isSome(field) ? field.value.message : undefined)
+        observe("status", Option.isSome(field) ? field.value.status : undefined)
+      }
+    }
+    channel.port1.close()
+    channel.port2.close()
+  },
+  check: (_history, trace, expected) => checkAll("L5", trace, expected),
+  calibrations: [
+    {
+      name: "drops-ready-version",
+      law: "L5",
+      history: { constructed: "ready-bad" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "databaseVersion"
+            ? { checkpoint: entry.checkpoint, value: undefined }
+            : entry
+        )
+    },
+    {
+      name: "rejects-boot-error",
+      law: "L5",
+      history: { constructed: "error-boot" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "some" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    }
+  ]
+})
 
-function controlReach(history: ControlHistory) {
-  const tamper = applicableTamper(history)
-  if (history.kind === "type") {
-    if (tamper === "wrong-type") return "wrong-type-type"
-    if (tamper === "drop-required") return "drop-required-type"
-    return "valid-type"
+const outboundWire = (history: OutboundHistory, realPort: MessagePort): unknown => {
+  if (history.shape === "database-kind" || history.shape === "database-kind-bad") {
+    return {
+      type: "database-kind",
+      kind: history.shape === "database-kind-bad" ? 123 : history.kind,
+      hasFiles: history.shape === "database-kind-bad" ? "yes" : history.hasFiles
+    }
   }
-  if (tamper === "drop-type") return `drop-type-${history.kind}`
-  if (tamper === "wrong-type") return `wrong-type-${history.kind}`
-  if (tamper === "drop-required") return `drop-required-${history.kind}`
-  if (tamper === "wrong-optional") return "wrong-optional-init"
-  if (tamper === "port") return "port-init"
-  return `valid-${history.kind}`
-}
-
-function controlWire(history: ControlHistory): unknown {
-  const tamper = applicableTamper(history)
-  if (history.kind === "type") {
-    if (tamper === "wrong-type") return { type: 123 }
-    if (tamper === "drop-required") return {}
-    return { type: history.appId }
-  }
-  if (history.kind === "init") {
-    const base: Record<string, unknown> = {
-      type: "init",
-      appId: history.appId,
-      ...(history.databaseName === undefined ? {} : { databaseName: history.databaseName }),
-      ...(history.databaseKind === undefined ? {} : { databaseKind: history.databaseKind }),
-      ...(history.locked === undefined ? {} : { locked: history.locked }),
-      ...(history.maxUploadBytes === undefined
+  if (history.shape === "ready" || history.shape === "ready-bad" || history.shape === "ready-absent") {
+    return {
+      type: "ready",
+      ...(history.shape === "ready-absent"
         ? {}
-        : { maxUploadBytes: history.maxUploadBytes }),
-      ...(history.maxStoreBytes === undefined ? {} : { maxStoreBytes: history.maxStoreBytes }),
-      ...(tamper === "port" ? { port: "sentinel" } : history.port === undefined ? {} : { port: history.port })
+        : { databaseVersion: history.shape === "ready-bad" ? history.version : "18.7" })
     }
-    if (tamper === "drop-type") {
-      const rest = { ...base }
-      delete rest.type
-      return rest
+  }
+  if (history.shape === "closed") return { type: "closed" }
+  if (history.shape === "sqlite-init" || history.shape === "sqlite-init-absent") {
+    return {
+      ...(history.shape === "sqlite-init" ? { databaseName: history.databaseName } : {}),
+      port: realPort
     }
-    if (tamper === "wrong-type") return { ...base, locked: "yes" }
-    if (tamper === "wrong-optional") return { ...base, databaseName: 123 }
-    if (tamper === "drop-required") {
-      const rest = { ...base }
-      delete rest.appId
-      return rest
-    }
-    return base
   }
-  if (history.kind === "proceed") {
-    return tamper === "drop-type" ? {} : { type: "proceed" }
+  if (history.shape === "sqlite-init-bad") return { databaseName: 123 }
+  if (history.shape === "error-string") return { type: "error", id: history.id, error: "boom" }
+  if (history.shape === "error-absent") return { type: "error" }
+  return {
+    type: "error",
+    ...(history.shape === "error-boot" ? {} : { id: history.id }),
+    error: { tag: history.tag, message: history.message, status: history.status }
   }
-  if (history.kind === "cancel") {
-    if (tamper === "drop-type") return { id: history.id }
-    if (tamper === "wrong-type") return { type: "cancel", id: "x" }
-    if (tamper === "drop-required") return { type: "cancel" }
-    return { type: "cancel", id: history.id }
-  }
-  if (history.kind === "drain") {
-    return tamper === "drop-type" ? {} : { type: "drain" }
-  }
-  if (tamper === "wrong-type") return { id: "x" }
-  if (tamper === "drop-required") return {}
-  return { id: history.id }
 }
 
-const emptyControl = {
-  threw: false,
-  appId: undefined,
-  databaseName: undefined,
-  databaseKind: undefined,
-  locked: undefined,
-  maxUploadBytes: undefined,
-  maxStoreBytes: undefined,
-  port: undefined,
-  id: undefined
-}
-
-function controlModel(history: ControlHistory) {
-  const tamper = applicableTamper(history)
-  if (history.kind === "type") {
-    if (tamper === "wrong-type") return { some: false, ...emptyControl, type: undefined }
-    return {
-      some: true,
-      ...emptyControl,
-      type: tamper === "drop-required" ? undefined : history.appId
-    }
+const outboundModel = (history: OutboundHistory) => {
+  if (history.shape === "database-kind") {
+    return { some: true, kind: history.kind, hasFiles: history.hasFiles }
   }
-  if (tamper !== "none" && tamper !== "port") {
-    return { some: false, ...emptyControl }
+  if (history.shape === "database-kind-bad") {
+    return { some: true, kind: 123, hasFiles: "yes" }
   }
-  if (history.kind === "init") {
-    return {
-      threw: false,
-      some: true,
-      appId: history.appId,
-      databaseName: history.databaseName,
-      databaseKind: history.databaseKind,
-      locked: history.locked,
-      maxUploadBytes: history.maxUploadBytes,
-      maxStoreBytes: history.maxStoreBytes,
-      port: tamper === "port" ? "sentinel" : history.port,
-      id: undefined
-    }
+  if (history.shape === "ready") {
+    return { some: true, databaseVersion: "18.7" }
   }
-  if (history.kind === "proceed" || history.kind === "drain") {
-    return { some: true, ...emptyControl }
+  if (history.shape === "ready-bad") {
+    return { some: true, databaseVersion: history.version }
   }
-  return { some: true, ...emptyControl, id: history.id }
+  if (history.shape === "ready-absent") {
+    return { some: true, databaseVersion: undefined }
+  }
+  if (history.shape === "closed") {
+    return { some: true }
+  }
+  if (history.shape === "error-string") {
+    return { some: true, id: history.id, tag: undefined, message: undefined, status: undefined }
+  }
+  if (history.shape === "error-absent") {
+    return { some: true, id: undefined, tag: undefined, message: undefined, status: undefined }
+  }
+  if (history.shape === "error-boot") {
+    return { some: true, id: undefined, tag: history.tag, message: history.message, status: history.status }
+  }
+  if (history.shape === "error-request") {
+    return { some: true, id: history.id, tag: history.tag, message: history.message, status: history.status }
+  }
+  if (history.shape === "sqlite-init") {
+    return { sqliteThrew: false, sqliteSome: true, databaseName: history.databaseName, portSame: true }
+  }
+  if (history.shape === "sqlite-init-absent") {
+    return { sqliteThrew: false, sqliteSome: true, databaseName: undefined, portSame: true }
+  }
+  return { sqliteThrew: false, sqliteSome: false }
 }
 
 function errorValue(history: ErrorHistory) {
@@ -945,26 +1364,71 @@ function errorValue(history: ErrorHistory) {
       }
     }
   }
+  if (history.shape === "five-nodes") {
+    return { cause: { cause: { cause: { cause: { message: history.deepest } } } } }
+  }
+  if (history.shape === "non-string-intermediate") {
+    return { message: 42, cause: { message: history.deepest } }
+  }
   return { message: history.message, cause: { message: "" } }
 }
 
 function errorModel(history: ErrorHistory) {
   if (history.shape === "tagged") {
-    return { tag: history.tag, text: history.deepest, message: "[object Object]" }
+    return {
+      errorTag: history.tag,
+      errorText: history.deepest,
+      errorMessage: "[object Object]",
+      isError: false
+    }
   }
   if (history.shape === "error") {
-    return { tag: history.name, text: history.message, message: history.message }
+    return {
+      errorTag: history.name,
+      errorText: history.message,
+      errorMessage: history.message,
+      isError: true
+    }
   }
   if (history.shape === "string") {
-    return { tag: "Error", text: history.message, message: history.message }
+    return {
+      errorTag: "Error",
+      errorText: history.message,
+      errorMessage: history.message,
+      isError: false
+    }
   }
   if (history.shape === "empty-tail") {
-    return { tag: "Error", text: history.message, message: "[object Object]" }
+    return {
+      errorTag: "Error",
+      errorText: history.message,
+      errorMessage: "[object Object]",
+      isError: false
+    }
   }
-  if (history.shape === "nested") {
-    return { tag: "Error", text: history.deepest, message: "[object Object]" }
+  if (history.shape === "nested" || history.shape === "five-nodes") {
+    return {
+      errorTag: "Error",
+      errorText: history.deepest,
+      errorMessage: "[object Object]",
+      isError: false
+    }
   }
-  // The sixth link is outside the five-level walk, so the deep history falls
+  // The non-string intermediate is skipped and the walk reaches the next link.
+  if (history.shape === "non-string-intermediate") {
+    return {
+      errorTag: "Error",
+      errorText: history.deepest,
+      errorMessage: "[object Object]",
+      isError: false
+    }
+  }
+  // The sixth node is outside the five-node walk, so the deep history falls
   // back to the error message.
-  return { tag: "Error", text: "[object Object]", message: "[object Object]" }
+  return {
+    errorTag: "Error",
+    errorText: "[object Object]",
+    errorMessage: "[object Object]",
+    isError: false
+  }
 }

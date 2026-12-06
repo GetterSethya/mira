@@ -10,6 +10,7 @@
     "src/browser/password-pbkdf2.ts",
     "src/browser/worker.ts",
     "src/browser/worker-protocol.ts",
+    "src/browser/worker-protocol-schemas.ts",
     "src/browser/database-plan.ts",
     "src/errors/cause.ts",
     "src/browser/eviction.ts",

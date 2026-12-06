@@ -56,6 +56,23 @@ describe("request worker control dispatch", () => {
     })
   })
 
+  it("reports a malformed init with a present appId", async () => {
+    const { messages, scope } = makeScope()
+    startRequestWorker(scope, {
+      build: () => {
+        throw new Error("should not build")
+      }
+    })
+    scope.onmessage?.(
+      new MessageEvent("message", { data: { type: "init", appId: "a", locked: "yes" } })
+    )
+    await flush()
+    expect(messages).toContainEqual({
+      type: "error",
+      error: { tag: "BrowserBootError", message: "Malformed init message" }
+    })
+  })
+
   it("ignores a cancel with a non-numeric id", async () => {
     const { messages, scope } = makeScope()
     startRequestWorker(scope, {

@@ -2,7 +2,8 @@ import { OpfsWorker } from "@effect/sql-sqlite-wasm"
 import { Effect, Option } from "effect"
 
 import type { WorkerScope } from "@/browser/worker.js"
-import { decodeSqliteWorkerInit, errorTag, errorText, readPort } from "@/browser/worker-protocol.js"
+import { decodeSqliteWorkerInit, errorText, readPort } from "@/browser/worker-protocol.js"
+import { errorTag } from "@/errors/cause.js"
 
 export interface SqliteWorkerOptions {
   readonly dbName: string
@@ -19,7 +20,7 @@ export interface SqliteWorkerOptions {
  * Exported from `@gettersethya/mira/browser/sqlite-wasm`, not the driver-free
  * browser barrel.
  */
-export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptions): void => {
+export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptions) => {
   scope.onmessage = (event: MessageEvent) => {
     const init = decodeSqliteWorkerInit(event.data)
     if (Option.isNone(init)) return
