@@ -10,23 +10,20 @@
  */
 import { Option, Schema } from "effect"
 
-const decodeTag = (value: unknown) =>
-  Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(value)
-const decodeCause = (value: unknown) =>
-  Schema.decodeUnknownOption(
-    Schema.Struct({
-      message: Schema.optional(Schema.Unknown),
-      cause: Schema.optional(Schema.Unknown)
-    })
-  )(value)
-const decodeError = (value: unknown) =>
-  Schema.decodeUnknownOption(Schema.instanceOf(Error))(value)
+import { CauseSchema, ErrorSchema, TagSchema } from "./cause-schemas.js"
+
+const decodeTag = Schema.decodeUnknownOption(TagSchema)
+const decodeCause = Schema.decodeUnknownOption(CauseSchema)
+const decodeError = Schema.decodeUnknownOption(ErrorSchema)
 
 const MAX_CAUSE_DEPTH = 5
 
+/** The raw `_tag` / `message` fields, when the value is an object. */
+export const tagFields = (value: unknown) => decodeTag(value)
+
 /** The `_tag` of a tagged error, then an `Error` name, then `"Error"`. */
 export const errorTag = (error: unknown) => {
-  const tagged = decodeTag(error)
+  const tagged = tagFields(error)
   if (Option.isSome(tagged) && typeof tagged.value._tag === "string") return tagged.value._tag
   const named = decodeError(error)
   return Option.isSome(named) ? named.value.name : "Error"

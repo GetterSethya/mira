@@ -36,11 +36,8 @@ export {
 
 import { assertBrowserHost, BrowserDatabaseKindMismatchError, BrowserStorageQuotaError } from "./host.js"
 import { mapWorkerError } from "./worker-error.js"
-import {
-  decodeWorkerErrorField,
-  decodeWorkerId,
-  decodeWorkerOutbound
-} from "./worker-protocol.js"
+import { coerceWorkerEvent } from "./worker-events.js"
+import { decodeWorkerId } from "./worker-protocol.js"
 import { assertAppId } from "./config.js"
 import {
   BrowserDatabaseVersionMismatchError,
@@ -387,96 +384,71 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   }, readyTimeoutMs)
 
   const handleMessage = (data: unknown) => {
-    const control = decodeWorkerOutbound(data)
-    if (Option.isSome(control)) {
-      const message = control.value
-      if (message.type === "database-kind") {
-        const kind = message.kind
-        if (!kindSettled && typeof kind === "string") {
-          kindSettled = true
-          kindResolve?.({ kind, hasFiles: message.hasFiles === true })
-        }
-        return
-      }
-      if (message.type === "ready") {
-        clearTimeout(readyTimer)
-        if (!readySettled) {
-          readySettled = true
-          const version = message.databaseVersion
-          readyResolve?.(typeof version === "string" && version.length > 0 ? version : undefined)
-        }
-        return
-      }
-      if (message.type === "closed") {
-        closedResolve?.()
-        return
-      }
-
-      const field = decodeWorkerErrorField(message.error)
-      const tag =
-        Option.isSome(field) && typeof field.value.tag === "string" ? field.value.tag : undefined
-      const status =
-        Option.isSome(field) &&
-        typeof field.value.status === "number" &&
-        Number.isFinite(field.value.status)
-          ? field.value.status
-          : undefined
-      if (typeof message.id === "number" && Number.isFinite(message.id)) {
-        const entry = pending.get(message.id)
-        if (entry !== undefined) {
+    const event = coerceWorkerEvent(data)
+    if (event.type === "not-control") {
+      decodeMessage(data)
+        .then((message) => {
+          const entry = pending.get(message.id)
+          if (entry === undefined) return
           pending.delete(message.id)
           entry.cleanup()
-          const text =
-            Option.isSome(field) && typeof field.value.message === "string"
-              ? field.value.message
-              : String(message.error)
-          const mapped = mapWorkerError(tag, text, status ?? 500)
-          if (mapped !== undefined) {
-            entry.reject(mapped)
+          if (message.type === "error") {
+            entry.reject(new BridgeWorkerError(message.error))
           } else {
-            entry.reject(new BridgeWorkerError({ tag: tag ?? "Error", message: text }))
+            entry.resolve(message)
           }
-        }
-        return
-      }
-
-      clearTimeout(readyTimer)
-      const text =
-        typeof message.error !== "object" || message.error === null
-          ? String(message.error)
-          : Option.isSome(field) && typeof field.value.message === "string"
-            ? field.value.message
-            : "The request worker failed to boot."
-      const mapped = mapWorkerError(tag, text)
-      if (mapped !== undefined) {
-        failBoot(mapped)
-      } else {
-        failBoot(new BrowserBootError({ message: text }))
+        })
+        .catch((error: unknown) => {
+          const id = decodeWorkerId(data)
+          if (Option.isNone(id)) return
+          const entry = pending.get(id.value.id)
+          if (entry === undefined) return
+          pending.delete(id.value.id)
+          entry.cleanup()
+          entry.reject(error)
+        })
+      return
+    }
+    if (event.type === "database-kind") {
+      if (!kindSettled) {
+        kindSettled = true
+        kindResolve?.({ kind: event.kind, hasFiles: event.hasFiles })
       }
       return
     }
-
-    decodeMessage(data)
-      .then((message) => {
-        const entry = pending.get(message.id)
-        if (entry === undefined) return
-        pending.delete(message.id)
+    if (event.type === "ready") {
+      clearTimeout(readyTimer)
+      if (!readySettled) {
+        readySettled = true
+        readyResolve?.(event.databaseVersion)
+      }
+      return
+    }
+    if (event.type === "closed") {
+      closedResolve?.()
+      return
+    }
+    if (event.type === "request-error") {
+      const entry = pending.get(event.id)
+      if (entry !== undefined) {
+        pending.delete(event.id)
         entry.cleanup()
-        if (message.type === "error") {
-          entry.reject(new BridgeWorkerError(message.error))
+        const mapped = mapWorkerError(event.tag, event.message, event.status ?? 500)
+        if (mapped !== undefined) {
+          entry.reject(mapped)
         } else {
-          entry.resolve(message)
+          entry.reject(new BridgeWorkerError({ tag: event.tag ?? "Error", message: event.message }))
         }
-      })
-      .catch((error: unknown) => {
-        const id = decodeWorkerId(data)
-        if (Option.isNone(id)) return
-        const entry = pending.get(id.value.id)
-        if (entry === undefined) return
-        pending.delete(id.value.id)
-        entry.cleanup()
-        entry.reject(error)
-      })
+      }
+      return
+    }
+    clearTimeout(readyTimer)
+    const mapped = mapWorkerError(event.tag, event.message)
+    if (mapped !== undefined) {
+      failBoot(mapped)
+    } else {
+      failBoot(new BrowserBootError({ message: event.message }))
+    }
   }
 
   requestWorker.onmessage = (event: MessageEvent) => handleMessage(event.data)

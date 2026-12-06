@@ -1,0 +1,115 @@
+import { describe, it } from "@effect/vitest"
+import { expect } from "vitest"
+
+import { coerceWorkerEvent } from "@/browser/worker-events.js"
+
+describe("coerceWorkerEvent", () => {
+  it("keeps a valid database-kind", () => {
+    expect(coerceWorkerEvent({ type: "database-kind", kind: "pg", hasFiles: true })).toEqual({
+      type: "database-kind",
+      kind: "pg",
+      hasFiles: true
+    })
+  })
+
+  it("fails boot on a wrong-typed database kind", () => {
+    expect(coerceWorkerEvent({ type: "database-kind", kind: 123 })).toEqual({
+      type: "boot-error",
+      tag: undefined,
+      message: "The request worker sent an invalid database kind."
+    })
+  })
+
+  it("drops a numeric ready version", () => {
+    expect(coerceWorkerEvent({ type: "ready", databaseVersion: 18.7 })).toEqual({
+      type: "ready",
+      databaseVersion: undefined
+    })
+  })
+
+  it("keeps a string ready version", () => {
+    expect(coerceWorkerEvent({ type: "ready", databaseVersion: "18.7" })).toEqual({
+      type: "ready",
+      databaseVersion: "18.7"
+    })
+  })
+
+  it("keeps closed", () => {
+    expect(coerceWorkerEvent({ type: "closed" })).toEqual({ type: "closed" })
+  })
+
+  it("returns a request error for a numeric id", () => {
+    expect(
+      coerceWorkerEvent({
+        type: "error",
+        id: 7,
+        error: { tag: "X", message: "boom", status: 500 }
+      })
+    ).toEqual({
+      type: "request-error",
+      id: 7,
+      tag: "X",
+      message: "boom",
+      status: 500
+    })
+  })
+
+  it("returns a request error for a string payload", () => {
+    expect(coerceWorkerEvent({ type: "error", id: 7, error: "boom" })).toEqual({
+      type: "request-error",
+      id: 7,
+      tag: undefined,
+      message: "boom",
+      status: undefined
+    })
+  })
+
+  it("returns a request error for a NaN id", () => {
+    const event = coerceWorkerEvent({ type: "error", id: Number.NaN, error: { message: "boom" } })
+    expect(event.type).toBe("request-error")
+  })
+
+  it("returns a boot error with the default message", () => {
+    expect(coerceWorkerEvent({ type: "error", error: {} })).toEqual({
+      type: "boot-error",
+      tag: undefined,
+      message: "The request worker failed to boot."
+    })
+  })
+
+  it("returns a boot error with a string payload", () => {
+    expect(coerceWorkerEvent({ type: "error", error: "boom" })).toEqual({
+      type: "boot-error",
+      tag: undefined,
+      message: "boom"
+    })
+  })
+
+  it("returns a boot error with a primitive message", () => {
+    expect(coerceWorkerEvent({ type: "error", error: { message: 123 } })).toEqual({
+      type: "boot-error",
+      tag: undefined,
+      message: "123"
+    })
+  })
+
+  it("drops a wrong-typed error field", () => {
+    expect(
+      coerceWorkerEvent({
+        type: "error",
+        id: 1,
+        error: { tag: 123, message: 456, status: "x" }
+      })
+    ).toEqual({
+      type: "request-error",
+      id: 1,
+      tag: undefined,
+      message: "[object Object]",
+      status: undefined
+    })
+  })
+
+  it("passes a response through as not-control", () => {
+    expect(coerceWorkerEvent({ type: "response", id: 1 })).toEqual({ type: "not-control" })
+  })
+})

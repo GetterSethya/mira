@@ -38,7 +38,7 @@ export const WorkerAppIdSchema = Schema.Struct({ appId: Schema.String })
 export const WorkerTypeSchema = Schema.Struct({ type: Schema.optional(Schema.String) })
 
 export const SqliteWorkerInitSchema = Schema.Struct({
-  databaseName: Schema.optional(Schema.String),
+  databaseName: Schema.optional(Schema.Unknown),
   port: Schema.optional(Schema.Unknown)
 })
 

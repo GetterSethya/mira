@@ -133,8 +133,8 @@ oracle can own it without a DOM.
 ### Shared cause text: `packages/mira/src/errors/cause.ts`
 
 - `errorTag(error)`: `_tag`, then the name of a real `Error`, then `"Error"`.
-  The `_tag` is read from a `Schema.Record`, so a field drop cannot become an
-  identity struct.
+  The `_tag` is read from a `Schema.Struct` with `_tag` and `message`, so a field
+  drop is observable and a prototype `_tag` is read.
 - `deepestMessage(error)`: the deepest non-empty `message` on the `cause`
   chain, within five nodes. Each field is read independently, so a wrong-typed
   `message` or `cause` on one link is skipped and the walk continues.

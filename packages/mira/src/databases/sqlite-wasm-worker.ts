@@ -26,7 +26,8 @@ export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptio
     if (Option.isNone(init)) return
     const port = readPort(init.value.port)
     if (port === undefined) return
-    const dbName = init.value.databaseName ?? options.dbName
+    const dbName =
+      typeof init.value.databaseName === "string" ? init.value.databaseName : options.dbName
     void Effect.runPromise(OpfsWorker.run({ dbName, port })).catch((error: unknown) => {
       scope.postMessage({
         type: "error",
