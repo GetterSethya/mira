@@ -314,7 +314,7 @@ export const toBridgeError = (id: number, error: unknown): BridgeError => {
       error: {
         tag: tagged.value._tag,
         message: tagged.value.message,
-        ...(typeof status === "number" && Number.isFinite(status) ? { status } : {})
+        ...(typeof status === "number" ? { status } : {})
       }
     }
   }

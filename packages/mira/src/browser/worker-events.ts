@@ -10,6 +10,8 @@
  */
 import { Option } from "effect"
 
+import { stringOf } from "@/errors/cause.js"
+
 import { decodeWorkerErrorField, decodeWorkerOutbound } from "./worker-protocol.js"
 
 export type WorkerEvent =
@@ -27,19 +29,7 @@ export type WorkerEvent =
     }
   | { readonly type: "boot-error"; readonly tag: string | undefined; readonly message: string }
 
-/**
- * `String(value)` for the error envelope, without its throw. A hostile object
- * can carry a null prototype or a throwing `toString`, so this is the one
- * boundary where a caught conversion is justified.
- */
-const textOf = (value: unknown) => {
-  if (typeof value === "string") return value
-  try {
-    return String(value)
-  } catch {
-    return "[object Object]"
-  }
-}
+const textOf = stringOf
 
 const bootText = (error: unknown, message: unknown) => {
   if (typeof error !== "object" || error === null) return textOf(error)

@@ -125,6 +125,7 @@ type ErrorShape =
   | "non-string-intermediate"
   | "wrong-tag-type"
   | "inherited-tag"
+  | "hostile-to-string"
 
 interface ErrorHistory {
   readonly shape: ErrorShape
@@ -141,6 +142,8 @@ type OutboundShape =
   | "ready"
   | "ready-bad"
   | "ready-absent"
+  | "ready-empty"
+  | "database-kind-bad-files"
   | "closed"
   | "error-request"
   | "error-boot"
@@ -250,7 +253,8 @@ const errorArb: fc.Arbitrary<ErrorHistory> = fc.record({
     "empty-tail",
     "non-string-intermediate",
     "wrong-tag-type",
-    "inherited-tag"
+    "inherited-tag",
+    "hostile-to-string"
   ),
   tag: stringArb,
   name: stringArb,
@@ -266,6 +270,8 @@ const outboundArb: fc.Arbitrary<OutboundHistory> = fc.record({
     "ready",
     "ready-bad",
     "ready-absent",
+    "ready-empty",
+    "database-kind-bad-files",
     "closed",
     "error-request",
     "error-boot",
@@ -375,7 +381,7 @@ oracleProperty({
   id: "browser-worker-protocol/total-decode",
   law: {
     statement:
-      "For every input value, each decoder returns an Option and never throws, and each error helper or guard returns a value and never throws.",
+      "For every input value, each decoder and each error helper or guard never throws. L2 and L5 verify the Option shape on structured wires.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the control protocol decodes with Schema, and a malformed value returns None.",
     limits:
@@ -1180,7 +1186,8 @@ oracleProperty({
       "empty-tail",
       "non-string-intermediate",
       "wrong-tag-type",
-      "inherited-tag"
+      "inherited-tag",
+      "hostile-to-string"
     ],
     constructed: [
       {
@@ -1222,6 +1229,11 @@ oracleProperty({
         name: "inherited-tag",
         enters: ["inherited-tag"],
         build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "inherited-tag" })
+      },
+      {
+        name: "hostile-to-string",
+        enters: ["hostile-to-string"],
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "hostile-to-string" })
       }
     ]
   },
@@ -1299,9 +1311,11 @@ oracleProperty({
       "database-kind",
       "database-kind-bad",
       "database-kind-absent",
+      "database-kind-bad-files",
       "ready",
       "ready-bad",
       "ready-absent",
+      "ready-empty",
       "closed",
       "error-request",
       "error-boot",
@@ -1333,6 +1347,19 @@ oracleProperty({
         name: "database-kind-absent",
         enters: ["database-kind-absent"],
         build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind-absent" })
+      },
+      {
+        name: "database-kind-bad-files",
+        enters: ["database-kind-bad-files"],
+        build: (base: OutboundHistory): OutboundHistory => ({
+          ...base,
+          shape: "database-kind-bad-files"
+        })
+      },
+      {
+        name: "ready-empty",
+        enters: ["ready-empty"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-empty" })
       },
       {
         name: "ready",
@@ -1520,13 +1547,23 @@ const outboundWire = (history: OutboundHistory, realPort: MessagePort): unknown 
     }
   }
   if (history.shape === "database-kind-absent") return { type: "database-kind" }
-  if (history.shape === "ready" || history.shape === "ready-bad" || history.shape === "ready-absent") {
+  if (
+    history.shape === "ready" ||
+    history.shape === "ready-bad" ||
+    history.shape === "ready-absent" ||
+    history.shape === "ready-empty"
+  ) {
     return {
       type: "ready",
       ...(history.shape === "ready-absent"
         ? {}
-        : { databaseVersion: history.shape === "ready-bad" ? history.version : "18.7" })
+        : history.shape === "ready-empty"
+          ? { databaseVersion: "" }
+          : { databaseVersion: history.shape === "ready-bad" ? history.version : "18.7" })
     }
+  }
+  if (history.shape === "database-kind-bad-files") {
+    return { type: "database-kind", kind: history.kind, hasFiles: "yes" }
   }
   if (history.shape === "closed") return { type: "closed" }
   if (history.shape === "missing-type") return { kind: "pg" }
@@ -1609,6 +1646,19 @@ const outboundModel = (history: OutboundHistory) => {
   }
   if (history.shape === "ready-absent") {
     return { some: true, databaseVersion: undefined, eventType: "ready", eventVersion: undefined }
+  }
+  if (history.shape === "ready-empty") {
+    return { some: true, databaseVersion: "", eventType: "ready", eventVersion: undefined }
+  }
+  if (history.shape === "database-kind-bad-files") {
+    return {
+      some: true,
+      kind: history.kind,
+      hasFiles: "yes",
+      eventType: "database-kind",
+      eventKind: history.kind,
+      eventHasFiles: false
+    }
   }
   if (history.shape === "closed") {
     return { some: true, eventType: "closed" }
@@ -1772,6 +1822,9 @@ function errorValue(history: ErrorHistory) {
   if (history.shape === "inherited-tag") {
     return Object.assign(Object.create({ _tag: "SqlError" }), { message: history.message })
   }
+  if (history.shape === "hostile-to-string") {
+    return Object.create(null)
+  }
   return { message: history.message, cause: { message: "" } }
 }
 
@@ -1878,6 +1931,17 @@ function errorModel(history: ErrorHistory) {
       isError: false,
       tagField: "SqlError",
       tagMessage: history.message
+    }
+  }
+  // A null-prototype object: String() throws, so errorMessage uses its fallback.
+  if (history.shape === "hostile-to-string") {
+    return {
+      errorTag: "Error",
+      errorText: "[object Object]",
+      errorMessage: "[object Object]",
+      isError: false,
+      tagField: undefined,
+      tagMessage: undefined
     }
   }
   // The sixth node is outside the five-node walk, so the deep history falls

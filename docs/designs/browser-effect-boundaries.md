@@ -199,7 +199,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 - Gap check on the owned files ends with `oracle-gaps: done` and `0 gaps`.
 - `pnpm --filter @gettersethya/mira typecheck`, `pnpm -r typecheck`, `pnpm lint`,
   and `pnpm lint:oracles` clean.
-- Mira unit tests pass (1870 passed / 138 skipped).
+- Mira unit tests pass (1886 passed / 138 skipped).
 - Browser smoke and eviction smoke pass.
 - A policy table lists every remaining `typeof` / `instanceof` / `try/catch` in
   the touched files and every kept return annotation, with its reason.
@@ -238,7 +238,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 | `packages/mira/src/browser/client.ts` | Tolerant outbound coercions; remove the dead lock-name branches; remove annotations. | The page is the outbound boundary. |
 | `packages/mira/src/databases/sqlite-wasm-worker.ts` | Decode `{ databaseName, port }` with Schema. | The OPFS SQLite worker is the same boundary. |
 | `packages/mira/src/http/bridge.ts` | Schema-based `toBridgeError`; comment the `Uint8Array` brand. | One error envelope for page and worker. |
-| `packages/mira/src/errors/cause.ts` | **New.** Tolerant per-field reads, `Schema.instanceOf(Error)`, `Schema.Record` tag. | One Schema-based cause formatter. |
+| `packages/mira/src/errors/cause.ts` | **New.** Tolerant per-field reads, `Schema.instanceOf(Error)`, `Schema.Struct` tag. | One Schema-based cause formatter. |
 | `packages/mira/src/migrator/lock.ts` | Swap `instanceof Error` for `isError(value)`. | Typed check, same fallback. |
 | `packages/mira/src/migrator/migrator.ts` | Schema-decode `message` / `cause`, then `isError`. | Remove the `typeof`/`in` hand parse. |
 | `packages/mira/src/dialect/dialect-sqlite.ts` | Swap `instanceof Error` for `isError(value)`. | Same. |

@@ -48,10 +48,23 @@ export const deepestMessage = (error: unknown) => {
   return last
 }
 
+/**
+ * `String(value)` without its throw. A hostile object can carry a null
+ * prototype or a throwing `toString`, so this is the one boundary where a
+ * caught conversion is justified.
+ */
+export const stringOf = (value: unknown) => {
+  try {
+    return String(value)
+  } catch {
+    return "[object Object]"
+  }
+}
+
 /** An `Error` message, otherwise `String(error)`. */
 export const errorMessage = (error: unknown) => {
   const decoded = decodeError(error)
-  return Option.isSome(decoded) ? decoded.value.message : String(error)
+  return Option.isSome(decoded) ? decoded.value.message : stringOf(error)
 }
 
 /** True when the value is a JavaScript `Error`, through the Schema brand. */
