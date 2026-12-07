@@ -794,7 +794,8 @@ interface ForeignDatabaseHistory {
   readonly includeOther: boolean
   readonly sameDatabase: boolean
   readonly sameFamily: boolean
-  readonly bare: boolean
+  readonly storageKind: "keys" | "bare" | "corrupt" | "vanished"
+  readonly legacyOther: boolean
 }
 
 const foreignDatabaseArb: fc.Arbitrary<ForeignDatabaseHistory> = fc.record({
@@ -803,12 +804,19 @@ const foreignDatabaseArb: fc.Arbitrary<ForeignDatabaseHistory> = fc.record({
   includeOther: fc.boolean(),
   sameDatabase: fc.boolean(),
   sameFamily: fc.boolean(),
-  bare: fc.boolean()
+  storageKind: fc.constantFrom("keys", "bare", "corrupt", "vanished"),
+  legacyOther: fc.boolean()
 })
 
 const foreignDatabaseModel = (input: ForeignDatabaseHistory): string | undefined => {
-  if (input.bare) return "unknown"
-  return input.includeOther && input.sameDatabase && input.sameFamily && input.otherAppId !== input.appId
+  if (input.storageKind === "bare") return "unknown"
+  if (input.storageKind === "corrupt" || input.storageKind === "vanished") {
+    return input.includeOther ? "unknown" : undefined
+  }
+  return input.includeOther &&
+    input.sameDatabase &&
+    (input.legacyOther || input.sameFamily) &&
+    input.otherAppId !== input.appId
     ? input.otherAppId
     : undefined
 }
@@ -823,10 +831,10 @@ oracleProperty({
   id: "browser-eviction/foreign-database",
   law: {
     statement:
-      "For every app id, other app id, marker presence, database-name match, marker family, and storage kind, " +
-      "foreignDatabaseAppId returns the first other app whose marker names this database in the same " +
-      "store family, undefined when no other marker does, and unknown when the storage cannot be enumerated " +
-      "or a foreign marker cannot be read.",
+      "For every app id, other app id, marker presence, database-name match, marker family, legacy markers, " +
+      "and storage kind, foreignDatabaseAppId returns the first other app whose marker names this database in " +
+      "the same store family (or a legacy unknown-kind marker), undefined when no other marker does, and " +
+      "unknown when the storage cannot be enumerated or a foreign marker cannot be read.",
     authority: "docs/designs/browser-multi-app-origin.md#decision and #laws.",
     limits:
       "The oracle owns the pure scan over enumerated keys and marker values. The Reset " +
@@ -852,7 +860,8 @@ oracleProperty({
           includeOther: true,
           sameDatabase: true,
           sameFamily: true,
-          bare: false
+          storageKind: "keys",
+          legacyOther: false
         })
       },
       {
@@ -865,7 +874,8 @@ oracleProperty({
           includeOther: true,
           sameDatabase: false,
           sameFamily: true,
-          bare: false
+          storageKind: "keys",
+          legacyOther: false
         })
       },
       {
@@ -878,7 +888,8 @@ oracleProperty({
           includeOther: true,
           sameDatabase: true,
           sameFamily: false,
-          bare: false
+          storageKind: "keys",
+          legacyOther: false
         })
       },
       {
@@ -891,7 +902,50 @@ oracleProperty({
           includeOther: true,
           sameDatabase: true,
           sameFamily: true,
-          bare: true
+          storageKind: "bare",
+          legacyOther: false
+        })
+      },
+      {
+        name: "legacy-other",
+        enters: ["same-database"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: false,
+          storageKind: "keys",
+          legacyOther: true
+        })
+      },
+      {
+        name: "corrupt-other",
+        enters: ["blocked-unknown"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: true,
+          storageKind: "corrupt",
+          legacyOther: false
+        })
+      },
+      {
+        name: "vanished-other",
+        enters: ["blocked-unknown"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: true,
+          storageKind: "vanished",
+          legacyOther: false
         })
       }
     ]
@@ -903,26 +957,37 @@ oracleProperty({
     const otherMarker: EvictionMarker = {
       version: 1,
       databaseName: input.sameDatabase ? "a.b" : "c.d",
-      kind: input.sameFamily ? "pglite-idb" : "sqlite-wasm-opfs"
+      kind: input.legacyOther ? "unknown" : input.sameFamily ? "pglite-idb" : "sqlite-wasm-opfs"
     }
+    const otherKey = `${MARKER_PREFIX}${input.otherAppId}`
     const values = new Map<string, string>([
       [`${MARKER_PREFIX}${input.appId}`, encodeEvictionMarker(ownMarker)],
-      ...(input.includeOther
-        ? [[`${MARKER_PREFIX}${input.otherAppId}`, encodeEvictionMarker(otherMarker)] as const]
+      ...(input.includeOther && input.storageKind !== "vanished"
+        ? [
+            [
+              otherKey,
+              input.storageKind === "corrupt" ? "{corrupt" : encodeEvictionMarker(otherMarker)
+            ] as const
+          ]
         : [])
     ])
-    const storage: StorageLike = input.bare
-      ? {
-          getItem: (key) => values.get(key) ?? null,
-          setItem: () => undefined,
-          removeItem: () => undefined
-        }
-      : {
-          getItem: (key) => values.get(key) ?? null,
-          setItem: () => undefined,
-          removeItem: () => undefined,
-          keys: () => [...values.keys()]
-        }
+    const keysList =
+      input.storageKind === "vanished" && input.includeOther
+        ? [...values.keys(), otherKey]
+        : [...values.keys()]
+    const storage: StorageLike =
+      input.storageKind === "bare"
+        ? {
+            getItem: (key) => values.get(key) ?? null,
+            setItem: () => undefined,
+            removeItem: () => undefined
+          }
+        : {
+            getItem: (key) => values.get(key) ?? null,
+            setItem: () => undefined,
+            removeItem: () => undefined,
+            keys: () => keysList
+          }
     observe("foreignDatabase", foreignDatabaseAppId([storage], input.appId, "a.b", "pglite-idb"))
   },
   check: (_input, trace, expected) => checkAll("E5", trace, expected),

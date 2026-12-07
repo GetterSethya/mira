@@ -110,7 +110,8 @@ Reset reacquires the Web Locks, re-probes, and proceeds only while the authoriza
 describes the store (evicted, or a PGlite server-version mismatch). SQLite deletes `opfs/`,
 `files/<appId>/`, then the marker; PGlite deletes the `idb://` store, `files/<appId>/`, then
 the marker. Reset refuses while another app's marker blocks the shared store (a present
-SQLite pool, or a marker naming the same PGlite database). The page reloads after
+SQLite pool, or a marker naming the same PGlite database); recovery is clearing site data.
+The page reloads after
 Reset. A failed probe or an unreadable marker with no database rejects with
 `BrowserEvictionCheckError` and offers Reload, not Reset. An unreadable marker
 with a present database adopts it and shows `storageWarning`; a marker write

@@ -186,10 +186,11 @@ const bootMessage = (
   }
   if (reason === "database") {
     if (foreignDatabaseAppId !== undefined) {
-      return (
-        `Another app ("${foreignDatabaseAppId}") already names this database on this origin. ` +
-        "Use your own database name or clear site data; Reset is not offered."
-      )
+      return foreignDatabaseAppId === "unknown"
+        ? "Another app may already name this database on this origin, or its marker could not be read. " +
+            "Use your own database name or clear site data; Reset is not offered."
+        : `Another app ("${foreignDatabaseAppId}") already names this database on this origin. ` +
+            "Use your own database name or clear site data; Reset is not offered."
     }
     return (
       "The origin is initialized for a different database; one logical database per app is supported. " +

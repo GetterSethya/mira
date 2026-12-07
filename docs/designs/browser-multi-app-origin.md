@@ -71,7 +71,12 @@
   boot, and the next boot of either is refused as `foreign-store` with no Reset
   offered, so recovery is clearing site data and losing both apps' data. Open
   one family first.
-- Recovery from a refused SQLite Reset: open the other app and reset or clear
-  its data, or clear this site's data, then reload.
+- Recovery from a refused Reset (either family) while the store is present is
+  clearing site data: the other app is refused the same way, so neither Reset
+  is reachable. A boot refused because another app's marker names this
+  database (including a stale marker from a removed app) likewise offers no
+  Reset; recovery is clearing site data.
 - Cross-family coexistence (SQLite plus PGlite on one origin) is not supported.
+- The marker-read call tree (decode, schema, merge) stays unowned by the gap
+  check, as before #111; E5 and the adapter unit tests judge the foreign scans.
 - The Chrome proof is Chromium-only, as the browser slice is.

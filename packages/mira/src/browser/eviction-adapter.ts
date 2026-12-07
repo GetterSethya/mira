@@ -309,11 +309,11 @@ export const authorizeReset = (
 
 const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undefined): string => {
   if (refusal === "foreign-app") {
-    return (
-      `Another app ("${foreignAppId ?? "unknown"}") also uses this database store on this origin; ` +
-      "Reset would delete shared data. " +
-      "Open the other app and reset or clear its data, or clear this site's data, then reload."
-    )
+    return foreignAppId === "unknown" || foreignAppId === undefined
+      ? "Another app may use this database store on this origin, or its marker could not be read; " +
+          "Reset would delete shared data. Clear this site's data to recover."
+      : `Another app ("${foreignAppId}") also uses this database store on this origin; ` +
+          "Reset would delete shared data. Clear this site's data to recover."
   }
   if (refusal === "version") {
     return "The store no longer matches the version error; reload instead of resetting."

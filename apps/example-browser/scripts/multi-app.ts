@@ -138,6 +138,33 @@ try {
     `Unexpected app-lock refusal: ${appMessage}`
   )
 
+  // Once the first app closes, a different app id naming its database is
+  // refused at boot as a foreign database: Reload only, no Reset.
+  await one.close()
+  await two.waitForFunction(
+    async (name: string) => {
+      const snapshot = await navigator.locks.query()
+      return !(snapshot.held ?? []).some((held) => held.name === name)
+    },
+    lockOne,
+    { timeout: 20_000 }
+  )
+  const thief = await context.newPage()
+  await thief.goto(`${server.url}?preset=pglite&appId=multi-other&db=${dbOne}`, {
+    waitUntil: "load"
+  })
+  await expectText(thief, "#status", "Storage check failed.")
+  const thiefMessage = (await thief.locator("#storage-message").textContent()) ?? ""
+  check(
+    thiefMessage.includes(`Another app ("multi-one") already names this database`),
+    `Unexpected ownership refusal: ${thiefMessage}`
+  )
+  check(await thief.locator("#reload-storage").isVisible(), "No Reload on the ownership refusal")
+  check(
+    !(await thief.locator("#reset-storage").isVisible()),
+    "Ownership refusal offered Reset"
+  )
+
   console.log(
     "PASS: two PGlite databases coexisted on one origin with per-database locks and markers; a second tab of one database was refused"
   )

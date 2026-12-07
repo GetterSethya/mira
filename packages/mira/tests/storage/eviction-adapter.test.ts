@@ -657,7 +657,7 @@ describe("resetPgliteStorage", () => {
     ).rejects.toMatchObject({
       _tag: "BrowserStorageResetError",
       step: "state",
-      message: expect.stringContaining("unknown")
+      message: expect.stringContaining("could not be read")
     })
     expect(idb.deleted).toEqual([])
   })

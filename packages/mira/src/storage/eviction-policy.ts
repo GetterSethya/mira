@@ -216,7 +216,7 @@ export const decideBrowserBoot = (input: BrowserBootInputs): BrowserBootAction =
   if (input.presence.foreignDatabasePresent) {
     return { kind: "check-error", reason: "foreign-store" }
   }
-  if (input.foreignDatabaseAppId !== undefined) {
+  if (input.foreignDatabaseAppId !== undefined && input.presence.databasePresent) {
     return { kind: "check-error", reason: "database" }
   }
   if (!input.marker.ok) {

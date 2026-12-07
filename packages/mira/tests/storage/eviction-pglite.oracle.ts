@@ -201,7 +201,7 @@ const bootModel = (input: BootHistory): BootModelResult => {
   if (input.foreignDatabasePresent) {
     return { action: "check-error:foreign-store", ...noWarning() }
   }
-  if (input.foreignDatabaseApp) {
+  if (input.foreignDatabaseApp && input.databasePresent) {
     return { action: "check-error:database", ...noWarning() }
   }
   if (input.marker === "disagree") {
@@ -303,7 +303,8 @@ oracleProperty({
       "docs/designs/browser-109-cross-tab.md#2-split-store-warning and " +
       "docs/designs/browser-109-cross-tab.md#4-oracle-laws.",
     limits:
-      "The oracle compares the exact warning text and presence. The client computes warnOnMissingFiles, the page " +
+      "The oracle compares the exact warning text and presence. The client computes warnOnMissingFiles and " +
+      "foreignDatabaseAppId, the page " +
       "renders the warning, and the tagged error wiring are unit and Chrome limits."
   },
   owns: ["src/storage/eviction-policy.ts#decideBrowserBoot"],
@@ -339,6 +340,23 @@ oracleProperty({
           foreignDatabaseApp: true,
           versionRequired: true,
           adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "foreign-database-evicted",
+        enters: ["evicted"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: true,
+          versionRequired: true
         })
       },
       {
@@ -832,6 +850,17 @@ oracleProperty({
   },
   check: (_input, trace, expected) => checkAll("M2b", trace, expected),
   calibrations: [
+    {
+      name: "foreign-database-proceeds",
+      law: "M2b",
+      history: { constructed: "foreign-database" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "action"
+            ? { checkpoint: entry.checkpoint, value: "proceed:first-boot" }
+            : entry
+        )
+    },
     {
       name: "foreign-store-proceeds",
       law: "M2b",
