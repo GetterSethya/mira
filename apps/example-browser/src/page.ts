@@ -958,7 +958,7 @@ window.addEventListener("pagehide", () => {
 })
 
 banner.textContent =
-  "In-tab demo. There is no security boundary against same-origin code or the device user. Do not use real data."
+  "Local-first in-tab runtime. The origin is the trust boundary; do not load untrusted scripts here."
 
 const bootPromise = boot()
 

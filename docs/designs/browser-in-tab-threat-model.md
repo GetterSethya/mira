@@ -12,16 +12,17 @@
 
 ## Overview
 
-The browser runtime is an in-tab backend, not a server. The page, the request
-worker, the SQLite worker in OPFS mode, the database, and the JWT signing secret
-share one origin. There is no trust boundary between them and none against the
-device user. This record states the threat model, lists what each asset exposes,
-and evaluates the three isolation options in the issue: Storage Buckets,
-partitioned origins, and a separate origin.
+The browser runtime is a local-first in-tab backend, not a multi-tenant
+server. The page, the request worker, the SQLite worker in OPFS mode, the
+database, and the JWT signing secret share one origin. The origin is the trust
+boundary: code in it acts as the device user, who owns the data. This record
+states the threat model, lists what each asset exposes, and evaluates the three
+isolation options in the issue: Storage Buckets, partitioned origins, and a
+separate origin.
 
-The conclusion: none of the storage options is a security boundary against
-same-origin script. A separate origin is the only real boundary, and it is a
-follow-up, not part of the in-tab demo.
+The conclusion: none of the storage options is a boundary inside the origin. A
+separate origin is the only real boundary, and it is a follow-up for
+deployments that need one, not part of the local-first default.
 
 ## Assets and actors
 
@@ -63,16 +64,19 @@ Actors:
 - The bridge is a `MessagePort` the page creates. There is no `window` message
   listener, so a cross-origin frame or opener cannot drive the backend.
 - Rules and auth guard the app's own logic: who may read or write a record
-  through the API. They do not isolate users from each other on a shared
-  device, and they cannot defend against script that already runs in the origin.
+  through the API. The device user owns the data and is not an attacker the
+  runtime sandboxes, so they do not isolate users from each other on a shared
+  device. They cannot defend against script that already runs in the origin.
 - `allowPublicOrigin` and the hostname check are accident guards, not
   boundaries.
 - The bearer token has no `HttpOnly` protection because a synthetic `Response`
   cannot set the cookie. XSS can read it, and the signing secret is worse: it
   can mint a token without the password.
 
-The supported posture is: in-tab demo, no security boundary, do not use real
-data. The page shows a persistent banner saying so.
+The supported posture is local-first: the device user owns the data, and the
+origin is the trust boundary. Use it for data the device user is trusted with,
+and do not load untrusted scripts into the origin. The page shows a persistent
+banner saying so.
 
 ## Isolation options
 
@@ -139,21 +143,21 @@ still share an origin.
   to the app origin, avoid `document.domain` relaxation, and keep the bearer
   token inside the iframe; otherwise a hostile page with a window handle can
   drive it and read the token. It also needs a second HTTPS origin with its own
-  CSP, which the in-tab demo does not have, and it complicates the file and
+  CSP, which the in-tab backend does not have, and it complicates the file and
   token flows.
 - **Recommendation:** the only option that is a genuine boundary. Record it as
-  a follow-up for a hosted deployment, not for the in-tab demo.
+  a follow-up for a hosted deployment, not for the local-first default.
 
 ## Recommendation
 
-1. Keep the in-tab backend as a demo with the persistent "no security
-   boundary, not for production data" banner.
+1. Keep the local-first model: the device user owns the data, and the origin is
+   the trust boundary. The banner says so.
 2. Do not advertise Storage Buckets or partitioned origins as isolation. Use
    buckets only for organization and eviction if a need appears.
-3. If Mira ever ships a hosted browser deployment with real data, open a
-   follow-up to host the backend on its own origin behind a cross-origin
-   iframe, and document the confused-deputy limit. The first step is a spike
-   proving a cross-origin iframe can host the request worker and move
+3. If a deployment must protect data from page XSS, for example a hosted or
+   multi-user app, open a follow-up to host the backend on its own origin behind
+   a cross-origin iframe, and document the confused-deputy limit. The first step
+   is a spike proving a cross-origin iframe can host the request worker and move
    page-to-backend messaging to a page-to-iframe `postMessage` channel.
    The constraints are a second HTTPS origin, a `postMessage` channel, and the
    file and token flows. The backend origin must send a CSP that allows its
@@ -176,5 +180,5 @@ still share an origin.
   partitioning can change, and the docs state the principle, not a version.
 - A browser extension with page access, or the device user, is outside every
   option here.
-- The in-tab backend is not for production data. This record documents the
-  limit; it does not remove it.
+- The in-tab backend is local-first. This record documents the trust boundary;
+  it does not promise isolation from same-origin script.
