@@ -107,6 +107,7 @@ interface BootHistory {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
   readonly foreignDatabasePresent: boolean
+  readonly foreignDatabaseApp: boolean
 }
 
 const bootArb: fc.Arbitrary<BootHistory> = fc.record({
@@ -120,7 +121,8 @@ const bootArb: fc.Arbitrary<BootHistory> = fc.record({
   warnOnMissingFiles: fc.boolean(),
   databasePresent: fc.boolean(),
   filesPresent: fc.boolean(),
-  foreignDatabasePresent: fc.boolean()
+  foreignDatabasePresent: fc.boolean(),
+  foreignDatabaseApp: fc.boolean()
 })
 
 const bootDecisionTable: Readonly<Record<string, "first-boot" | "adopt" | "existing" | "evicted">> = {
@@ -198,6 +200,9 @@ const versionWarningTable: Readonly<Record<string, boolean>> = {
 const bootModel = (input: BootHistory): BootModelResult => {
   if (input.foreignDatabasePresent) {
     return { action: "check-error:foreign-store", ...noWarning() }
+  }
+  if (input.foreignDatabaseApp && input.databasePresent) {
+    return { action: "check-error:database", ...noWarning() }
   }
   if (input.marker === "disagree") {
     return { action: "check-error:marker", ...noWarning() }
@@ -289,7 +294,8 @@ oracleProperty({
     statement:
       "For every marker read, presence, database name, store kind, marker version presence, version-required " +
       "flag, and warnOnMissingFiles flag, decideBrowserBoot returns the documented action and the documented " +
-      "warning kind. A foreign store, foreign kind, different database, disagreeing marker, or unreadable PGlite " +
+      "warning kind. A foreign store, foreign kind, different database, another app naming the same " +
+      "database, disagreeing marker, or unreadable PGlite " +
       "marker is a check error; an unreadable SQLite marker over a present store is an adoption with the marker " +
       "warning; otherwise the boot table decides. A split warning takes precedence over the version warning when " +
       "both apply, and an eviction, a first boot, an adoption, or a files-present store has no split warning.",
@@ -297,7 +303,8 @@ oracleProperty({
       "docs/designs/browser-109-cross-tab.md#2-split-store-warning and " +
       "docs/designs/browser-109-cross-tab.md#4-oracle-laws.",
     limits:
-      "The oracle compares the exact warning text and presence. The client computes warnOnMissingFiles, the page " +
+      "The oracle compares the exact warning text and presence. The client computes warnOnMissingFiles and " +
+      "foreignDatabaseAppId, the page " +
       "renders the warning, and the tagged error wiring are unit and Chrome limits."
   },
   owns: ["src/storage/eviction-policy.ts#decideBrowserBoot"],
@@ -316,8 +323,40 @@ oracleProperty({
           databasePresent: false,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           adapterKind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "foreign-database",
+        enters: ["database"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "absent",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: true,
+          versionRequired: true,
+          adapterKind: "pglite-idb"
+        })
+      },
+      {
+        name: "foreign-database-evicted",
+        enters: ["evicted"],
+        build: (base: BootHistory): BootHistory => ({
+          ...base,
+          marker: "versioned",
+          markerOther: false,
+          markerKind: "pglite-idb",
+          markerVersioned: true,
+          adapterKind: "pglite-idb",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: true,
+          versionRequired: true
         })
       },
       {
@@ -329,6 +368,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: true,
           warnOnMissingFiles: true,
           adapterKind: "pglite-idb"
@@ -343,6 +383,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           warnOnMissingFiles: true,
           adapterKind: "sqlite-wasm-opfs"
@@ -357,6 +398,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: true,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           warnOnMissingFiles: true,
           adapterKind: "sqlite-wasm-opfs"
@@ -371,6 +413,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: true,
           warnOnMissingFiles: false,
           adapterKind: "pglite-idb"
@@ -385,6 +428,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: true,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: true,
           warnOnMissingFiles: true,
           adapterKind: "pglite-idb"
@@ -399,6 +443,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: true,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: true,
           warnOnMissingFiles: false,
           adapterKind: "pglite-idb"
@@ -413,6 +458,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: true,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           warnOnMissingFiles: false,
           adapterKind: "sqlite-wasm-opfs"
@@ -427,6 +473,7 @@ oracleProperty({
           databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           warnOnMissingFiles: false,
           adapterKind: "sqlite-wasm-opfs"
@@ -446,7 +493,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -463,7 +511,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -475,6 +524,7 @@ oracleProperty({
           databasePresent: false,
           filesPresent: false,
           foreignDatabasePresent: false,
+          foreignDatabaseApp: false,
           versionRequired: false,
           warnOnMissingFiles: true,
           adapterKind: "sqlite-wasm-opfs"
@@ -494,7 +544,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -511,7 +562,8 @@ oracleProperty({
           warnOnMissingFiles: true,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -528,7 +580,8 @@ oracleProperty({
           warnOnMissingFiles: true,
           databasePresent: true,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -545,7 +598,8 @@ oracleProperty({
           warnOnMissingFiles: true,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -562,7 +616,8 @@ oracleProperty({
           warnOnMissingFiles: true,
           databasePresent: true,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -579,7 +634,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -596,7 +652,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -613,7 +670,8 @@ oracleProperty({
           warnOnMissingFiles: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -629,7 +687,8 @@ oracleProperty({
           versionRequired: true,
           databasePresent: false,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -643,7 +702,8 @@ oracleProperty({
           warnOnMissingFiles: true,
           databasePresent: false,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -652,7 +712,8 @@ oracleProperty({
         build: (base: BootHistory): BootHistory => ({
           ...base,
           marker: "absent",
-          foreignDatabasePresent: true
+          foreignDatabasePresent: true,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -666,7 +727,8 @@ oracleProperty({
           adapterKind: "pglite-idb",
           versionRequired: true,
           databasePresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -681,7 +743,8 @@ oracleProperty({
           adapterKind: "pglite-idb",
           versionRequired: true,
           databasePresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -693,7 +756,8 @@ oracleProperty({
           adapterKind: "pglite-idb",
           versionRequired: true,
           databasePresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -705,7 +769,8 @@ oracleProperty({
           adapterKind: "sqlite-wasm-opfs",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -718,7 +783,8 @@ oracleProperty({
           versionRequired: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       },
       {
@@ -731,7 +797,8 @@ oracleProperty({
           versionRequired: false,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignDatabaseApp: false
         })
       }
     ]
@@ -756,7 +823,8 @@ oracleProperty({
         databaseName: input.databaseName,
         adapterKind: input.adapterKind,
         versionRequired: input.versionRequired,
-        warnOnMissingFiles: input.warnOnMissingFiles
+        warnOnMissingFiles: input.warnOnMissingFiles,
+        ...(input.foreignDatabaseApp ? { foreignDatabaseAppId: "other-app" } : {})
       })
       observe(
         "action",
@@ -782,6 +850,17 @@ oracleProperty({
   },
   check: (_input, trace, expected) => checkAll("M2b", trace, expected),
   calibrations: [
+    {
+      name: "foreign-database-proceeds",
+      law: "M2b",
+      history: { constructed: "foreign-database" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "action"
+            ? { checkpoint: entry.checkpoint, value: "proceed:first-boot" }
+            : entry
+        )
+    },
     {
       name: "foreign-store-proceeds",
       law: "M2b",
@@ -1433,6 +1512,7 @@ interface AuthorizationHistory {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
   readonly foreignDatabasePresent: boolean
+  readonly foreignAppPresent: boolean
 }
 
 const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
@@ -1446,7 +1526,8 @@ const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
   storeKind: fc.constantFrom("sqlite", "pglite"),
   databasePresent: fc.boolean(),
   filesPresent: fc.boolean(),
-  foreignDatabasePresent: fc.boolean()
+  foreignDatabasePresent: fc.boolean(),
+  foreignAppPresent: fc.boolean()
 })
 
 const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null => {
@@ -1466,10 +1547,12 @@ const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null
 const authorizationPresence = (input: AuthorizationHistory): EvictionPresence => ({
   databasePresent: input.databasePresent,
   filesPresent: input.filesPresent,
-  foreignDatabasePresent: input.foreignDatabasePresent
+  foreignDatabasePresent: input.foreignDatabasePresent,
+  ...(input.foreignAppPresent ? { foreignAppId: "other-app" } : {})
 })
 
 const authorizationModel = (input: AuthorizationHistory): string => {
+  if (input.foreignAppPresent) return "foreign-app"
   if (input.foreignDatabasePresent) return "state"
   const adapterKind = input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
   if (
@@ -1513,9 +1596,13 @@ oracleProperty({
     statement:
       "For every authorization kind, marker state, marker kind, store kind, stored and authorized " +
       "version, instance id, and presence, authorizeReset returns no refusal exactly when the " +
-      "authorization still describes the store, and otherwise names version, instance, or state. A " +
-      "foreign store or a known foreign marker kind is state.",
-    authority: "docs/designs/browser-pglite-eviction.md#reset and #decisions.",
+      "authorization still describes the store, and otherwise names version, instance, state, or " +
+      "foreign-app. A foreign store or a known foreign marker kind is state; a blocking foreign " +
+      "app (another app's marker on a present SQLite pool, or a marker naming the same PGlite " +
+      "database) is foreign-app.",
+    authority:
+      "docs/designs/browser-pglite-eviction.md#reset and #decisions; " +
+      "docs/designs/browser-multi-app-origin.md#decision.",
     limits:
       "The executor order, the lock, and IndexedDB delete are unit and Chrome limits. This law owns the pure authorization."
   },
@@ -1524,7 +1611,7 @@ oracleProperty({
     arbitrary: authorizationArb,
     runs: 50,
     fixedSeeds: [20261205],
-    states: ["allowed", "version", "instance", "state"],
+    states: ["allowed", "version", "instance", "state", "foreign-app"],
     constructed: [
       {
         name: "allowed",
@@ -1541,7 +1628,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1559,7 +1647,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1577,7 +1666,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1595,7 +1685,8 @@ oracleProperty({
           authorizedInstance: null,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1613,7 +1704,8 @@ oracleProperty({
           authorizedInstance: "instance-2",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1627,7 +1719,8 @@ oracleProperty({
           storeKind: "pglite",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1643,7 +1736,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: true,
-          foreignDatabasePresent: true
+          foreignDatabasePresent: true,
+          foreignAppPresent: false
         })
       },
       {
@@ -1661,7 +1755,27 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
+        })
+      },
+      {
+        name: "foreign-app",
+        enters: ["foreign-app"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "versioned",
+          markerKind: "sqlite-wasm-opfs",
+          storeKind: "sqlite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: true,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          foreignAppPresent: true
         })
       },
       {
@@ -1677,7 +1791,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       }
     ]
@@ -1712,6 +1827,15 @@ oracleProperty({
       name: "present-store-reset-allowed",
       law: "M6",
       history: { constructed: "state" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+        )
+    },
+    {
+      name: "foreign-app-reset-allowed",
+      law: "M6",
+      history: { constructed: "foreign-app" },
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry

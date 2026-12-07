@@ -8,13 +8,57 @@
  */
 import { Option, Schema } from "effect"
 
-import { evictionMarkerKey } from "./paths.js"
+import { evictionMarkerKey, markerAppId } from "./paths.js"
 
 /** The narrow storage surface the marker needs. */
 export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
+  /** Number of stored keys, when the storage can enumerate them. */
+  readonly length?: number
+  /** Key at an index, when the storage can enumerate them. */
+  key?(index: number): string | null | undefined
+  /** All stored keys, when the storage can enumerate them. */
+  keys?: () => ReadonlyArray<string>
+}
+
+const storageKeys = (storage: StorageLike): ReadonlyArray<string> | undefined => {
+  if (storage.keys !== undefined) return storage.keys()
+  const length = storage.length
+  if (storage.key === undefined || length === undefined) return undefined
+  const keys: Array<string> = []
+  for (let index = 0; index < length; index += 1) {
+    const key = storage.key?.(index)
+    if (key !== null && key !== undefined) keys.push(key)
+  }
+  return keys
+}
+
+/**
+ * The first other app with an eviction marker in these storages, if any.
+ *
+ * A storage that cannot enumerate its keys reports `"unknown"` instead of no
+ * foreign app: failing open on a destructive Reset would be worse than
+ * refusing. Browser `localStorage` and `sessionStorage` always enumerate.
+ */
+export const foreignMarkerAppId = (
+  storages: ReadonlyArray<StorageLike>,
+  appId: string
+): string | undefined => {
+  let unenumerable = false
+  for (const storage of storages) {
+    const keys = storageKeys(storage)
+    if (keys === undefined) {
+      unenumerable = true
+      continue
+    }
+    for (const key of keys) {
+      const found = markerAppId(key)
+      if (found !== undefined && found !== appId) return found
+    }
+  }
+  return unenumerable ? "unknown" : undefined
 }
 
 /** One boot decision from the marker, database, and file evidence. */
@@ -140,6 +184,12 @@ export interface BrowserBootInputs {
    * alone would warn on a fresh app that has not uploaded yet.
    */
   readonly warnOnMissingFiles: boolean
+  /**
+   * Another app whose marker names this same database, computed by the client
+   * from the storages. The boot gate refuses it: adopting another app's store
+   * would run this app's migrations against it.
+   */
+  readonly foreignDatabaseAppId?: string
 }
 
 export type BrowserWarningKind = "split" | "version" | "marker"
@@ -165,6 +215,9 @@ export type BrowserBootAction =
 export const decideBrowserBoot = (input: BrowserBootInputs): BrowserBootAction => {
   if (input.presence.foreignDatabasePresent) {
     return { kind: "check-error", reason: "foreign-store" }
+  }
+  if (input.foreignDatabaseAppId !== undefined && input.presence.databasePresent) {
+    return { kind: "check-error", reason: "database" }
   }
   if (!input.marker.ok) {
     if (
@@ -340,6 +393,43 @@ export const readEvictionMarker = (
       message: "The eviction markers in localStorage and sessionStorage disagree."
     }
   )
+}
+
+/**
+ * The first other app whose marker names this database, if any.
+ *
+ * PGlite stores are keyed by database name alone, so two app ids can name one
+ * store. A Reset from either app must not delete the shared store while the
+ * other's marker still names it. A storage that cannot enumerate its keys
+ * reports `"unknown"`, failing closed like `foreignMarkerAppId`.
+ */
+export const foreignDatabaseAppId = (
+  storages: ReadonlyArray<StorageLike>,
+  appId: string,
+  databaseName: string,
+  storeKind: string
+): string | undefined => {
+  let unenumerable = false
+  for (const storage of storages) {
+    const keys = storageKeys(storage)
+    if (keys === undefined) {
+      unenumerable = true
+      continue
+    }
+    for (const key of keys) {
+      const found = markerAppId(key)
+      if (found === undefined || found === appId) continue
+      const read = readEvictionMarker([storage], found)
+      if (!read.ok || read.value === null) return "unknown"
+      if (
+        read.value.databaseName === databaseName &&
+        (read.value.kind === storeKind || read.value.kind === "unknown")
+      ) {
+        return found
+      }
+    }
+  }
+  return unenumerable ? "unknown" : undefined
 }
 
 export interface MarkerWrite {

@@ -9,6 +9,8 @@
 - **Reviews:** Seven Goldfish reports (builder, skeptic, operator, oracle, safety, red team, DX) in `.egm/browser-39-agnostic-2026-12-05/reviews/`; the council record is in `.egm/browser-39-agnostic-2026-12-05/council/`.
 - **Predecessors:** [#32](https://github.com/GetterSethya/mira/issues/32) browser scope, [#88](https://github.com/GetterSethya/mira/issues/88)/[#89](https://github.com/GetterSethya/mira/issues/89) telemetry and rebuild, [#90](https://github.com/GetterSethya/mira/issues/90) files, [#92](https://github.com/GetterSethya/mira/issues/92) eviction
 
+> **Superseded for multiple apps per origin (#111).** Lines below that keep one app/database per origin or an origin-wide PGlite lock are replaced by [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md).
+
 ## Revision: DX council (2026-12-05)
 
 The first draft kept a `createBrowserApp(config)` wrapper around the builder. The DX council

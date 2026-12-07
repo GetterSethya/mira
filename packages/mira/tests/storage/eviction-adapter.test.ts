@@ -32,7 +32,9 @@ interface FakeStorage {
   readonly storage: StorageLike
 }
 
-const makeStorage = (options: { readonly removeThrows?: boolean } = {}): FakeStorage => {
+const makeStorage = (
+  options: { readonly removeThrows?: boolean; readonly enumerate?: boolean } = {}
+): FakeStorage => {
   const values = new Map<string, string>()
   return {
     values,
@@ -44,7 +46,8 @@ const makeStorage = (options: { readonly removeThrows?: boolean } = {}): FakeSto
       removeItem: (key) => {
         if (options.removeThrows === true) throw new Error("remove failed")
         values.delete(key)
-      }
+      },
+      keys: () => [...values.keys()]
     }
   }
 }
@@ -389,6 +392,49 @@ describe("resetBrowserStorage", () => {
     expect(lock.releases()).toBe(1)
   })
 
+  it("refuses a SQLite reset while another app's marker exists", async () => {
+    const tree = makeMemoryFileTree()
+    await addDatabaseEntry(tree)
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker())
+    writeEvictionMarker(
+      [local.storage],
+      "other-app",
+      marker("other.sqlite3", "sqlite-wasm-opfs")
+    )
+
+    await expect(reset(tree, { local, session })).rejects.toMatchObject({
+      _tag: "BrowserStorageResetError",
+      step: "state",
+      message: expect.stringContaining(`Another app ("other-app")`)
+    })
+    expect(await directoryExists(tree, "opfs")).toBe(true)
+    expect(local.values.get(markerKey)).toBe(encoded(marker()))
+    expect(local.values.has(evictionMarkerKey("other-app"))).toBe(true)
+  })
+
+  it("resets when no database is present even if another app's marker exists", async () => {
+    const tree = makeMemoryFileTree()
+    const root = await tree.root()
+    await root.directory("opfs", true)
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker())
+    writeEvictionMarker(
+      [local.storage],
+      "other-app",
+      marker("other.sqlite3", "sqlite-wasm-opfs")
+    )
+
+    await reset(tree, { local, session })
+
+    expect(await directoryExists(tree, "opfs")).toBe(false)
+    expect(local.values.has(markerKey)).toBe(false)
+    expect(session.values.has(markerKey)).toBe(false)
+    expect(local.values.has(evictionMarkerKey("other-app"))).toBe(true)
+  })
+
   it("deletes the database, app files, and both markers when evicted", async () => {
     const tree = makeMemoryFileTree()
     const root = await tree.root()
@@ -524,6 +570,96 @@ describe("resetPgliteStorage", () => {
     expect(local.values.has(markerKey)).toBe(false)
     expect(session.values.has(markerKey)).toBe(false)
     expect(result.lock.releases()).toBe(1)
+  })
+
+  it("is not blocked by another app's marker", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker(databaseName, "pglite-idb", "18.7"))
+    writeEvictionMarker(
+      [local.storage],
+      "other-app",
+      marker("other.sqlite3", "sqlite-wasm-opfs")
+    )
+
+    await resetPglite(tree, idb, {
+      local,
+      session,
+      authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+    })
+
+    expect(idb.deleted).toEqual([`/pglite/${databaseName}`])
+    expect(local.values.has(markerKey)).toBe(false)
+    expect(local.values.has(evictionMarkerKey("other-app"))).toBe(true)
+  })
+
+  it("refuses a PGlite reset while another app names the same database", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker(databaseName, "pglite-idb", "18.7"))
+    writeEvictionMarker(
+      [local.storage],
+      "other-app",
+      marker(databaseName, "pglite-idb", "18.7")
+    )
+
+    await expect(
+      resetPglite(tree, idb, {
+        local,
+        session,
+        authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+      })
+    ).rejects.toMatchObject({
+      _tag: "BrowserStorageResetError",
+      step: "state",
+      message: expect.stringContaining(`Another app ("other-app")`)
+    })
+    expect(idb.deleted).toEqual([])
+    expect(local.values.has(markerKey)).toBe(true)
+  })
+
+  it("resets an absent PGlite store even if another app names it", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb({ keys: 0 })
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker(databaseName, "pglite-idb", "18.7"))
+    writeEvictionMarker(
+      [local.storage],
+      "other-app",
+      marker(databaseName, "pglite-idb", "18.7")
+    )
+
+    await resetPglite(tree, idb, { local, session })
+
+    expect(local.values.has(markerKey)).toBe(false)
+    expect(local.values.has(evictionMarkerKey("other-app"))).toBe(true)
+  })
+
+  it("refuses a PGlite reset when the other app's marker cannot be read", async () => {
+    const tree = makeMemoryFileTree()
+    const idb = makeIdb()
+    const local = makeStorage({ enumerate: true })
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker(databaseName, "pglite-idb", "18.7"))
+    local.values.set(evictionMarkerKey("other-app"), "{corrupt")
+
+    await expect(
+      resetPglite(tree, idb, {
+        local,
+        session,
+        authorization: { kind: "version-mismatch", serverVersion: "18.7" }
+      })
+    ).rejects.toMatchObject({
+      _tag: "BrowserStorageResetError",
+      step: "state",
+      message: expect.stringContaining("could not be read")
+    })
+    expect(idb.deleted).toEqual([])
   })
 
   it("refuses a version mismatch whose marker changed", async () => {

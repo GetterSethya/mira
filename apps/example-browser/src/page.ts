@@ -111,6 +111,10 @@ const verifyMode = search.get("verify") === "1"
 const schemaParam = search.get("schema")
 const dbParam = search.get("db")
 const DB_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
+const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
+const appIdParam = search.get("appId")
+const demoAppId =
+  appIdParam !== null && APP_ID_PATTERN.test(appIdParam) ? appIdParam : "example-browser"
 const safeDbParam = dbParam !== null && DB_NAME_PATTERN.test(dbParam) ? dbParam : null
 const safeSchema =
   schemaParam === "v1" || schemaParam === "v2" || schemaParam === "broken" ? schemaParam : "manual"
@@ -825,8 +829,12 @@ const boot = async () => {
       : safeDbParam
     : dbParam
   const databaseName = resolveDatabaseName(verificationDb)
+  // PGlite derives its per-database lock from the database name, so only the
+  // SQLite verification boot needs an explicit lock name here.
   const verificationLock =
-    verifyMode && verificationDb !== null ? `mira-browser-db-${verificationDb}` : undefined
+    verifyMode && verificationDb !== null && preset !== "pglite"
+      ? `mira-browser-db-${verificationDb}`
+      : undefined
   const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
   if (dataMode === "opfs") sqliteWorkerUrl.searchParams.set("db", databaseName)
   const database =
@@ -844,7 +852,7 @@ const boot = async () => {
 
   try {
     const created = await createBrowserClient({
-      appId: "example-browser",
+      appId: demoAppId,
       databaseName,
       evictionDetection: verifyMode ? "off" : "on",
       requestWorkerUrl,

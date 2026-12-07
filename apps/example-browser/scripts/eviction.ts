@@ -185,22 +185,26 @@ const dispose = async (page: Page): Promise<void> => {
   })
 }
 
-const waitNoLock = async (page: Page, timeout = 5_000): Promise<void> => {
+const waitNoLock = async (
+  page: Page,
+  lockName = "mira-browser-db",
+  timeout = 5_000
+): Promise<void> => {
   await page.waitForFunction(
-    async () => {
+    async (name: string) => {
       const result = await navigator.locks.query()
-      return !(result.held ?? []).some((lock) => lock.name === "mira-browser-db")
+      return !(result.held ?? []).some((lock) => lock.name === name)
     },
-    undefined,
+    lockName,
     { timeout }
   )
 }
 
-const lockHeld = (page: Page): Promise<boolean> =>
-  page.evaluate(async () => {
+const lockHeld = (page: Page, lockName = "mira-browser-db"): Promise<boolean> =>
+  page.evaluate(async (name: string) => {
     const result = await navigator.locks.query()
-    return (result.held ?? []).some((lock) => lock.name === "mira-browser-db")
-  })
+    return (result.held ?? []).some((lock) => lock.name === name)
+  }, lockName)
 
 const waitResult = async (page: Page, expected: string): Promise<void> => {
   await page.waitForFunction(
@@ -726,7 +730,7 @@ try {
     "PGlite attachment did not create an app file"
   )
   await dispose(pglitePage)
-  await waitNoLock(pglitePage)
+  await waitNoLock(pglitePage, `mira-browser-db-${PGLITE_DATABASE_NAME}`)
   await deleteIdb(pglitePage, pgliteIdb)
   check(
     !(await idbNames(pglitePage)).includes(pgliteIdb),
@@ -765,7 +769,7 @@ try {
   await createPost(pglitePage, `Split ${runId}`)
   await uploadTextFile(pglitePage, `Split attachment ${runId}`, `split ${runId}`)
   await dispose(pglitePage)
-  await waitNoLock(pglitePage)
+  await waitNoLock(pglitePage, `mira-browser-db-${PGLITE_DATABASE_NAME}`)
   await removeAppFiles(pglitePage, APP_ID)
   check(
     !(await opfsEntries(pglitePage)).some((entry) =>
@@ -1054,7 +1058,7 @@ try {
 
   await tabA.goto(twoTabUrl, { waitUntil: "load" })
   await waitStatus(tabA, "Ready (PGlite, IndexedDB).")
-  check(await lockHeld(tabA), "tab A did not hold the Web Lock")
+  check(await lockHeld(tabA, `mira-browser-db-${TWO_TAB_DATABASE_NAME}`), "tab A did not hold the Web Lock")
   await registerAndLogin(tabA, twoTabEmail)
   await createPost(tabA, `Tab A ${runId}`)
   const tabABefore = await listPosts(tabA)
@@ -1082,7 +1086,7 @@ try {
 
   await checkPageErrors(tabA, "two-tab A")
   await dispose(tabA)
-  await waitNoLock(tabB)
+  await waitNoLock(tabB, `mira-browser-db-${TWO_TAB_DATABASE_NAME}`)
   await tabB.reload({ waitUntil: "load" })
   await waitStatus(tabB, "Ready (PGlite, IndexedDB).")
   await login(tabB, twoTabEmail)
@@ -1135,7 +1139,7 @@ try {
     await quotaPage.locator("#create-post").isDisabled(),
     "the quota state left writes enabled"
   )
-  await waitNoLock(quotaPage, 20_000)
+  await waitNoLock(quotaPage, `mira-browser-db-${QUOTA_DATABASE_NAME}`, 20_000)
   await checkPageErrors(quotaPage, "quota")
   await quotaContext.close()
 

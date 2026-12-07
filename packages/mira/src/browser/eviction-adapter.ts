@@ -12,6 +12,8 @@ import { Data } from "effect"
 import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import {
   decideOpfsBoot,
+  foreignDatabaseAppId,
+  foreignMarkerAppId,
   markerMatchesDatabase,
   readEvictionMarker,
   type EvictionMarker,
@@ -99,6 +101,8 @@ export interface OpfsPresence {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
   readonly foreignDatabasePresent: boolean
+  /** Another app with an eviction marker exists on this origin, when known. */
+  readonly foreignAppId?: string
 }
 
 const probeFilesAt = async (root: DirectoryNode, appId: string): Promise<boolean> => {
@@ -257,7 +261,7 @@ const executeStep = async (
   }
 }
 
-export type ResetRefusal = "version" | "instance" | "state"
+export type ResetRefusal = "version" | "instance" | "state" | "foreign-app"
 
 /**
  * Decide whether a Reset authorization still describes the current store.
@@ -273,6 +277,7 @@ export const authorizeReset = (
   presence: OpfsPresence,
   storeKind: string
 ): ResetRefusal | undefined => {
+  if (presence.foreignAppId !== undefined) return "foreign-app"
   if (presence.foreignDatabasePresent) return "state"
   if (marker !== null && marker.kind !== "unknown" && marker.kind !== storeKind) {
     return "state"
@@ -302,7 +307,14 @@ export const authorizeReset = (
   return undefined
 }
 
-const resetRefusalMessage = (refusal: ResetRefusal): string => {
+const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undefined): string => {
+  if (refusal === "foreign-app") {
+    return foreignAppId === "unknown" || foreignAppId === undefined
+      ? "Another app may use this database store on this origin, or its marker could not be read; " +
+          "Reset would delete shared data. Clear this site's data to recover."
+      : `Another app ("${foreignAppId}") also uses this database store on this origin; ` +
+          "Reset would delete shared data. Clear this site's data to recover."
+  }
   if (refusal === "version") {
     return "The store no longer matches the version error; reload instead of resetting."
   }
@@ -344,11 +356,21 @@ const runReset = async (
         message: "The marker belongs to a different database; reload instead."
       })
     }
-    const refusal = authorizeReset(options.authorization, marker.value, presence, storeKind)
+    // A blocking foreign app only matters while a database is present: with
+    // no store present, deleting the (empty or absent) store destroys
+    // nothing, and refusing would deadlock two apps evicted together.
+    const foreignAppId = !presence.databasePresent
+      ? undefined
+      : storeKind === "sqlite-wasm-opfs"
+        ? foreignMarkerAppId(options.storages, options.appId)
+        : foreignDatabaseAppId(options.storages, options.appId, options.databaseName, storeKind)
+    const checkedPresence: OpfsPresence =
+      foreignAppId === undefined ? presence : { ...presence, foreignAppId }
+    const refusal = authorizeReset(options.authorization, marker.value, checkedPresence, storeKind)
     if (refusal !== undefined) {
       throw new BrowserStorageResetError({
         step: "state",
-        message: resetRefusalMessage(refusal)
+        message: resetRefusalMessage(refusal, foreignAppId)
       })
     }
 

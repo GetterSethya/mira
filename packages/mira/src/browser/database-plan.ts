@@ -48,14 +48,20 @@ export interface BrowserMiraDatabase extends MiraDatabase {
 }
 
 /** Page-side database concerns. The runtime core owns everything else. */
-export interface BrowserDatabaseOptions {  /** The store this descriptor describes. Sent to the request worker. */
+export interface BrowserDatabaseOptions {
+  /** The store this descriptor describes. Sent to the request worker. */
   readonly kind: BrowserDatabaseKind
   /** Dedicated worker for a database that needs one. Omit for PGlite. */
   readonly workerUrl?: string | URL
   /** Posted to the database worker after the page creates the channel. */
   readonly init?: Readonly<Record<string, unknown>>
-  /** Web Lock name. Required for every descriptor. */
-  readonly lockName: string
+  /** Logical database name used to derive the default lock. The client supplies its own. */
+  readonly databaseName?: string
+  /**
+   * Web Lock name. When omitted, `pglite-idb` derives `mira-browser-db-<databaseName>`
+   * (one lock per database) and every other kind uses the origin-wide lock.
+   */
+  readonly lockName?: string
   /** Eviction adapter. Omit to disable detection. */
   readonly eviction?: BrowserEvictionAdapter
 }
@@ -80,11 +86,20 @@ export interface BrowserDatabasePlan {
   readonly eviction?: BrowserEvictionAdapter
 }
 
+const databaseLockName = (options: BrowserDatabaseOptions): string => {
+  if (options.lockName !== undefined) return options.lockName
+  if (options.kind === "pglite-idb" && options.databaseName !== undefined) {
+    assertDatabaseName(options.databaseName)
+    return `mira-browser-db-${options.databaseName}`
+  }
+  return "mira-browser-db"
+}
+
 export const planBrowserDatabase = (options: BrowserDatabaseOptions): BrowserDatabasePlan => ({
   kind: options.kind,
   workerUrl: options.workerUrl,
   init: options.init,
-  lockName: options.lockName,
+  lockName: databaseLockName(options),
   ...(options.eviction === undefined ? {} : { eviction: options.eviction })
 })
 

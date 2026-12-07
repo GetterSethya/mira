@@ -57,6 +57,13 @@ export const assertDatabaseName = (databaseName: string): void => {
 export const evictionMarkerKey = (appId: string): string =>
   `${EVICTION_MARKER_PREFIX}${appId}`
 
+/** The app id encoded in a marker key, when the key is a valid marker key. */
+export const markerAppId = (key: string): string | undefined => {
+  if (!key.startsWith(EVICTION_MARKER_PREFIX)) return undefined
+  const appId = key.slice(EVICTION_MARKER_PREFIX.length)
+  return APP_ID_PATTERN.test(appId) ? appId : undefined
+}
+
 /** The app's durable file namespace, relative to the OPFS root. */
 export const fileNamespace = (appId: string): string =>
   `${FILE_NAMESPACE_ROOT}/${appId}`

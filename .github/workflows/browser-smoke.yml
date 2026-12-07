@@ -76,5 +76,8 @@ jobs:
       - name: Run browser eviction smoke
         run: pnpm --filter mira-example-browser eviction
 
+      - name: Run browser multi-app smoke
+        run: pnpm --filter mira-example-browser multi-app
+
       - name: Run browser file quota smoke
         run: pnpm --filter mira-example-browser file-quota
