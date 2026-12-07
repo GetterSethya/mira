@@ -503,7 +503,6 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
 - [#112](https://github.com/GetterSethya/mira/issues/112): the in-tab threat model and the storage isolation options. There is no same-origin boundary; a separate origin is the only real one.
-- [In-tab threat model and storage isolation](https://github.com/GetterSethya/mira/blob/main/docs/designs/browser-in-tab-threat-model.md): the design record with the exposure table, the isolation options, and the recommendation.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
 The browser runtime is `Limited` in the support matrix: the client SDK is supported, and the in-tab backend ships SQLite WASM and PGlite, but it has no security boundary and is not for production data.

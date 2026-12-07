@@ -52,7 +52,8 @@ Actors:
 
 | Asset | Same-origin script | Device user | Another app user | Cross-origin attacker |
 |---|---|---|---|---|
-| Database (OPFS, IndexedDB, or memory) | Read, write, delete | Read, write, delete | Only through rules | No |
+| Database (OPFS or IndexedDB) | Read, write, delete | Read, write, delete | Only through rules | No |
+| Database (memory) | Read, write through the bridge | Read, write through the bridge | Only through rules | No |
 | File bytes | Read, write, delete | Read, write, delete | Through the view rule and a short-lived file token | No |
 | Signing secret | Read and mint any token | Read | No | No |
 | Bearer token | Read while in memory | Read | No | No |
@@ -78,12 +79,13 @@ data. The page shows a persistent banner saying so.
 ### 1. Storage Buckets
 
 The Storage Buckets API lets one origin keep several named buckets, each with
-its own OPFS directory, IndexedDB factory, Cache storage, quota estimate, and
-expiration policy.
+its own OPFS directory, IndexedDB factory, Cache storage, an `estimate()` view of
+the shared origin quota, and an expiration policy.
 
 Spike result (Chrome 158): a bucket is isolated from the default bucket for
 data, but the page can list every bucket, reopen any of them by name, read their
-contents, and delete them. See `spikes/isolation.md`.
+contents, and delete them. The result is summarized above; raw output is in the
+local-only `.egm/browser-threat-model-2026-12-07/spikes/`.
 
 - **Boundary gained:** none against same-origin script. Cookies and
   `localStorage` are not bucketed at all; the in-tab backend uses bearer auth,
@@ -146,7 +148,7 @@ still share an origin.
 1. Keep the in-tab backend as a demo with the persistent "no security
    boundary, not for production data" banner.
 2. Do not advertise Storage Buckets or partitioned origins as isolation. Use
-   buckets only for eviction and quota if a need appears.
+   buckets only for organization and eviction if a need appears.
 3. If Mira ever ships a hosted browser deployment with real data, open a
    follow-up to host the backend on its own origin behind a cross-origin
    iframe, and document the confused-deputy limit. The first step is a spike
@@ -159,8 +161,11 @@ still share an origin.
    acceptance test has parts: (a) XSS in the page has no direct handle on the
    signing secret, OPFS, or IndexedDB; (b) XSS can reach data only through the
    authenticated API, which is the documented confused-deputy limit; (c) XSS
-   cannot mint a token, delete the store, or obtain the bearer token. Add a
-   negative check for direct storage access so the gate is testable.
+   cannot mint an arbitrary session JWT directly from the signing secret, and
+   cannot delete the OPFS or IndexedDB store directly. API-issued file tokens
+   and API deletes remain reachable through the authenticated backend, as
+   documented. Add a negative check for direct storage access so the gate is
+   testable.
 
 ## Limits
 
