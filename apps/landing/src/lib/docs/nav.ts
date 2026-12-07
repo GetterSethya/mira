@@ -206,6 +206,7 @@ export const docsPages: ReadonlyArray<DocsPage> = [
     summary: "Run a Mira app in a dedicated worker inside one Chromium tab, with WASM SQLite in memory or OPFS.",
     contracts: [
       "docs/designs/browser-runtime-scope.md",
+      "docs/designs/browser-in-tab-threat-model.md",
       "packages/mira/src/browser/index.ts",
       "packages/mira/src/databases/sqlite-wasm.ts",
       "packages/mira/src/http/bridge.ts",

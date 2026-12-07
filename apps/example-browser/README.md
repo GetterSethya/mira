@@ -298,8 +298,8 @@ the example, not part of the `@gettersethya/mira` API.
 
 ## Security
 
-This is an in-tab demo, not a server. The page, the request worker, the SQLite
-worker, and the JWT secret share one origin. Any script in that origin can call
-the same APIs, read the database, and mint a token. Rules and auth guard the
-app's own logic; they do not protect data from the device user. Do not put real
-data in it.
+This is a local-first in-tab runtime, not a server. The page, the request
+worker, the SQLite worker, and the JWT secret share one origin. The origin is the
+trust boundary: any script in it can call the same APIs, read the database, and
+mint a token, and the device user owns the data. Rules and auth guard the app's
+own logic. Do not load untrusted scripts into the origin.

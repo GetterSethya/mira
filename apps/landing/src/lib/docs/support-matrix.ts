@@ -53,7 +53,7 @@ export const runtimes: ReadonlyArray<RuntimeRow> = [
     name: "Browser",
     status: "Limited",
     version: "-",
-    notes: "Server runtime ships as an in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; no security boundary; not for production data. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported.",
+    notes: "Local-first in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; the origin is the trust boundary, with no isolation from same-origin script or the device user. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Storage Buckets and partitioned origins do not isolate same-origin script (#112). Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported.",
     evidence: []
   }
 ]
@@ -282,7 +282,7 @@ export const databaseFeatures: ReadonlyArray<FeatureRow> = [
 
 export const notSupported: ReadonlyArray<string> = [
   "**Deno server runtime.** There is no platform adapter, entry point, or CI job. Tracked in #31.",
-  "**Browser server runtime as a public server.** Browsers run the client SDK and an in-tab backend. The backend has no network listener and no security boundary, is not for production data, and ships SQLite WASM (OPFS) and PGlite (IndexedDB) presets. PostgreSQL, MySQL/MariaDB, and libSQL are not available in the browser: their drivers need a raw TCP/TLS socket, and libSQL's web client is remote-only.",
+  "**Browser server runtime as a public server.** Browsers run the client SDK and an in-tab backend. The backend has no network listener and runs local-first, with the origin as the trust boundary; it is not a multi-tenant server. It ships SQLite WASM (OPFS) and PGlite (IndexedDB) presets. PostgreSQL, MySQL/MariaDB, and libSQL are not available in the browser: their drivers need a raw TCP/TLS socket, and libSQL's web client is remote-only.",
   "**PGlite eviction detection and version drift.** The browser PGlite preset keeps rows in IndexedDB and files in OPFS, but v1 has no marker, version marker, or Reset; an eviction starts an empty database, an engine upgrade can orphan the store, and a quota failure surfaces as a PGlite error. Follow-ups #108/#109.",
   "**Durable browser presets without the page Web Lock.** `createBrowserApp` refuses a durable preset when the page did not send `lockHeld`; use `browserSqliteWasm()` or `browserPglite()`.",
   "**Two PGlite processes on one `dataDir`.** The preset takes a sibling lock file; the second process fails with `PgliteDataDirLockedError`.",
@@ -335,7 +335,7 @@ export function renderSupportMatrix() {
 
 ${runtimeTable()}
 
-Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK and the in-tab backend: SQLite WASM on OPFS and PGlite on IndexedDB, with no network listener and no security boundary. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
+Node and Bun run the server. Deno has no platform adapter yet (#31). Browsers run the client SDK and the in-tab backend: SQLite WASM on OPFS and PGlite on IndexedDB, with no network listener and the origin as the trust boundary. Its OPFS file storage is limited to 32 MiB per app with an explicit clearFiles recovery, and eviction detection, the warning, and Reset ship in #92; usage display and reclamation remain a follow-up.
 
 ## Databases
 

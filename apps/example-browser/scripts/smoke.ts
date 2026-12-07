@@ -71,7 +71,7 @@ try {
   const banner = page.locator("#banner")
   await banner.waitFor({ state: "visible", timeout: 20_000 })
   const bannerText = await banner.textContent()
-  if (bannerText === null || !bannerText.includes("In-tab demo")) {
+  if (bannerText === null || !bannerText.includes("Local-first in-tab runtime")) {
     throw new Error("The in-tab banner is not visible.")
   }
 

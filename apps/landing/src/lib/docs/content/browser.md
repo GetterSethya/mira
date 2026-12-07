@@ -346,16 +346,28 @@ A missing, invalid, or cross-collection token returns `403`, as does a collectio
 
 ## Security model
 
-There is no security boundary against same-origin code or the device user.
+The in-tab backend is a local-first runtime: the device user owns the data, and the origin is the trust boundary. It is not a multi-tenant server, and it does not defend the user from code running in the same origin. This is the in-tab threat model from [#112](https://github.com/GetterSethya/mira/issues/112), under the browser scope of [#32](https://github.com/GetterSethya/mira/issues/32) and the SQLite WASM work of [#39](https://github.com/GetterSethya/mira/issues/39).
 
-- The page, both workers, the SQLite database, and the JWT secret share one origin. `AppConfig` keeps the signing secret in the `_config` table next to the data.
-- Any script in the origin can call the same bridge, read the OPFS database, and mint a token with the stored secret.
-- Rules and auth guard the app's own logic. They do not isolate users from each other on a shared device and cannot provide multi-tenant isolation.
-- A bearer token in memory is visible to XSS. There is no `HttpOnly` protection.
+- The page, the request worker (and the SQLite worker in OPFS mode), the database, and the JWT signing secret share one origin. `AppConfig` keeps the signing secret in the `_config` table next to the data.
+- **XSS.** Any script in the origin can call the same bridge, read the OPFS database, and mint a token with the stored secret. A bearer token in memory is visible to XSS, and there is no `HttpOnly` protection.
+- **Database.** A durable SQLite WASM database lives in OPFS and a durable PGlite store in IndexedDB; memory presets keep the data in worker memory. Script in the origin can reach it through the bridge, and can read, change, or delete the durable stores directly.
+- **Signing secret.** Reading `_config` is enough to mint a token for any user. The password is not a barrier once the origin is compromised.
+- **Password.** XSS can read the password in the page before it is submitted. TLS protects it in transit, not from script on the page.
+- Rules and auth guard the app's own logic, not the device user: the runtime does not sandbox the device user, and on a shared device it does not isolate users from each other.
 - Another app user can author a record. A higher-privileged user with the view rule can display it on the same app origin, so the rendering contract in [Files](#files) is part of the feature: untrusted bytes are never rendered as HTML.
-- Cross-origin frames and openers are isolated by the browser. The bridge is a `MessagePort` created by the page, so it adds no window-level message listener another origin could drive.
+- Cross-origin frames and openers cannot read this origin's DOM or storage. The bridge is a `MessagePort` created by the page, so there is no window-level message listener another origin could drive. A hostile opener can still navigate the tab, but that does not read this origin's data.
 
-Show a persistent banner: in-tab demo, no security boundary, do not use real data. This slice is for local-first demos, docs playgrounds, and test harnesses, not production data.
+Show a persistent banner: local-first in-tab runtime, the origin is the trust boundary, do not load untrusted scripts. This slice is for local-first apps, docs playgrounds, and test harnesses.
+
+### Isolation options
+
+None of the storage options removes the same-origin exposure:
+
+- **Storage Buckets.** Buckets separate OPFS, IndexedDB, and expiry per name, but the page can list, reopen, read, and delete any of them. The probe saw the same origin quota for a bucket, so use them for organization and eviction, not isolation.
+- **Partitioned origins.** Storage partitioning is a web-platform mechanism that separates third-party embeds by top-level site. This slice does not rely on it, and it does nothing against XSS in the app's own page, where the page and its workers share one origin.
+- **Separate origin.** Serving the backend from another origin through a cross-origin iframe is the only real boundary: XSS cannot read the database or the signing secret. The page can still call the API as the user, so it remains a confused deputy, and it needs a second origin.
+
+The recommendation is to keep the local-first model: the origin is the trust boundary. A deployment that must protect data from page XSS, such as a hosted or multi-user app, should move the backend to its own origin as a follow-up.
 
 ## Limits
 
@@ -490,9 +502,10 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
+- [#112](https://github.com/GetterSethya/mira/issues/112): the in-tab threat model and the storage isolation options. There is no same-origin boundary; a separate origin is the only real one.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
-The browser runtime is `Limited` in the support matrix: the client SDK is supported, and the in-tab backend ships SQLite WASM and PGlite, but it has no security boundary and is not for production data.
+The browser runtime is `Limited` in the support matrix: the client SDK is supported, and the in-tab backend ships SQLite WASM and PGlite as a local-first runtime where the origin is the trust boundary.
 
 ## Next
 

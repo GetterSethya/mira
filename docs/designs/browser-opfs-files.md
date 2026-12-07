@@ -604,7 +604,7 @@ Keep 32 MiB and rely on the browser's site-data controls to recover.
 
 ### Security and privacy
 
-- No trust boundary. The public browser docs and the example banner say so.
+- No trust boundary inside the origin. The device user owns the data and the origin is the trust boundary; the public browser docs and the example banner say so.
 - Path containment: every segment is checked before a tree call.
 - Protected files: bearer plus view rule; five-minute `typ: "file"` token; the serve route enforces the view rule.
 - Active types are refused on the browser path. The browser key extension is canonicalized from the validated type; the server sanitizes the original extension. Untrusted bytes are never rendered as HTML.
