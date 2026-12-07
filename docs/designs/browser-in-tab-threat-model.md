@@ -46,8 +46,7 @@ Actors:
 - **Another app user.** Can author records. A privileged viewer can render them
   on the same origin, which is why untrusted bytes follow the safe-rendering
   contract.
-- **A cross-origin attacker.** A page or frame on another origin with no handle
-  to this one.
+- **A cross-origin attacker.** A page or frame on another origin.
 
 ## Exposure
 
@@ -62,7 +61,12 @@ Actors:
 | Telemetry | Read, write | Read, write | No | No |
 
 - The bridge is a `MessagePort` the page creates. There is no `window` message
-  listener, so a cross-origin frame or opener cannot drive the backend.
+  listener, so a cross-origin frame or opener cannot drive the backend, though
+  an opener can still navigate the tab.
+- Clickjacking: another origin must not be able to frame the app and trick the
+  user into destructive UI. The in-tab page requires `frame-ancestors 'none'`.
+  The separate-origin follow-up reverses this: the backend origin must permit
+  the app origin.
 - Rules and auth guard the app's own logic: who may read or write a record
   through the API. The device user owns the data and is not an attacker the
   runtime sandboxes, so they do not isolate users from each other on a shared
@@ -111,7 +115,8 @@ Spike result: in the headless Chrome 158 harness, a `b.test` iframe inside
 `a.test` could still read and write the top-level `b.test` OPFS and IndexedDB
 data. The platform documents storage partitioning as tracking protection, but
 API coverage varies by browser and version. This harness observed none for
-OPFS or IndexedDB, and the app does not rely on it for security either way.
+OPFS or IndexedDB, so the probe neither confirms nor refutes production
+partitioning, and the app does not rely on it for security either way.
 
 Partitioning cannot help against XSS in the app's own page: the page and its
 workers are first-party on one origin and share one partition.
@@ -169,10 +174,16 @@ still share an origin.
    cannot mint an arbitrary session JWT directly from the signing secret, and
    cannot delete the OPFS or IndexedDB store directly. API-issued file tokens
    and API deletes remain reachable through the authenticated backend, as
-   documented. Login must happen inside the backend iframe, or through a
-   one-time exchange, so the page never receives the session bearer token; the
-   test also asserts XSS cannot obtain it, or the gap is recorded as a limit.
-   Add a negative check for direct storage access so the gate is testable.
+   documented. The iframe channel must expose only authenticated HTTP
+   requests. Host-level operations such as `clearFiles`, telemetry reads, and
+   reset or eviction need an explicit user-authorized message or must move
+   inside the iframe, and reset/eviction ownership is part of the follow-up. The
+   test asserts no unauthenticated host operation is reachable. Login must run
+   its password or passkey ceremony inside the backend iframe; a one-time
+   exchange may carry only a short-lived single-use code, never credentials, so
+   the page never receives the session bearer token. The test also asserts XSS
+   cannot obtain it, or the gap is recorded as a limit. Add a negative check for
+   direct storage access so the gate is testable.
 
 ## Limits
 
