@@ -31,6 +31,7 @@ Assets:
 - The uploaded file bytes under `files/<appId>/`.
 - The JWT signing secret in the `_config` table next to the data.
 - The bearer token held in page memory.
+- The user's password while it is typed and sent to the login route.
 - Telemetry rows in the same database.
 
 Actors:
@@ -51,9 +52,10 @@ Actors:
 | Asset | Same-origin script | Device user | Another app user | Cross-origin attacker |
 |---|---|---|---|---|
 | Database (OPFS or IndexedDB) | Read, write, delete | Read, write, delete | Only through rules | No |
-| File bytes | Read, write, delete | Read, write, delete | Through the view rule and file token | No |
+| File bytes | Read, write, delete | Read, write, delete | Through the view rule and a short-lived file token | No |
 | Signing secret | Read and mint any token | Read | No | No |
 | Bearer token | Read while in memory | Read | No | No |
+| Password | Read while typed or sent | Read | No | No |
 | Telemetry | Read, write | Read, write | No | No |
 
 - The bridge is a `MessagePort` the page creates. There is no `window` message
@@ -83,7 +85,8 @@ data, but the page can list every bucket, reopen any of them by name, read their
 contents, and delete them. See `spikes/isolation.md`.
 
 - **Boundary gained:** none against same-origin script. Cookies and
-  `localStorage` are not bucketed at all.
+  `localStorage` are not bucketed at all; the in-tab backend uses bearer auth,
+  not cookies, but a host page may store other state there.
 - **Real use:** separate eviction and quota for the database, files, and
   telemetry, and `setExpires` for temporary data.
 - **Recommendation:** do not present it as isolation. It is an organizational
@@ -91,19 +94,18 @@ contents, and delete them. See `spikes/isolation.md`.
 
 ### 2. Partitioned origins
 
-Storage partitioning keys third-party storage by the top-level site, so an
-embedded frame from another site gets a separate partition per embedder. It
-exists to stop cross-site tracking, not to separate a page from its own
-workers.
+The web platform's storage partitioning keys third-party storage by the
+top-level site, so an embedded frame from another site is meant to get a
+separate partition per embedder. It exists to stop cross-site tracking, not to
+separate a page from its own workers.
 
-Spike result: in the headless Chrome harness, a `b.test` iframe inside
-`a.test` still saw the top-level `b.test` OPFS and IndexedDB data, so no
-partitioning was observed. Whether a production Chrome partitions OPFS here is
-not settled by the probe, and the docs do not promise it.
+Spike result: in the headless Chrome 158 harness, a `b.test` iframe inside
+`a.test` could still read and write the top-level `b.test` OPFS and IndexedDB
+data. The probe shows that this harness did not partition those APIs; it cannot
+conclude whether a production Chrome does. The docs do not promise partitioning.
 
-Even with perfect partitioning, the app's own page and its workers are
-first-party on one origin and share one partition. Partitioning cannot protect
-the database or the secret from XSS in that page.
+Partitioning cannot help against XSS in the app's own page: the page and its
+workers are first-party on one origin and share one partition.
 
 - **Boundary gained:** against cross-site embeds, not against same-origin code.
 - **Recommendation:** no. Related mechanisms (`Origin-Agent-Cluster`,
@@ -124,8 +126,8 @@ channel between page and backend.
   and cannot delete the store.
 - **What it does not fix:** the page still holds a channel to the backend, so
   XSS can call the API as the signed-in user (a confused deputy). It also needs
-  a second origin, which the in-tab demo does not have, and it complicates the
-  file and token flows.
+  a second HTTPS origin with its own CSP and `frame-ancestors` policy, which the
+  in-tab demo does not have, and it complicates the file and token flows.
 - **Recommendation:** the only option that is a genuine boundary. Record it as
   a follow-up for a hosted deployment, not for the in-tab demo.
 
@@ -137,7 +139,11 @@ channel between page and backend.
    buckets only for eviction and quota if a need appears.
 3. If Mira ever ships a hosted browser deployment with real data, open a
    follow-up to host the backend on its own origin behind a cross-origin
-   iframe, and document the confused-deputy limit.
+   iframe, and document the confused-deputy limit. The first step is a spike
+   proving a cross-origin iframe can host the request worker and the bridge.
+   The constraints are a second HTTPS origin, a `postMessage` channel, and the
+   file and token flows. The acceptance test is that XSS in the page cannot
+   read the signing secret or the database.
 
 ## Limits
 
@@ -145,7 +151,5 @@ channel between page and backend.
   partitioning can change, and the docs state the principle, not a version.
 - A browser extension with page access, or the device user, is outside every
   option here.
-- A real `Error` with a throwing `message` getter and other hostile values are
-  handled where the code guards them; this record does not re-audit the runtime.
 - The in-tab backend is not for production data. This record documents the
   limit; it does not remove it.

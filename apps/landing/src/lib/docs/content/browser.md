@@ -362,11 +362,11 @@ Show a persistent banner: in-tab demo, no security boundary, do not use real dat
 
 None of the storage options removes the same-origin exposure:
 
-- **Storage Buckets.** Buckets give separate OPFS, IndexedDB, quota, and expiry per name, but the page can list every bucket and reopen, read, or delete any of them. They are useful for eviction and quota, not isolation.
-- **Partitioned origins.** Storage partitioning separates third-party embeds by top-level site. It does not separate the app's own page from its own workers, and it does nothing against XSS in that page. `Origin-Agent-Cluster` and COOP/COEP address window and side-channel isolation, not same-origin storage access.
-- **Separate origin.** Serving the backend from another origin, through a cross-origin iframe, is the only real boundary: XSS in the page cannot read the database or the signing secret. The page can still call the API as the user, so it remains a confused deputy, and it needs a second origin.
+- **Storage Buckets.** Buckets separate OPFS, IndexedDB, quota, and expiry per name, but the page can list, reopen, read, and delete any of them. Use them for eviction and quota, not isolation.
+- **Partitioned origins.** Storage partitioning separates third-party embeds by top-level site. It does not separate the app's own page from its own workers and does nothing against XSS there.
+- **Separate origin.** Serving the backend from another origin through a cross-origin iframe is the only real boundary: XSS cannot read the database or the signing secret. The page can still call the API as the user, so it remains a confused deputy, and it needs a second origin.
 
-The recommendation is to keep the in-tab backend as a demo. A hosted deployment with real data should put the backend on its own origin as a follow-up. The design record `browser-in-tab-threat-model.md` holds the spike evidence.
+The recommendation is to keep the in-tab backend as a demo. A hosted deployment with real data should move the backend to its own origin as a follow-up.
 
 ## Limits
 
