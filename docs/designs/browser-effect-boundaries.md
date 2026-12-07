@@ -130,6 +130,9 @@ oracle can own it without a DOM.
 - Replace the `Reflect.get` / `instanceof Error` body of `toBridgeError` with
   the shared Schema helpers. The envelope shape is unchanged:
   `{ type: "error", id, error: { tag, message, status? } }`.
+- One narrow delta: a tagged object with a string `_tag` but a non-string
+  `message` keeps its `_tag` where the old reader reported `Error`. It is a
+  malformed envelope, documented and unit-tested in `tests/http/bridge.test.ts`.
 - Keep `isBinaryBody` (`instanceof Uint8Array`) with a comment: Schema would
   lose the byte view.
 
@@ -142,7 +145,7 @@ oracle can own it without a DOM.
 - `deepestMessage(error)`: the deepest non-empty `message` on the `cause`
   chain, within five nodes. Each field is read independently, so a wrong-typed
   `message` or `cause` on one link is skipped and the walk continues.
-- `errorMessage(error)`: an `Error` message, otherwise `String(error)`.
+- `errorMessage(error)`: an `Error` message, otherwise a no-throw `String(error)` (`stringOf`).
 - `isError(error)`: `Schema.instanceOf(Error)`, the Schema-native brand.
 
 The nine dialect/migrator/CLI files swap only their `instanceof Error` check for
@@ -251,7 +254,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 | `packages/mira/src/http/port-retry.ts` | Independent `code`/`message` reads, `Schema.instanceOf(ServeError)`, keep the original instance. | Remove `instanceof ServeError` and `Reflect.get`; keep the numeric-code message fallback. |
 | `packages/mira/src/storage/quota.ts` | Remove `: boolean` annotations. | Inferred. |
 | `packages/mira/src/browser/host.ts` | Remove redundant annotations; keep the predicate. | Inferred. |
-| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 252 tests, 0 gaps, 25 authored mutant files. | Oracle owns the decoders, outbound decoder, and error helpers; the page coercion is driven and observed as a written unit limit. |
+| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 261 tests, 0 gaps, 27 authored mutants. | Oracle owns the decoders, outbound decoder, and error helpers; the page coercion is driven and observed as a written unit limit. |
 | `packages/mira/tests/browser/worker-protocol.test.ts` | **New.** Tolerant outbound reads and the non-string cause walk. | Unit coverage for the decoders. |
 | `packages/mira/tests/browser/worker-events.test.ts` | **New.** Every `coerceWorkerEvent` branch. | Unit coverage for the page's coercions. |
 | `packages/mira/tests/browser/worker-dispatch.test.ts` | **New.** Missing and malformed init, wrong-typed cancel, telemetry-before-boot. | Unit coverage for the routing the oracle does not drive. |
@@ -301,8 +304,8 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 ## Revision record
 
 - 2026-12-06: Draft approved by Getter Sethya.
-- 2026-12-06: Schemas are built inside each decoder, so a broken schema is a
-  call-time failure the oracle can see, not a module-load failure.
+- 2026-12-06: Schemas were first built inside each decoder; they are now hoisted
+  into `*-schemas.ts` modules, and authored schema mutants cover their fields.
 - 2026-12-06: The first oracle run on the intermediate implementation found 44
   gaps (schema load failures, dropped type and port, and missing cause-chain
   boundaries). The final run is 0 gaps over 110 mutants.
@@ -325,3 +328,6 @@ the check rejects the depth cap, the port brand, and the old silent drop.
   authored schema mutants, hoisted the cause schemas, restored Schema.Struct,
   and made the SQLite worker fall back to its configured name. The revised
   oracle is 240 tests, 65 mutants, 64 killed, 0 gaps.
+- 2026-12-07: Council closed at safety 93, oracle 93, operator 91 (mean 92.3,
+  minimum 91). Final oracle: 261 tests, 77 mutants, 76 killed, 0 gaps, 27
+  authored mutants. The preceding 240/65 entry is superseded.
