@@ -125,10 +125,7 @@ describe("instrumentation integration", () => {
         yield* collectSpans(queue)
         yield* cs.view(testCollection, String(created["id"]), noCtx)
         const spans = yield* collectSpans(queue)
-        const span = requireSpan(
-          spans,
-          (s) => s.name === "repository.view" || s.name === "repository.viewFilter"
-        )
+        const span = requireSpan(spans, (s) => s.name === "repository.viewFilter")
         expect(span.attributes["table"]).toBe(testCollection.name)
       }).pipe(Effect.provide(makeTestLayer(queue)))
     })

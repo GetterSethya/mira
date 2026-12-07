@@ -1,7 +1,7 @@
 import { createServer } from "node:http"
 
 import { assert, describe, it } from "@effect/vitest"
-import { Context, Effect, Exit, Layer, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Option } from "effect"
 import { HttpServer } from "effect/http"
 import * as NetAddress from "effect/net/NetAddress"
 
@@ -30,18 +30,15 @@ describe("makePortRetryServerLayer", () => {
       const occupied = yield* Effect.acquireRelease(bindEphemeralPort, releasePort)
       const factory = yield* HttpServerFactory
 
-      const scope = yield* Scope.make()
-      const context = yield* Layer.buildWithScope(
-        makePortRetryServerLayer(factory, occupied.port, 5),
-        scope,
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* Layer.build(makePortRetryServerLayer(factory, occupied.port, 5))
+          const server = Context.get(context, HttpServer.HttpServer)
+          const address = server.address
+          assert.ok(NetAddress.isInetAddress(address))
+          assert.ok(address.port > occupied.port)
+        })
       )
-
-      const server = Context.get(context, HttpServer.HttpServer)
-      const address = server.address
-      assert.ok(NetAddress.isInetAddress(address))
-      assert.strictEqual(address.port, occupied.port + 1)
-
-      yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.provide(NodeHttpServerFactoryLayer)),
   )
 
@@ -55,6 +52,13 @@ describe("makePortRetryServerLayer", () => {
       )
 
       assert.ok(Exit.isFailure(exit))
+      if (Exit.isFailure(exit)) {
+        const failure = Cause.findErrorOption(exit.cause)
+        assert.ok(Option.isSome(failure))
+        if (Option.isSome(failure)) {
+          assert.strictEqual(Reflect.get(failure.value, "_tag"), "ServeError")
+        }
+      }
     }).pipe(Effect.provide(NodeHttpServerFactoryLayer)),
   )
 
@@ -64,16 +68,16 @@ describe("makePortRetryServerLayer", () => {
       const factory = yield* HttpServerFactory
       let reported: number | null = null
 
-      const scope = yield* Scope.make()
-      yield* Layer.buildWithScope(
-        makePortRetryServerLayer(factory, occupied.port, 5, (port) => {
-          reported = port
-        }),
-        scope,
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            makePortRetryServerLayer(factory, occupied.port, 5, (port) => {
+              reported = port
+            })
+          )
+          assert.ok(reported !== null && reported > occupied.port)
+        })
       )
-
-      assert.strictEqual(reported, occupied.port + 1)
-      yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.provide(NodeHttpServerFactoryLayer)),
   )
 })

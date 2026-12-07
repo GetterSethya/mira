@@ -93,6 +93,7 @@ describe("CronService unit tests", () => {
       yield* Effect.yieldNow
       const [state] = yield* svc.getAll()
       expect(state.lastStatus).toBe("success")
+      expect(state.lastRunAt).toBeDefined()
     }).pipe(
       Effect.provide(makeUnitLayer([{ name: "immediate-job", schedule: Schedule.once, handler: () => Effect.void }]))
     )

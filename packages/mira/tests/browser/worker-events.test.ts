@@ -63,8 +63,13 @@ describe("coerceWorkerEvent", () => {
   })
 
   it("returns a request error for a NaN id", () => {
-    const event = coerceWorkerEvent({ type: "error", id: Number.NaN, error: { message: "boom" } })
-    expect(event.type).toBe("request-error")
+    expect(coerceWorkerEvent({ type: "error", id: Number.NaN, error: { message: "boom" } })).toEqual({
+      type: "request-error",
+      id: Number.NaN,
+      tag: undefined,
+      message: "boom",
+      status: undefined
+    })
   })
 
   it("returns a boot error with the default message", () => {

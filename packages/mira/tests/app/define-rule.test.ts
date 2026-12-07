@@ -132,11 +132,11 @@ describe("defineRule", () => {
 
   it("base collection rejects the auth-only `manage` rule", () => {
     // @ts-expect-error `manage` is not allowed on base collections
-    defineRule(Posts, (R) => ({
+    const rb = defineRule(Posts, (R) => ({
       list: R.public(),
       manage: R.public(),
     }))
-    expect(true).toBe(true)
+    expect(rb.ruleMap.list).toEqual({ op: "public" })
   })
 })
 

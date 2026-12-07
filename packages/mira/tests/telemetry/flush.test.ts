@@ -31,7 +31,7 @@ describe("TelemetryFlush", () => {
       const store = yield* TelemetryStore
       const read = store.read
       expect(read).not.toBeNull()
-      if (read === null) return
+      if (read === null) return yield* Effect.die("telemetry store read surface is null")
 
       const page = yield* read.listLogs({ limit: 10, after: null, filter: null, traceId: null })
       expect(page.items.some((row) => row.message === "flush-marker")).toBe(true)

@@ -1,12 +1,14 @@
 import { BaseCollection, Field } from "@gettersethya/mira-client"
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import { assert, describe, it } from "@effect/vitest"
+import { Context, Effect, Layer } from "effect"
 
 import { applyRulesToCollections, defineRule } from "@/app/index.js"
 import { assertBrowserFileCollections } from "@/browser/guards.js"
 import { BrowserStorage, makeBrowserStorage } from "@/browser/storage.js"
 import { DEFAULT_BROWSER_MAX_UPLOAD_BYTES } from "@/browser/config.js"
 import { makeMemoryFileTree } from "@/storage/memory-tree.js"
+import { FileStorage } from "@/storage/storage.js"
 
 const definePosts = (attachment = Field.file({ mimeTypes: ["image/png"] })) =>
   BaseCollection.define("posts", {
@@ -55,13 +57,20 @@ const guard = (
 }
 
 describe("BrowserStorage factory", () => {
-  it("builds a storage layer and a store", () => {
-    const tree = makeMemoryFileTree()
-    const result = makeBrowserStorage({ appId: "app-a", tree, durable: false })
-    assert.strictEqual(result.store.url("a.png"), "a.png")
-    assert.notStrictEqual(result.storage.layer, undefined)
-    assert.notStrictEqual(BrowserStorage({ appId: "app-a", tree, durable: false }).layer, undefined)
-  })
+  it.effect("builds a storage layer and a store", () =>
+    Effect.gen(function* () {
+      const tree = makeMemoryFileTree()
+      const result = makeBrowserStorage({ appId: "app-a", tree, durable: false })
+      assert.strictEqual(result.store.url("a.png"), "a.png")
+      const context = yield* Layer.build(result.storage.layer)
+      const storage = Context.get(context, FileStorage)
+      assert.strictEqual(storage.url("a.png"), "a.png")
+      assert.strictEqual(yield* storage.exists("a.png"), false)
+      const presetStorage = BrowserStorage({ appId: "app-a", tree, durable: false })
+      const presetContext = yield* Layer.build(presetStorage.layer)
+      assert.strictEqual(Context.get(presetContext, FileStorage).url("a.png"), "a.png")
+    })
+  )
 
   it("rejects an invalid app id", () => {
     assert.throws(() => BrowserStorage({ appId: "App A", tree: makeMemoryFileTree(), durable: false }))

@@ -1,24 +1,8 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
 
-import type { WorkerScope } from "@/browser/worker.js"
 import { startRequestWorker } from "@/browser/worker.js"
-
-const makeScope = () => {
-  const messages: Array<unknown> = []
-  const scope: WorkerScope = {
-    onmessage: null,
-    postMessage: (message) => {
-      messages.push(message)
-    }
-  }
-  return { messages, scope }
-}
-
-const flush = () =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, 0)
-  })
+import { flushMessages, makeScope } from "@tests/browser/worker-scope.js"
 
 describe("request worker control dispatch", () => {
   it("rejects an init without an appId", async () => {
@@ -29,7 +13,7 @@ describe("request worker control dispatch", () => {
       }
     })
     scope.onmessage?.(new MessageEvent("message", { data: { type: "init" } }))
-    await flush()
+    await flushMessages(messages)
     expect(messages).toContainEqual({
       type: "error",
       error: { tag: "BrowserBootError", message: "Missing appId" }
@@ -48,7 +32,7 @@ describe("request worker control dispatch", () => {
         data: { type: "telemetry", id: 7, target: "logs", query: {} }
       })
     )
-    await flush()
+    await flushMessages(messages)
     expect(messages).toContainEqual({
       type: "error",
       id: 7,
@@ -66,7 +50,7 @@ describe("request worker control dispatch", () => {
     scope.onmessage?.(
       new MessageEvent("message", { data: { type: "init", appId: "a", locked: "yes" } })
     )
-    await flush()
+    await flushMessages(messages)
     expect(messages).toContainEqual({
       type: "error",
       error: { tag: "BrowserBootError", message: "Malformed init message" }
@@ -81,7 +65,11 @@ describe("request worker control dispatch", () => {
       }
     })
     scope.onmessage?.(new MessageEvent("message", { data: { type: "cancel", id: "x" } }))
-    await flush()
+    // Negative assertion: give any erroneous reply a tick to arrive, then
+    // assert nothing was posted.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 10)
+    })
     expect(messages).toEqual([])
   })
 })

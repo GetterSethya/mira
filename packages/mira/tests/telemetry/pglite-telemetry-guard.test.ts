@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -67,6 +67,6 @@ describe("PGlite telemetry guard", () => {
 
   it("removes the temp root", () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-    expect(true).toBe(true)
+    expect(existsSync(root)).toBe(false)
   })
 })

@@ -1,4 +1,7 @@
 import { AuthCollection, BaseCollection, createMiraClient, Field } from "@gettersethya/mira-client"
+import { Effect } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import type { HttpClientRequest } from "effect/http"
 import { describe, expect, it } from "vitest"
 
 import type { QueryKey } from "@gettersethya/mira-tanstack-adapter"
@@ -12,42 +15,87 @@ const User = AuthCollection.define("users", {
   name: Field.text()
 })
 
+const transport = HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
+  Effect.succeed(HttpClientResponse.fromWeb(request, respond(request)))
+)
+
+function respond(request: HttpClientRequest.HttpClientRequest): Response {
+  const url = request.url
+  if (url.includes("auth-with-password")) {
+    return Response.json({ token: "tok", record: { id: "1", name: "User" } })
+  }
+  if (url.includes("/bulk")) {
+    return Response.json(
+      request.method === "DELETE"
+        ? { ids: ["1"] }
+        : { records: [{ id: "1", title: "t", done: false }] }
+    )
+  }
+  if (request.method === "GET" && url.includes("/auth/me")) {
+    return Response.json({ collection: "users", record: { id: "1", name: "Me" } })
+  }
+  if (request.method === "GET") {
+    return Response.json({ items: [{ id: "1", title: "t", done: false }], nextCursor: null })
+  }
+  return Response.json({ id: "1", title: "t", done: false, name: "x" })
+}
+
 // Type-level: the adapter must be accepted by `withCollections(map, { adapter })`
 // and the returned accessors must expose query/mutation metadata.
-const Mira = createMiraClient("http://localhost:8989", { type: "browser" }).withCollections(
+const Mira = createMiraClient("http://localhost:8989", { type: "browser", transport }).withCollections(
   { Todo, User },
   { adapter: collectionAdapter }
 )
 
 describe("withCollections({ adapter })", () => {
-  it("adapts every accessor — query key uses def.name and carries queryOptions", () => {
+  it("adapts every accessor — query key uses def.name and carries queryOptions", async () => {
     const handler = Mira.Todo.getList({ limit: 5 })
     expect(handler.queryKey).toEqual(["todos", ActionKeys.GetList, { limit: 5 }])
     expect(handler.queryOptions.queryKey).toEqual(handler.queryKey)
-    expect(typeof handler.queryOptions.queryFn).toBe("function")
+    const data = await handler.queryOptions.queryFn()
+    expect(data.items).toHaveLength(1)
+    expect(data.items[0]?.id).toBe("1")
   })
 
-  it("enriches mutations with mutationOptions", () => {
-    const opts = Mira.Todo.create().mutationOptions
-    expect(typeof opts.mutationFn).toBe("function")
+  it("enriches mutations with mutationOptions", async () => {
+    const created = await Mira.Todo.create().mutationOptions.mutationFn({ title: "x", done: false })
+    expect(created.id).toBe("1")
   })
 
-  it("enriches bulk mutations with mutationOptions", () => {
-    expect(typeof Mira.Todo.createMany().mutationOptions.mutationFn).toBe("function")
-    expect(typeof Mira.Todo.updateMany().mutationOptions.mutationFn).toBe("function")
-    expect(typeof Mira.Todo.deleteMany().mutationOptions.mutationFn).toBe("function")
+  it("enriches bulk mutations with mutationOptions", async () => {
+    const created = await Mira.Todo.createMany().mutationOptions.mutationFn([{ title: "x", done: false }])
+    expect(created).toHaveLength(1)
+    expect(created[0]?.id).toBe("1")
+    const updated = await Mira.Todo.updateMany().mutationOptions.mutationFn([
+      { id: "1", data: { title: "y" } }
+    ])
+    expect(updated).toHaveLength(1)
+    expect(updated[0]?.id).toBe("1")
+    const deleted = await Mira.Todo.deleteMany().mutationOptions.mutationFn(["a", "b"])
+    expect(deleted).toEqual(["1"])
   })
 
-  it("preserves auth accessors on auth collections", () => {
-    expect(typeof Mira.User.authWithPassword().mutationOptions.mutationFn).toBe("function")
-    expect(typeof Mira.User.register().mutationOptions.mutationFn).toBe("function")
+  it("preserves auth accessors on auth collections", async () => {
+    const loggedIn = await Mira.User.authWithPassword().mutationOptions.mutationFn({
+      email: "e@example.com",
+      password: "secret"
+    })
+    expect(loggedIn).toMatchObject({ token: "tok" })
+    const registered = await Mira.User.register().mutationOptions.mutationFn({
+      name: "x",
+      email: "e@example.com",
+      password: "secret",
+      passwordConfirm: "secret"
+    })
+    expect(registered.id).toBe("1")
   })
 
-  it("enriches the auth me() query with queryKey/queryOptions", () => {
+  it("enriches the auth me() query with queryKey/queryOptions", async () => {
     const handler = Mira.User.me()
     expect(handler.queryKey).toEqual(["users", ActionKeys.Me])
     expect(handler.queryOptions.queryKey).toEqual(handler.queryKey)
-    expect(typeof handler.queryOptions.queryFn).toBe("function")
+    const me = await handler.queryOptions.queryFn()
+    expect(me.id).toBe("1")
   })
 
   it("getOne query key uses def.name and the record id", () => {
@@ -64,7 +112,8 @@ describe("withCollections({ adapter })", () => {
     expect(calls[0]).toEqual({ queryKey: ["todos"] })
   })
 
-  it("the adapted handler retains the original raw() method", () => {
-    expect(typeof Mira.Todo.getList().raw).toBe("function")
+  it("the adapted handler retains the original raw() method", async () => {
+    const data = await Mira.Todo.getList().raw()
+    expect(data.items).toHaveLength(1)
   })
 })

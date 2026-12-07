@@ -98,21 +98,67 @@ function makeBodyCapturingExecute(
     })
 }
 
+type CollectionClientConfig = Parameters<typeof makeCollectionClient>[0]
+
+function makeTasksClient(
+  execute: ExecuteFn,
+  defaultRetryOptions?: CollectionClientConfig["defaultRetryOptions"]
+) {
+  return makeCollectionClient({
+    collectionName: "tasks",
+    schema: TestCollection.schema,
+    fields: TestCollection.fields,
+    execute,
+    baseUrl: "http://localhost",
+    authTokenRef: null,
+    loggedInRef: null,
+    fileTokenCacheRef: MutableRef.make(new Map()),
+    isAuth: false,
+    ...(defaultRetryOptions === undefined ? {} : { defaultRetryOptions })
+  })
+}
+
+function makeAuthClient(
+  execute: ExecuteFn,
+  authTokenRef: CollectionClientConfig["authTokenRef"] = null,
+  defaultRetryOptions?: CollectionClientConfig["defaultRetryOptions"]
+) {
+  return makeCollectionClient({
+    collectionName: "users",
+    schema: AuthCollectionDef.schema,
+    fields: AuthCollectionDef.fields,
+    execute,
+    baseUrl: "http://localhost",
+    authTokenRef,
+    loggedInRef: null,
+    fileTokenCacheRef: MutableRef.make(new Map()),
+    isAuth: true,
+    ...(defaultRetryOptions === undefined ? {} : { defaultRetryOptions })
+  })
+}
+
+function makeFileClient(execute: ExecuteFn) {
+  return makeCollectionClient({
+    collectionName: "uploads",
+    schema: FileCollection.schema,
+    fields: FileCollection.fields,
+    execute,
+    baseUrl: "http://localhost",
+    authTokenRef: null,
+    loggedInRef: null,
+    fileTokenCacheRef: MutableRef.make(new Map()),
+    isAuth: false
+  })
+}
+
+const filterParam = (url: string) =>
+  new URL(url, "http://localhost").searchParams.get("filter") ?? ""
+
 describe("CollectionClient", () => {
   it("getList with no options → GET /api/collections/tasks", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.getList().raw()
     expect(captured[0].method).toBe("GET")
@@ -122,17 +168,7 @@ describe("CollectionClient", () => {
   it("getList with filter, sort, cursor, limit, expand → correct query string", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client
       .getList({
@@ -144,7 +180,8 @@ describe("CollectionClient", () => {
       })
       .raw()
 
-    expect(captured[0].url).toContain("filter=")
+    expect(filterParam(captured[0].url)).toContain("completed")
+    expect(filterParam(captured[0].url)).toContain("false")
     expect(captured[0].url).toContain("sort=title")
     expect(captured[0].url).toContain("order=asc")
     expect(captured[0].url).toContain("after=10")
@@ -154,17 +191,7 @@ describe("CollectionClient", () => {
   it("cursor option serializes as ?after=", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.getList({ cursor: 42 }).raw()
     expect(captured[0].url).toContain("after=42")
@@ -174,17 +201,7 @@ describe("CollectionClient", () => {
   it("string cursor serializes without rounding", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.getList({ cursor: "9007199254740993" }).raw()
     expect(captured[0].url).toContain("after=9007199254740993")
@@ -193,17 +210,7 @@ describe("CollectionClient", () => {
   it("getOne → correct path", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.getOne("abc123").raw()
     expect(captured[0].method).toBe("GET")
@@ -213,17 +220,7 @@ describe("CollectionClient", () => {
   it("create → POST with JSON body", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.create().raw({ title: "New Task" })
     expect(captured[0].method).toBe("POST")
@@ -242,17 +239,7 @@ describe("CollectionClient", () => {
           ]
         })
       })
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     const records = await client.createMany().raw([{ title: "A" }, { title: "B" }])
     expect(captured[0].method).toBe("POST")
@@ -273,17 +260,7 @@ describe("CollectionClient", () => {
           ]
         })
       })
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     const records = await client.updateMany().raw([
       { id: "1", data: { title: "A2" } },
@@ -301,17 +278,7 @@ describe("CollectionClient", () => {
         captured.push({ method: req.method, url: req.url })
         return mockResponse({ ids: ["a", "b"] })
       })
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     const deleted = await client.deleteMany().raw(["a", "b"])
     expect(captured[0].method).toBe("DELETE")
@@ -322,17 +289,7 @@ describe("CollectionClient", () => {
   it("update → PATCH with JSON body", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.update().raw({ id: "abc123", data: { title: "Updated" } })
     expect(captured[0].method).toBe("PATCH")
@@ -342,17 +299,7 @@ describe("CollectionClient", () => {
   it("delete → DELETE", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     await client.delete().raw("abc123")
     expect(captured[0].method).toBe("DELETE")
@@ -362,17 +309,7 @@ describe("CollectionClient", () => {
   it("authWithPassword → correct endpoint and body", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute)
 
     if (client.authWithPassword === undefined) {
       throw new Error("authWithPassword should be defined when isAuth=true")
@@ -387,17 +324,7 @@ describe("CollectionClient", () => {
   it("register → POST to the collection create endpoint", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute)
 
     if (client.register === undefined) {
       throw new Error("register should be defined when isAuth=true")
@@ -410,17 +337,7 @@ describe("CollectionClient", () => {
   it("requestEmailChange → POST to the request endpoint", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute)
 
     if (client.requestEmailChange === undefined) {
       throw new Error("requestEmailChange should be defined when isAuth=true")
@@ -434,17 +351,7 @@ describe("CollectionClient", () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
     const authTokenRef = MutableRef.make<string | null>("token")
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute, authTokenRef)
 
     if (client.confirmEmailChange === undefined) {
       throw new Error("confirmEmailChange should be defined when isAuth=true")
@@ -458,17 +365,7 @@ describe("CollectionClient", () => {
   it("register is undefined on non-auth collections", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     expect("register" in client).toBe(false)
   })
@@ -480,17 +377,7 @@ describe("CollectionClient", () => {
         captured.push({ method: req.method, url: req.url })
         return mockResponse({ collection: "users", record: { id: "1", created: "", updated: "", name: "Budi" } })
       })
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute)
 
     if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
     const record = await client.me().raw()
@@ -502,17 +389,7 @@ describe("CollectionClient", () => {
   it("me → rejects with 401 MiraError when the token belongs to another collection", async () => {
     const execute: ExecuteFn = (_req: HttpClientRequest.HttpClientRequest) =>
       Effect.succeed(mockResponse({ collection: "_superadmin", record: { id: "1", created: "", updated: "" } }))
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true
-    })
+    const client = makeAuthClient(execute)
 
     if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
     await expect(client.me().raw()).rejects.toMatchObject({ status: 401 })
@@ -521,17 +398,7 @@ describe("CollectionClient", () => {
   it("me is undefined on non-auth collections", async () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeTasksClient(execute)
 
     expect("me" in client).toBe(false)
   })
@@ -539,17 +406,7 @@ describe("CollectionClient", () => {
   it("create with Blob value → uses FormData body", async () => {
     const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
     const execute = makeBodyCapturingExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "uploads",
-      schema: FileCollection.schema,
-      fields: FileCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeFileClient(execute)
 
     const blob = new Blob(["data"], { type: "text/plain" })
     await client.create().raw({ label: "test", attachment: blob })
@@ -559,17 +416,7 @@ describe("CollectionClient", () => {
   it("create with no Blob → uses JSON body", async () => {
     const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
     const execute = makeBodyCapturingExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "uploads",
-      schema: FileCollection.schema,
-      fields: FileCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeFileClient(execute)
 
     await client.create().raw({ label: "test", attachment: "existing-file.png" })
     expect(captured[0].bodyIsFormData).toBe(false)
@@ -578,17 +425,7 @@ describe("CollectionClient", () => {
   it("update with Blob value → uses FormData body", async () => {
     const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
     const execute = makeBodyCapturingExecute(captured)
-    const client = makeCollectionClient({
-      collectionName: "uploads",
-      schema: FileCollection.schema,
-      fields: FileCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false
-    })
+    const client = makeFileClient(execute)
 
     const blob = new Blob(["new content"], { type: "text/plain" })
     await client.update().raw({ id: "abc123", data: { attachment: blob } })
@@ -641,7 +478,7 @@ describe("getFirstOrNone", () => {
     }
 
     await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(false))
+      .getFirstOrNone((f) => f.field("completed").eq(false), { sort: "title" })
       .raw()
 
     expect(captured[0].url).toContain("limit=1")
@@ -658,7 +495,8 @@ describe("getFirstOrNone", () => {
       .getFirstOrNone((f) => f.field("completed").eq(false))
       .raw()
 
-    expect(captured[0].url).toContain("filter=")
+    expect(filterParam(captured[0].url)).toContain("completed")
+    expect(filterParam(captured[0].url)).toContain("false")
   })
 
   it("passes sort and order options through", async () => {
@@ -748,7 +586,8 @@ describe("getFullList", () => {
       .getFullList({ filter: (f) => f.field("completed").eq(true), sort: "title", order: "asc" })
       .raw()
 
-    expect(captured[0].url).toContain("filter=")
+    expect(filterParam(captured[0].url)).toContain("completed")
+    expect(filterParam(captured[0].url)).toContain("true")
     expect(captured[0].url).toContain("sort=title")
     expect(captured[0].url).toContain("order=asc")
   })
@@ -845,18 +684,7 @@ describe("retryOptions", () => {
 
   it("authWithPassword retries on failure via defaultRetryOptions", async () => {
     const { callsMade, execute } = makeRetryExecute(2)
-    const client = makeCollectionClient({
-      collectionName: "users",
-      schema: AuthCollectionDef.schema,
-      fields: AuthCollectionDef.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: true,
-      defaultRetryOptions: { schedule: retrySchedule }
-    })
+    const client = makeAuthClient(execute, null, { schedule: retrySchedule })
     if (client.authWithPassword === undefined) {
       throw new Error("authWithPassword should be defined when isAuth=true")
     }
@@ -882,36 +710,14 @@ describe("retryOptions", () => {
 
   it("defaultRetryOptions applies when no method-level retryOptions is given", async () => {
     const { callsMade, execute } = makeRetryExecute(2)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false,
-      defaultRetryOptions: { schedule: retrySchedule }
-    })
+    const client = makeTasksClient(execute, { schedule: retrySchedule })
     await client.getOne("1").raw()
     expect(callsMade()).toBe(3)
   })
 
   it("method-level retryOptions.schedule overrides defaultRetryOptions for queries", async () => {
     const { callsMade, execute } = makeRetryExecute(1)
-    const client = makeCollectionClient({
-      collectionName: "tasks",
-      schema: TestCollection.schema,
-      fields: TestCollection.fields,
-      execute,
-      baseUrl: "http://localhost",
-      authTokenRef: null,
-      loggedInRef: null,
-      fileTokenCacheRef: MutableRef.make(new Map()),
-      isAuth: false,
-      defaultRetryOptions: { schedule: Schedule.recurs(5) }
-    })
+    const client = makeTasksClient(execute, { schedule: Schedule.recurs(5) })
     await client.getOne("1", { retryOptions: { schedule: Schedule.recurs(1) } }).raw()
     expect(callsMade()).toBe(2)
   })
@@ -959,7 +765,8 @@ describe("literalText field — filter builder", () => {
       })
       .raw()
 
-    expect(captured[0].url).toContain("filter=")
+    expect(filterParam(captured[0].url)).toContain("role")
+    expect(filterParam(captured[0].url)).toContain("admin")
   })
 
   it("filter builder in on literalText compiles correctly", async () => {
@@ -975,6 +782,8 @@ describe("literalText field — filter builder", () => {
       })
       .raw()
 
-    expect(captured[0].url).toContain("filter=")
+    expect(filterParam(captured[0].url)).toContain("role")
+    expect(filterParam(captured[0].url)).toContain("admin")
+    expect(filterParam(captured[0].url)).toContain("agent")
   })
 })

@@ -50,10 +50,6 @@ function makeRouteLayer() {
   )
 }
 
-async function drainMicrotasks() {
-  await new Promise((r) => setTimeout(r, 20))
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -182,7 +178,7 @@ describe("telemetryLogsRoute", () => {
       for (let i = 0; i < 5; i++) {
         yield* Effect.logInfo(`log-${i}`)
       }
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const res = yield* runLogsRoute("http://localhost/_telemetry/logs?limit=2")
       const body = yield* getBody(res, LogsBody)
@@ -203,7 +199,7 @@ describe("telemetryLogsRoute", () => {
     Effect.gen(function* () {
       yield* Effect.logInfo("info-msg")
       yield* Effect.logError("error-msg")
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const filter = encodeFilter({ op: "eq", field: "level", value: "ERROR" })
       const res = yield* runLogsRoute(`http://localhost/_telemetry/logs?filter=${encodeURIComponent(filter)}`)
@@ -229,7 +225,7 @@ describe("telemetrySpansRoute", () => {
   it.effect("returns written span rows", () =>
     Effect.gen(function* () {
       yield* Effect.void.pipe(Effect.withSpan("my-span"))
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const res = yield* runSpansRoute("http://localhost/_telemetry/spans")
       const body = yield* getBody(res, SpansBody)
@@ -247,7 +243,7 @@ describe("telemetrySpansRoute", () => {
     Effect.gen(function* () {
       let capturedTraceId = ""
       yield* Effect.void.pipe(Effect.withSpan("child-span"), Effect.withSpan("parent-span"))
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const sql = yield* SqlClient.SqlClient
       const rows = yield* sql<{ traceId: string }>`SELECT traceId FROM spans WHERE name = 'parent-span' LIMIT 1`
@@ -268,7 +264,7 @@ describe("telemetrySpansRoute", () => {
     Effect.gen(function* () {
       yield* Effect.void.pipe(Effect.withSpan("ok-span"))
       yield* Effect.fail("boom").pipe(Effect.withSpan("error-span"), Effect.ignore)
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const filter = encodeFilter({ op: "eq", field: "status", value: "error" })
       const res = yield* runSpansRoute(`http://localhost/_telemetry/spans?filter=${encodeURIComponent(filter)}`)
@@ -328,7 +324,7 @@ describe("telemetrySpansRoute", () => {
       yield* Effect.withSpan("span-1")(Effect.void)
       yield* Effect.withSpan("span-2")(Effect.void)
       yield* Effect.withSpan("span-3")(Effect.void)
-      yield* Effect.promise(drainMicrotasks)
+      yield* (yield* TelemetryFlush).flush
 
       const res = yield* runSpansRoute("http://localhost/_telemetry/spans?limit=2")
       const body = yield* getBody(res, SpansBody)

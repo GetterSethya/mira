@@ -27,6 +27,8 @@ describe("Index type safety", () => {
     expect(Users.schema["x-indexes"]).toContainEqual({ fields: ["username"], unique: true })
   })
 
+  // Type-level only: the @ts-expect-error below is the assertion. It is
+  // checked by the typecheck gate, not at runtime.
   it("should catch invalid field names (type-only check)", () => {
     // @ts-expect-error - "invalid" is not a field in the collection
     BaseCollection.define("test", { a: Field.text() }).indexes((I) => [I.on("invalid")])

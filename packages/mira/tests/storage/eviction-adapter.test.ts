@@ -775,30 +775,6 @@ describe("resetPgliteStorage", () => {
     expect(session.values.has(markerKey)).toBe(false)
   })
 
-  it("refuses a SQLite adapter reset while a differently named PGlite store exists", async () => {
-    const tree = makeMemoryFileTree()
-    const local = makeStorage()
-    const session = makeStorage()
-    writeEvictionMarker([local.storage, session.storage], appId, marker())
-    const port: PgliteIdbPort = {
-      list: async () => ["/pglite/other"],
-      count: async () => 1,
-      delete: async () => undefined
-    }
-    const adapter = sqliteWasmEviction(tree, port)
-
-    await expect(
-      adapter.reset({
-        appId,
-        databaseName,
-        storages: [local.storage, session.storage],
-        lock: makeLock().lock,
-        authorization: { kind: "evicted" }
-      })
-    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
-    expect(local.values.has(markerKey)).toBe(true)
-  })
-
   it("refuses a version mismatch from a different boot generation", async () => {
     const tree = makeMemoryFileTree()
     const idb = makeIdb()
@@ -949,6 +925,32 @@ describe("sqliteWasmEviction", () => {
     expect(session.values.has(markerKey)).toBe(false)
     expect(lock.releases()).toBe(1)
   })
+
+  it("refuses a SQLite adapter reset while a differently named PGlite store exists", async () => {
+    const tree = makeMemoryFileTree()
+    const local = makeStorage()
+    const session = makeStorage()
+    writeEvictionMarker([local.storage, session.storage], appId, marker())
+    const port: PgliteIdbPort = {
+      list: async () => ["/pglite/other"],
+      count: async () => 1,
+      delete: async () => undefined
+    }
+    const adapter = sqliteWasmEviction(tree, port)
+
+    await expect(
+      adapter.reset({
+        appId,
+        databaseName,
+        storages: [local.storage, session.storage],
+        lock: makeLock().lock,
+        authorization: { kind: "evicted" }
+      })
+    ).rejects.toMatchObject({ _tag: "BrowserStorageResetError", step: "state" })
+    expect(local.values.has(markerKey)).toBe(true)
+  })
+
+
 })
 
 describe("pgliteEviction", () => {

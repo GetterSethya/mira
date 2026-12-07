@@ -9,12 +9,12 @@
  * The recording `FileStorage` keeps every key in a map and records deletes so a
  * test can assert both "the key is gone" and "the key was never deleted".
  */
-import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node"
+import { NodeHttpServer } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { assert, describe, it } from "@effect/vitest"
 import { BaseCollection, Field } from "@gettersethya/mira-client"
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import { Effect, FileSystem, Layer, Option, Redacted, Schema, Stream } from "effect"
+import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect"
 import type { HttpClientResponse } from "effect/http"
 import { HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -184,7 +184,6 @@ const sharedLayer = Layer.mergeAll(
   NodeCryptoLayer,
   NodeAuthServiceLayer,
   DialectTest,
-  NodeFileSystem.layer,
   rateLimitTestLayer
 )
 
@@ -223,14 +222,6 @@ const serveStrictRouter = Effect.flatMap(
 // ---------------------------------------------------------------------------
 // Setup helpers
 // ---------------------------------------------------------------------------
-
-// Relative to packages/mira (vitest cwd).
-const TMP = "./tests/http/.tmp-cleanup"
-
-const resetTmp = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  yield* fs.remove(TMP, { recursive: true, force: true }).pipe(Effect.orDie)
-})
 
 const setupTables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -289,7 +280,6 @@ describe("uploaded-key cleanup", () => {
   it.live("deletes the uploaded key when a create is denied by a rule", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -310,7 +300,6 @@ describe("uploaded-key cleanup", () => {
   it.live("deletes the new key and keeps the old one when an update is denied", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -337,7 +326,6 @@ describe("uploaded-key cleanup", () => {
   it.live("keeps the uploaded key when the service fails with a post-write batcher error", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -361,7 +349,6 @@ describe("uploaded-key cleanup", () => {
   it.live("keeps the uploaded key when the service dies with a defect", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -383,7 +370,6 @@ describe("uploaded-key cleanup", () => {
   it.live("keeps the uploaded key when the service call is interrupted", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -405,7 +391,6 @@ describe("uploaded-key cleanup", () => {
   it.live("rejects a JSON create that sets a file field with 422", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveStrictRouter
 
@@ -425,7 +410,6 @@ describe("uploaded-key cleanup", () => {
   it.live("rejects a multipart text part named for a file field with 422 and stores nothing", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveStrictRouter
 
@@ -447,7 +431,6 @@ describe("uploaded-key cleanup", () => {
   it.live("rejects a bulk JSON create whose record sets a file field with 422", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveStrictRouter
 
@@ -466,7 +449,6 @@ describe("uploaded-key cleanup", () => {
   it.live("rejects a bulk JSON update whose patch sets a file field with 422", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveStrictRouter
 
@@ -485,7 +467,6 @@ describe("uploaded-key cleanup", () => {
   it.live("leaves the first record's bytes readable when a bulk update rolls back", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 
@@ -517,7 +498,6 @@ describe("uploaded-key cleanup", () => {
   it.live("deletes the replaced keys after a successful bulk update commits", () =>
     Effect.gen(function* () {
       yield* resetStorage
-      yield* resetTmp
       yield* setupTables
       yield* serveRouter
 

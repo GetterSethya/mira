@@ -1,19 +1,8 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
 
-import type { WorkerScope } from "@/browser/worker.js"
 import { startRequestWorker } from "@/browser/worker.js"
-
-const makeScope = () => {
-  const messages: Array<unknown> = []
-  const scope: WorkerScope = {
-    onmessage: null,
-    postMessage: (message) => {
-      messages.push(message)
-    }
-  }
-  return { messages, scope }
-}
+import { flushMessages, makeScope } from "@tests/browser/worker-scope.js"
 
 describe("startRequestWorker boot errors", () => {
   it("posts the deepest cause message", async () => {
@@ -34,9 +23,7 @@ describe("startRequestWorker boot errors", () => {
       }
     })
     scope.onmessage?.(new MessageEvent("message", { data: { type: "init", appId: "test" } }))
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0)
-    })
+    await flushMessages(messages)
 
     expect(messages).toContainEqual({
       type: "error",

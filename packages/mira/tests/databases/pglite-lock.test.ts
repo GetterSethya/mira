@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -219,6 +219,6 @@ describe("PGlite lock", () => {
 describe("PGlite lock cleanup", () => {
   it("removes the temp root", () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-    expect(true).toBe(true)
+    expect(existsSync(root)).toBe(false)
   })
 })

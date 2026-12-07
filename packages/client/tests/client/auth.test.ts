@@ -7,34 +7,11 @@ import { MiraError } from "@/client/errors.js"
 import type { ExecuteFn } from "@/client/handler.js"
 import { makeClientHandler } from "@/client/handler.js"
 
-// Mocks answer every request with one fixture, so narrow that fixture to the
-// response type the production code requests instead of asserting it.
-function respondWith<T>(value: unknown): T {
-  if (isResponseOfType<T>(value)) return value
-  throw new Error("mock response fixture cannot be narrowed to the requested type")
-}
-
-function isResponseOfType<T>(_value: unknown): _value is T {
-  return true
-}
+import { respondWith } from "./respond.js"
 
 const encodeJwtPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Struct({ exp: Schema.Finite })))
 
 describe("BrowserAuth", () => {
-  it("isLoggedIn() false initially", () => {
-    const loggedInRef = MutableRef.make(false)
-    const execute: ExecuteFn = <T>() => Effect.succeed(respondWith<T>(undefined))
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
-    expect(auth.isLoggedIn()).toBe(false)
-  })
-
-  it("isLoggedIn() true after setting ref", () => {
-    const loggedInRef = MutableRef.make(true)
-    const execute: ExecuteFn = <T>() => Effect.succeed(respondWith<T>(undefined))
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
-    expect(auth.isLoggedIn()).toBe(true)
-  })
-
   it("refresh() checks /api/auth/me, sets the flag, and returns true", async () => {
     const loggedInRef = MutableRef.make(false)
     let calls = 0

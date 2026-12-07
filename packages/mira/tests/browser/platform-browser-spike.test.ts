@@ -54,7 +54,7 @@ describe("effect platform browser spike", () => {
 
   it("assigns BrowserRuntime.runMain to MiraPlatform.runMain", () => {
     const runMain: MiraPlatform["runMain"] = BrowserRuntime.runMain
-    expect(typeof runMain).toBe("function")
+    expect(runMain).toBe(BrowserRuntime.runMain)
   })
 
   it.effect("bridges an absolute HttpClientRequest through Request and back", () =>

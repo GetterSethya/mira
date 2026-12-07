@@ -15,23 +15,12 @@ import { Dialect, type DialectType } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { RepositoryLive } from "@/repository/repository.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 
 // ---------------------------------------------------------------------------
 // Test layer
 // ---------------------------------------------------------------------------
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const DialectTest = Layer.succeed(Dialect, sqliteDialect)

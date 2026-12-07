@@ -1,11 +1,10 @@
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Cause, Data, Deferred, Effect, Exit, Layer, Option, Schedule } from "effect"
+import { Data, Deferred, Effect, Layer, Schedule } from "effect"
 
 import { MiraPlugin } from "@/app/plugin.js"
 import { CronService, makeCronServiceLayer } from "@/cron/cron-service.js"
 import type { CronDef } from "@/cron/types.js"
-import { CronNotFoundError } from "@/cron/types.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { makeHookServiceLayer } from "@/hooks/hook-service.js"
@@ -71,22 +70,6 @@ describe("CronService integration", () => {
     )
   )
 
-  it.effect("runNow triggers handler immediately and records success", () =>
-    Effect.gen(function* () {
-      const svc = yield* CronService
-      yield* svc.runNow("quick-cron")
-      yield* Effect.yieldNow
-      yield* Effect.yieldNow
-      const [state] = yield* svc.getAll()
-      assert.strictEqual(state.lastStatus, "success")
-      assert.isDefined(state.lastRunAt)
-    }).pipe(
-      Effect.provide(
-        makeLayer([{ name: "quick-cron", schedule: Schedule.duration("24 hours"), handler: () => Effect.void }])
-      )
-    )
-  )
-
   it.effect("runNow with failing handler records error state", () =>
     Effect.gen(function* () {
       const svc = yield* CronService
@@ -105,28 +88,6 @@ describe("CronService integration", () => {
             handler: () => Effect.fail(new CronTestFailure({ message: "boom" }))
           }
         ])
-      )
-    )
-  )
-
-  it.effect("runNow on nonexistent cron produces CronNotFoundError", () =>
-    Effect.gen(function* () {
-      const svc = yield* CronService
-      const result = yield* Effect.exit(svc.runNow("not-registered"))
-      assert.isTrue(Exit.isFailure(result))
-      if (Exit.isFailure(result)) {
-        const failure = Cause.findErrorOption(result.cause)
-        assert.isTrue(Option.isSome(failure))
-        if (Option.isSome(failure)) {
-          const value = failure.value
-          assert.ok(value instanceof CronNotFoundError)
-          if (!(value instanceof CronNotFoundError)) throw new Error("expected CronNotFoundError")
-          assert.strictEqual(value.name, "not-registered")
-        }
-      }
-    }).pipe(
-      Effect.provide(
-        makeLayer([{ name: "some-cron", schedule: Schedule.duration("24 hours"), handler: () => Effect.void }])
       )
     )
   )

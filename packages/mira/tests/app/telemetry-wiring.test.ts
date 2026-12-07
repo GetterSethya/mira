@@ -12,7 +12,7 @@ import { Mira } from "@/app/index.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
 import { NodePlatform } from "@/platforms/node.js"
 import { LocalFileStorage } from "@/storage/local-preset.js"
-import { makeTelemetryLayerForClient } from "@/telemetry/core.js"
+import { makeTelemetryLayerForClient, TelemetryFlush } from "@/telemetry/core.js"
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
 import { type TelemetryStoreShape, TelemetryStore } from "@/telemetry/store.js"
 
@@ -35,8 +35,6 @@ const readLogs = (store: TelemetryStoreShape) =>
 const readSpans = (store: TelemetryStoreShape) =>
   store.read?.listSpans({ limit: 100, after: null, filter: null, traceId: null }) ??
   Effect.succeed({ items: [], total: 0, nextCursor: null })
-
-const delay = (millis: number) => Effect.promise(() => new Promise((resolve) => setTimeout(resolve, millis)))
 
 describe("telemetry app wiring", () => {
   it("exposes a dedicated TelemetryStore and keeps the app database separate", async () => {
@@ -69,7 +67,7 @@ describe("telemetry app wiring", () => {
 
       yield* Effect.logInfo("app-wiring-log")
       yield* Effect.void.pipe(Effect.withSpan("app-wiring-span"))
-      yield* delay(100)
+      yield* (yield* TelemetryFlush).flush
 
       const logs = yield* readLogs(store)
       const spans = yield* readSpans(store)
@@ -150,7 +148,7 @@ describe("telemetry app wiring", () => {
     const program = Effect.gen(function* () {
       expect(yield* TelemetryStore).toBe(store)
       yield* Effect.logInfo("custom-store-log")
-      yield* delay(50)
+      yield* (yield* TelemetryFlush).flush
       expect(seen).toContain("custom-store-log")
     }).pipe(
       Effect.provide(app.buildServiceLayer()),
@@ -182,15 +180,9 @@ describe("telemetry app wiring", () => {
       const beforeJournal = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode`
 
       yield* Effect.logInfo("shared-wiring-log")
+      yield* (yield* TelemetryFlush).flush
 
-      let logs = yield* readLogs(store)
-      for (let attempt = 0; attempt < 40; attempt++) {
-        if (logs.items.some((row) => row.message === "shared-wiring-log")) {
-          break
-        }
-        yield* delay(50)
-        logs = yield* readLogs(store)
-      }
+      const logs = yield* readLogs(store)
       expect(logs.items.some((row) => row.message === "shared-wiring-log")).toBe(true)
 
       const after = yield* sql<{ synchronous: number }>`PRAGMA synchronous`

@@ -232,6 +232,7 @@ describe("PGlite cross-process lock", () => {
   it("removes the temp root", () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     rmSync(fixture.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-    expect(true).toBe(true)
+    expect(existsSync(root)).toBe(false)
+    expect(existsSync(fixture.dir)).toBe(false)
   })
 })

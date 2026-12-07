@@ -1,9 +1,6 @@
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import type { Path } from "effect";
-import type { Scope} from "effect";
-import { FileSystem } from "effect"
-import { Effect, Layer, Result, Stream } from "effect"
+import { Effect, FileSystem, Layer, Result, Stream, type Path, type Scope } from "effect"
 
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { FileStorage, makeFileStorageLayer } from "@/storage/storage.js"

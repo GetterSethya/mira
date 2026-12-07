@@ -13,6 +13,29 @@ const Users: AnyCollectionDef = {
   }
 }
 
+const Members: AnyCollectionDef = {
+  name: "members",
+  fields: {},
+  schema: {
+    "x-collection-kind": "base",
+    type: "object",
+    properties: {}
+  }
+}
+
+const TypedMembers: AnyCollectionDef & { fields: FieldsMap } = {
+  name: "members",
+  fields: {
+    userId: { _tag: "FieldDef", kind: "text" },
+    role: { _tag: "FieldDef", kind: "text" }
+  },
+  schema: {
+    "x-collection-kind": "base",
+    type: "object",
+    properties: {}
+  }
+}
+
 describe("Rule.field", () => {
   it("produces field operand", () => {
     const f = Rule.field("ownerId")
@@ -51,15 +74,6 @@ describe("Rule.or / Rule.and / Rule.not", () => {
 
 describe("Rule.subquery", () => {
   it("produces subquery operand", () => {
-    const Members: AnyCollectionDef = {
-      name: "members",
-      fields: {},
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
     const expr = Rule.subquery(Members, "teamId").where(Rule.field("userId").eq(Rule.authId(Users)))
     expect(expr).toEqual({
       kind: "subquery",
@@ -74,16 +88,7 @@ describe("Rule.subquery", () => {
   })
 
   it("produces subquery operand with typed callback", () => {
-    const Members: AnyCollectionDef & { fields: FieldsMap } = {
-      name: "members",
-      fields: { userId: { _tag: "FieldDef", kind: "text" }, role: { _tag: "FieldDef", kind: "text" } },
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
-    const expr = Rule.subquery(Members, "teamId").where(
+    const expr = Rule.subquery(TypedMembers, "teamId").where(
       (Q) => Q.field("userId").eq(Rule.authId(Users))
     )
     expect(expr).toEqual({
@@ -99,16 +104,7 @@ describe("Rule.subquery", () => {
   })
 
   it("produces subquery operand with typed callback using nested boolean", () => {
-    const Members: AnyCollectionDef & { fields: FieldsMap } = {
-      name: "members",
-      fields: { userId: { _tag: "FieldDef", kind: "text" }, role: { _tag: "FieldDef", kind: "text" } },
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
-    const expr = Rule.subquery(Members, "teamId").where(
+    const expr = Rule.subquery(TypedMembers, "teamId").where(
       (Q) => Rule.and(
         Q.field("userId").eq(Rule.authId(Users)),
         Q.field("role").in(Rule.literal(["admin", "owner"]))
@@ -229,11 +225,6 @@ describe("deeply nested boolean", () => {
 
 describe("complex subquery", () => {
   it("subquery with nested where (and)", () => {
-    const Members: AnyCollectionDef = {
-      name: "members",
-      fields: {},
-      schema: { "x-collection-kind": "base", type: "object", properties: {} }
-    }
     const expr = Rule.subquery(Members, "teamId").where(
       Rule.and(Rule.field("userId").eq(Rule.authId(Users)), Rule.field("role").in(Rule.literal(["admin", "owner"])))
     )
@@ -258,11 +249,6 @@ describe("complex subquery", () => {
   })
 
   it("subquery in rule expression", () => {
-    const Members: AnyCollectionDef = {
-      name: "members",
-      fields: {},
-      schema: { "x-collection-kind": "base", type: "object", properties: {} }
-    }
     const expr = Rule.and(
       Rule.field("isPublic").eq(Rule.literal(true)),
       Rule.field("teamId").in(Rule.subquery(Members, "teamId").where(Rule.field("userId").eq(Rule.authId(Users))))
@@ -301,26 +287,63 @@ describe("RuleMap with multiple actions", () => {
       delete: Rule.field("ownerId").eq(Rule.authId(Users))
     }
     expect(ruleMap.list).toEqual({ op: "public" })
-    expect(ruleMap.view).toMatchObject({ op: "eq" })
-    expect(ruleMap.create).toMatchObject({ op: "eq" })
-    expect(ruleMap.update).toMatchObject({ op: "and" })
-    expect(ruleMap.delete).toMatchObject({ op: "eq" })
+    const ownerEq = {
+      op: "eq",
+      left: { kind: "field", field: "ownerId" },
+      right: { kind: "authId", collection: "users" }
+    }
+    expect(ruleMap.view).toEqual(ownerEq)
+    expect(ruleMap.create).toEqual(ownerEq)
+    expect(ruleMap.update).toEqual({
+      op: "and",
+      left: ownerEq,
+      right: {
+        op: "neq",
+        left: { kind: "field", field: "status" },
+        right: { kind: "literal", value: "archived" }
+      }
+    })
+    expect(ruleMap.delete).toEqual(ownerEq)
   })
 })
 
 describe("operator combinations on field", () => {
   it("gt, gte, lt, lte all on same field", () => {
     const age = Rule.field("age")
-    expect(age.gt(Rule.literal(18))).toMatchObject({ op: "gt" })
-    expect(age.gte(Rule.literal(18))).toMatchObject({ op: "gte" })
-    expect(age.lt(Rule.literal(65))).toMatchObject({ op: "lt" })
-    expect(age.lte(Rule.literal(65))).toMatchObject({ op: "lte" })
+    expect(age.gt(Rule.literal(18))).toEqual({
+      op: "gt",
+      left: { kind: "field", field: "age" },
+      right: { kind: "literal", value: 18 }
+    })
+    expect(age.gte(Rule.literal(18))).toEqual({
+      op: "gte",
+      left: { kind: "field", field: "age" },
+      right: { kind: "literal", value: 18 }
+    })
+    expect(age.lt(Rule.literal(65))).toEqual({
+      op: "lt",
+      left: { kind: "field", field: "age" },
+      right: { kind: "literal", value: 65 }
+    })
+    expect(age.lte(Rule.literal(65))).toEqual({
+      op: "lte",
+      left: { kind: "field", field: "age" },
+      right: { kind: "literal", value: 65 }
+    })
   })
 
   it("startsWith and contains", () => {
     const title = Rule.field("title")
-    expect(title.startsWith(Rule.literal("Hello"))).toMatchObject({ op: "startsWith" })
-    expect(title.contains(Rule.literal("world"))).toMatchObject({ op: "contains" })
+    expect(title.startsWith(Rule.literal("Hello"))).toEqual({
+      op: "startsWith",
+      left: { kind: "field", field: "title" },
+      right: { kind: "literal", value: "Hello" }
+    })
+    expect(title.contains(Rule.literal("world"))).toEqual({
+      op: "contains",
+      left: { kind: "field", field: "title" },
+      right: { kind: "literal", value: "world" }
+    })
   })
 })
 

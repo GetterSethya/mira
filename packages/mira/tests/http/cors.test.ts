@@ -125,6 +125,12 @@ function serveWithCors(config: CorsConfig) {
   )
 }
 
+const serveCors = (config: CorsConfig) =>
+  Effect.gen(function* () {
+    yield* setupTables
+    yield* serveWithCors(config)
+  })
+
 function getWithOrigin(url: string, origin: string) {
   return HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeader("origin", origin),
@@ -135,8 +141,7 @@ function getWithOrigin(url: string, origin: string) {
 describe("CORS middleware", () => {
   it.effect("default config — GET with Origin reflects it and allows credentials", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors(defaultCorsConfig)
+      yield* serveCors(defaultCorsConfig)
       const res = yield* getWithOrigin("/api/collections/posts", "http://localhost:3000")
       assert.strictEqual(res.status, 200)
       assert.strictEqual(res.headers["access-control-allow-origin"], "http://localhost:3000")
@@ -147,8 +152,7 @@ describe("CORS middleware", () => {
 
   it.effect("default config — GET without Origin sends no CORS header", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors(defaultCorsConfig)
+      yield* serveCors(defaultCorsConfig)
       const res = yield* HttpClient.get("/api/collections/posts")
       assert.strictEqual(res.status, 200)
       assert.strictEqual(res.headers["access-control-allow-origin"], undefined)
@@ -157,8 +161,7 @@ describe("CORS middleware", () => {
 
   it.effect("default config — OPTIONS preflight returns 204 with reflected origin + credentials", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors(defaultCorsConfig)
+      yield* serveCors(defaultCorsConfig)
       const res = yield* HttpClientRequest.options("/api/collections/posts").pipe(
         HttpClientRequest.setHeader("origin", "http://localhost:3000"),
         HttpClientRequest.setHeader("access-control-request-method", "POST"),
@@ -176,8 +179,7 @@ describe("CORS middleware", () => {
 
   it.effect("single allowed origin — echoes the configured origin (browser enforces match)", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({ allowedOrigins: ["http://localhost:3000"] })
+      yield* serveCors({ allowedOrigins: ["http://localhost:3000"] })
       const allowed = yield* getWithOrigin("/api/collections/posts", "http://localhost:3000")
       assert.strictEqual(allowed.headers["access-control-allow-origin"], "http://localhost:3000")
       assert.strictEqual(allowed.headers["vary"], "Origin")
@@ -192,8 +194,7 @@ describe("CORS middleware", () => {
 
   it.effect("multiple allowed origins — only listed origins are echoed", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({ allowedOrigins: ["http://localhost:3000", "https://app.example.com"] })
+      yield* serveCors({ allowedOrigins: ["http://localhost:3000", "https://app.example.com"] })
       const first = yield* getWithOrigin("/api/collections/posts", "https://app.example.com")
       assert.strictEqual(first.headers["access-control-allow-origin"], "https://app.example.com")
       const denied = yield* getWithOrigin("/api/collections/posts", "http://other.example.com")
@@ -203,8 +204,7 @@ describe("CORS middleware", () => {
 
   it.effect("predicate origins — only matching origins are echoed", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({ allowedOrigins: (origin) => origin.endsWith(".example.com") })
+      yield* serveCors({ allowedOrigins: (origin) => origin.endsWith(".example.com") })
       const allowed = yield* getWithOrigin("/api/collections/posts", "https://app.example.com")
       assert.strictEqual(allowed.headers["access-control-allow-origin"], "https://app.example.com")
       const denied = yield* getWithOrigin("/api/collections/posts", "http://localhost:3000")
@@ -214,8 +214,7 @@ describe("CORS middleware", () => {
 
   it.effect("restricted preflight — allowed origin echoed, methods/headers honored", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({
+      yield* serveCors({
         allowedOrigins: ["http://localhost:3000"],
         allowedMethods: ["GET", "POST"],
         allowedHeaders: ["Content-Type", "Authorization"],
@@ -236,8 +235,7 @@ describe("CORS middleware", () => {
 
   it.effect("error responses carry CORS headers — 404 unknown collection", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors(defaultCorsConfig)
+      yield* serveCors(defaultCorsConfig)
       const res = yield* getWithOrigin("/api/collections/no_such_collection", "http://localhost:3000")
       assert.strictEqual(res.status, 404)
       assert.strictEqual(res.headers["access-control-allow-origin"], "http://localhost:3000")
@@ -246,8 +244,7 @@ describe("CORS middleware", () => {
 
   it.effect("error responses carry CORS headers — 403 denied by rules", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors(defaultCorsConfig)
+      yield* serveCors(defaultCorsConfig)
       const res = yield* HttpClientRequest.post("/api/collections/restricted").pipe(
         HttpClientRequest.setHeader("origin", "http://localhost:3000"),
         HttpClientRequest.bodyJsonUnsafe({ name: "secret" }),
@@ -260,8 +257,7 @@ describe("CORS middleware", () => {
 
   it.effect("credentials — sends allow-credentials with explicit origin", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({ allowedOrigins: ["http://localhost:3000"], credentials: true })
+      yield* serveCors({ allowedOrigins: ["http://localhost:3000"], credentials: true })
       const res = yield* getWithOrigin("/api/collections/posts", "http://localhost:3000")
       assert.strictEqual(res.headers["access-control-allow-origin"], "http://localhost:3000")
       assert.strictEqual(res.headers["access-control-allow-credentials"], "true")
@@ -270,8 +266,7 @@ describe("CORS middleware", () => {
 
   it.effect("exposed headers — sent on regular responses when configured", () =>
     Effect.gen(function* () {
-      yield* setupTables
-      yield* serveWithCors({ exposedHeaders: ["X-Total-Count"] })
+      yield* serveCors({ exposedHeaders: ["X-Total-Count"] })
       const res = yield* getWithOrigin("/api/collections/posts", "http://localhost:3000")
       assert.strictEqual(res.headers["access-control-expose-headers"], "X-Total-Count")
     }).pipe(Effect.provide(testLayer))

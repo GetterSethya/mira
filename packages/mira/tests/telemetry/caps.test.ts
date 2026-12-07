@@ -52,7 +52,7 @@ describe("telemetry write caps", () => {
 
       const read = store.read
       expect(read).not.toBeNull()
-      if (read === null) return
+      if (read === null) return yield* Effect.die("telemetry store read surface is null")
 
       const logs = yield* read.listLogs({ limit: 10, after: null, filter: null, traceId: null })
       const spans = yield* read.listSpans({ limit: 10, after: null, filter: null, traceId: null })
@@ -69,7 +69,7 @@ describe("telemetry write caps", () => {
 
       const read = store.read
       expect(read).not.toBeNull()
-      if (read === null) return
+      if (read === null) return yield* Effect.die("telemetry store read surface is null")
 
       const page = yield* read.listLogs({ limit: 10, after: null, filter: null, traceId: null })
       expect(page.total).toBe(1)

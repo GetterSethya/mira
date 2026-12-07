@@ -1,5 +1,6 @@
 import type { InferRecord } from "@gettersethya/mira-client"
 import { BaseCollection, createMiraClient, Field } from "@gettersethya/mira-client"
+import type { Option } from "effect"
 import { describe, expect, expectTypeOf, it } from "vitest"
 
 import { ActionKeys, collectionAdapter } from "@gettersethya/mira-tanstack-adapter"
@@ -49,7 +50,9 @@ describe("adapted select narrowing", () => {
   it("getFirstOrNone / getFullList with select narrow through the adapter", () => {
     const first = Mira.posts.getFirstOrNone((f) => f.field("title").eq("hi"), { select: ["title"] })
     type First = Awaited<ReturnType<typeof first.raw>>
-    expectTypeOf<First>().not.toBeNever()
+    expectTypeOf<First>().toEqualTypeOf<
+      Option.Option<Pick<InferRecord<PostFields>, "id" | "created" | "updated" | "title">>
+    >()
     const full = Mira.posts.getFullList({ select: ["title"] })
     type Full = Awaited<ReturnType<typeof full.raw>>
     expectTypeOf<Full[number]>().toEqualTypeOf<Pick<InferRecord<PostFields>, "id" | "created" | "updated" | "title">>()
@@ -57,14 +60,13 @@ describe("adapted select narrowing", () => {
 
   it("hidden field in select is a type error through the adapter", () => {
     // @ts-expect-error secret is hidden and not selectable
-    Mira.posts.getOne("abc", { select: ["secret"] })
-    expect(true).toBe(true)
+    const handler = Mira.posts.getOne("abc", { select: ["secret"] })
+    expect(handler.queryKey).toEqual(["posts", ActionKeys.GetOne, "abc", { select: ["secret"] }])
   })
 
   it("without select the adapted result is unchanged", () => {
     const handler = Mira.posts.getOne("abc")
     type Data = Awaited<ReturnType<typeof handler.raw>>
     expectTypeOf<Data["body"]>().toEqualTypeOf<string>()
-    expect(true).toBe(true)
   })
 })

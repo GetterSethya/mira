@@ -40,7 +40,7 @@ describe("ViewCollection", () => {
   })
 })
 
-describe("ViewCollection.define() guard", () => {
+describe("validateViewFields guard (used by ViewCollection.define())", () => {
   it("throws when id is missing", () => {
     expect(() =>
       validateViewFields("v", {
