@@ -1,6 +1,7 @@
 import type { TimestampUnit } from "@gettersethya/mira-client"
 import { Effect, Schema } from "effect"
 
+import { isError } from "@/errors/cause.js"
 import { UnsupportedMigrationStepError } from "@/migrator/errors.js"
 import type { ColumnDef, MigrationStep } from "@/migrator/types.js"
 
@@ -65,7 +66,7 @@ export const postgresFilterSql: Pick<DialectType, "caseInsensitivePattern"> = {
 }
 
 const unknownToText = (value: unknown): string => {
-  if (value instanceof Error) return `${value.name}: ${value.message}`
+  if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
 }

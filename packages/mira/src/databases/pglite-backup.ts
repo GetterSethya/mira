@@ -18,6 +18,8 @@ import { basename, dirname, join, resolve } from "node:path"
 
 import { Option, Schema } from "effect"
 
+import { isError } from "@/errors/cause.js"
+
 import {
   filesystemKind,
   parsePgliteDataDir,
@@ -209,7 +211,7 @@ const sidecarPath = (dump: string) => `${dump}${SIDECAR_SUFFIX}`
 const journalPath = (target: string) => `${target}${JOURNAL_SUFFIX}`
 
 const errorMessage = (error: unknown): string => {
-  if (error instanceof Error) return error.message
+  if (isError(error)) return error.message
   return String(error)
 }
 

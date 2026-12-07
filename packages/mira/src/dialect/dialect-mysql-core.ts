@@ -1,6 +1,7 @@
 import type { TimestampUnit } from "@gettersethya/mira-client"
 import { Option } from "effect"
 
+import { isError } from "@/errors/cause.js"
 import type { ColumnDef } from "@/migrator/types.js"
 
 import type { FieldValueType, Quote, RuleSqlDialect } from "./dialect.js"
@@ -12,7 +13,7 @@ export const MYSQL_MAX_IDENTIFIER_CODE_POINTS = 64
 export const mysqlQuoteIdentifier: Quote = (name) => `\`${name.replaceAll("`", "``")}\``
 
 const unknownToText = (value: unknown): string => {
-  if (value instanceof Error) return `${value.name}: ${value.message}`
+  if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
 }

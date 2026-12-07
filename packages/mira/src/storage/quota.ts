@@ -75,7 +75,7 @@ const isDriverSqliteFullCode = (value: unknown) => {
  * retry could save. Only `SQLITE_FULL`, an explicit quota name, or a disk-full
  * message counts.
  */
-export const isQuotaError = (error: unknown): boolean => {
+export const isQuotaError = (error: unknown) => {
   const queue: Array<unknown> = [error]
 
   for (let depth = 0; depth < MAX_CAUSE_DEPTH * 2 && queue.length > 0; depth += 1) {
@@ -110,7 +110,7 @@ export const isQuotaError = (error: unknown): boolean => {
  * `QuotaExceededError` name, the SQLite full code or string, and the disk-full
  * phrases, and drops the bare "quota" word.
  */
-export const isDriverQuotaError = (error: unknown): boolean => {
+export const isDriverQuotaError = (error: unknown) => {
   const queue: Array<unknown> = [error]
 
   for (let depth = 0; depth < MAX_CAUSE_DEPTH * 2 && queue.length > 0; depth += 1) {

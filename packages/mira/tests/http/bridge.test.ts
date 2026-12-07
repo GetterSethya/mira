@@ -46,6 +46,17 @@ describe("browser bridge codec", () => {
     })
   })
 
+  it("keeps a string _tag when the message is not a string", () => {
+    // A malformed envelope: the tagged branch needs a string message, so the
+    // fallback keeps the _tag instead of reporting Error. This is the narrow
+    // delta from the old reader, documented in the design.
+    expect(toBridgeError(4, { _tag: "X", message: 42 })).toEqual({
+      type: "error",
+      id: 4,
+      error: { tag: "X", message: "[object Object]" }
+    })
+  })
+
   it("round-trips a JSON request as bytes", async () => {
     const request = new Request("https://app.local/api/collections/posts?limit=2", {
       method: "POST",

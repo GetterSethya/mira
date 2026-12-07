@@ -1,6 +1,8 @@
 import type { TimestampUnit } from "@gettersethya/mira-client"
 import { Effect } from "effect"
 
+import { isError } from "@/errors/cause.js"
+
 import type { StoreSqlCapabilities, TranslatePlanContext, ViewShape } from "./dialect.js"
 import { errorHasCode, hasUniqueViolationReason, translateStep } from "./dialect.js"
 import type { DialectType } from "./dialect.js"
@@ -43,7 +45,7 @@ const SUBSUMED_BY_REBUILD: ReadonlySet<MigrationStep["kind"]> = new Set([
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
 
 const unknownToText = (value: unknown): string => {
-  if (value instanceof Error) return `${value.name}: ${value.message}`
+  if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
 }

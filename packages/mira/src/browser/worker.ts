@@ -2,7 +2,18 @@ import { Option, Schema } from "effect"
 
 import type { BrowserApp } from "./app.js"
 import type { BrowserWorkerInit } from "./database-plan.js"
-import { errorTag, errorText, readPort } from "./worker-messages.js"
+import { errorTag } from "@/errors/cause.js"
+import {
+  decodeWorkerAppId,
+  decodeWorkerCancel,
+  decodeWorkerDrain,
+  decodeWorkerId,
+  decodeWorkerInit,
+  decodeWorkerProceed,
+  decodeWorkerType,
+  errorText,
+  readPort
+} from "./worker-protocol.js"
 import {
   BridgeRequestSchema,
   BridgeTelemetryMaintainSchema,
@@ -30,24 +41,6 @@ export interface RequestWorkerOptions {
   build(init: BrowserWorkerInit): BrowserApp | Promise<BrowserApp>
 }
 
-const readString = (value: unknown, key: string): string | undefined => {
-  if (typeof value !== "object" || value === null) return undefined
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "string" ? field : undefined
-}
-
-const readNumber = (value: unknown, key: string): number | undefined => {
-  if (typeof value !== "object" || value === null) return undefined
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "number" ? field : undefined
-}
-
-const readBoolean = (value: unknown, key: string): boolean | undefined => {
-  if (typeof value !== "object" || value === null) return undefined
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "boolean" ? field : undefined
-}
-
 /**
  * Wire a `BrowserApp` to a dedicated worker's message port.
  *
@@ -55,7 +48,7 @@ const readBoolean = (value: unknown, key: string): boolean | undefined => {
  * allowed: requests are serialized through a promise chain so a second write
  * cannot race the first. Cancellation aborts the matching `Request` signal.
  */
-export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOptions): void => {
+export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOptions) => {
   let app: BrowserApp | undefined
   let booting: Promise<BrowserApp> | undefined
   const inflight = new Map<number, AbortController>()
@@ -63,7 +56,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
   let draining = false
   let proceedResolve: (() => void) | undefined
 
-  const boot = (init: BrowserWorkerInit): Promise<BrowserApp> => {
+  const boot = (init: BrowserWorkerInit) => {
     if (booting !== undefined) return booting
     const proceed = new Promise<void>((resolve) => {
       proceedResolve = resolve
@@ -104,14 +97,18 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     return booting
   }
 
-  const handleRequest = async (data: unknown): Promise<void> => {
+  const handleRequest = async (data: unknown) => {
     const current = app ?? (await booting)
     if (current === undefined) return
     const decoded = Schema.decodeUnknownOption(BridgeRequestSchema)(data)
     if (Option.isNone(decoded)) {
-      const id = readNumber(data, "id")
-      if (id !== undefined) {
-        scope.postMessage({ type: "error", id, error: { tag: "BridgeMessageError", message: "Invalid request message" } })
+      const id = decodeWorkerId(data)
+      if (Option.isSome(id)) {
+        scope.postMessage({
+          type: "error",
+          id: id.value.id,
+          error: { tag: "BridgeMessageError", message: "Invalid request message" }
+        })
       }
       return
     }
@@ -146,14 +143,14 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     }
   }
 
-  const handleTelemetry = async (data: unknown): Promise<void> => {
+  const handleTelemetry = async (data: unknown) => {
     const current = app ?? (await booting)
     if (current === undefined) {
-      const id = readNumber(data, "id")
-      if (id !== undefined) {
+      const id = decodeWorkerId(data)
+      if (Option.isSome(id)) {
         scope.postMessage({
           type: "error",
-          id,
+          id: id.value.id,
           error: { tag: "BrowserBootError", message: "The telemetry worker is not ready." }
         })
       }
@@ -175,9 +172,13 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
 
     const decoded = Schema.decodeUnknownOption(BridgeTelemetryRequestSchema)(data)
     if (Option.isNone(decoded)) {
-      const id = readNumber(data, "id")
-      if (id !== undefined) {
-        scope.postMessage({ type: "error", id, error: { tag: "BridgeMessageError", message: "Invalid telemetry message" } })
+      const id = decodeWorkerId(data)
+      if (Option.isSome(id)) {
+        scope.postMessage({
+          type: "error",
+          id: id.value.id,
+          error: { tag: "BridgeMessageError", message: "Invalid telemetry message" }
+        })
       }
       return
     }
@@ -198,44 +199,50 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
 
   scope.onmessage = (event: MessageEvent) => {
     const data: unknown = event.data
-    const type = readString(data, "type")
+    const typeOption = decodeWorkerType(data)
+    const type = Option.isSome(typeOption) ? typeOption.value.type : undefined
 
-    if (type === "init") {
-      const appId = readString(data, "appId")
-      if (appId === undefined) {
-        scope.postMessage({ type: "error", error: { tag: "BrowserBootError", message: "Missing appId" } })
-        return
-      }
-      const databaseName = readString(data, "databaseName")
-      const databaseKind = readString(data, "databaseKind")
-      const locked = readBoolean(data, "locked")
-      const port = readPort(data)
-      const maxUploadBytes = readNumber(data, "maxUploadBytes")
-      const maxStoreBytes = readNumber(data, "maxStoreBytes")
+    const init = decodeWorkerInit(data)
+    if (Option.isSome(init)) {
+      const port = readPort(init.value.port)
       void boot({
-        appId,
-        ...(databaseName === undefined ? {} : { databaseName }),
-        ...(databaseKind === undefined ? {} : { databaseKind }),
-        ...(locked === undefined ? {} : { locked }),
+        appId: init.value.appId,
+        ...(init.value.databaseName === undefined ? {} : { databaseName: init.value.databaseName }),
+        ...(init.value.databaseKind === undefined ? {} : { databaseKind: init.value.databaseKind }),
+        ...(init.value.locked === undefined ? {} : { locked: init.value.locked }),
         ...(port === undefined ? {} : { port }),
-        ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
-        ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
+        ...(init.value.maxUploadBytes === undefined
+          ? {}
+          : { maxUploadBytes: init.value.maxUploadBytes }),
+        ...(init.value.maxStoreBytes === undefined ? {} : { maxStoreBytes: init.value.maxStoreBytes })
       }).catch(() => undefined)
       return
     }
 
-    if (type === "proceed") {
+    if (type === "init") {
+      const appId = decodeWorkerAppId(data)
+      scope.postMessage({
+        type: "error",
+        error: {
+          tag: "BrowserBootError",
+          message: Option.isSome(appId) ? "Malformed init message" : "Missing appId"
+        }
+      })
+      return
+    }
+
+    if (Option.isSome(decodeWorkerProceed(data))) {
       proceedResolve?.()
       return
     }
 
-    if (type === "cancel") {
-      const id = readNumber(data, "id")
-      if (id !== undefined) inflight.get(id)?.abort()
+    const cancel = decodeWorkerCancel(data)
+    if (Option.isSome(cancel)) {
+      inflight.get(cancel.value.id)?.abort()
       return
     }
 
-    if (type === "drain") {
+    if (Option.isSome(decodeWorkerDrain(data))) {
       draining = true
       proceedResolve?.()
       queue = queue.then(async () => {
@@ -246,12 +253,13 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
       return
     }
 
+    const id = decodeWorkerId(data)
+
     if (draining) {
-      const id = readNumber(data, "id")
-      if (id !== undefined) {
+      if (Option.isSome(id)) {
         scope.postMessage({
           type: "error",
-          id,
+          id: id.value.id,
           error: { tag: "BrowserDisposedError", message: "The browser worker is draining." }
         })
       }
@@ -262,35 +270,33 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
       queue = queue
         .then(() => handleTelemetry(data))
         .catch((error: unknown) => {
-          const id = readNumber(data, "id")
-          if (id !== undefined) scope.postMessage(toBridgeError(id, error))
+          if (Option.isSome(id)) scope.postMessage(toBridgeError(id.value.id, error))
         })
       return
     }
 
     if (type === "clear-files") {
-      const id = readNumber(data, "id")
       queue = queue
         .then(async () => {
-          if (id === undefined) return
+          if (Option.isNone(id)) return
           const current = app ?? (await booting)
           if (current === undefined) {
             scope.postMessage({
               type: "error",
-              id,
+              id: id.value.id,
               error: { tag: "BrowserBootError", message: "The request worker is not ready." }
             })
             return
           }
           try {
             const result = await current.clearFiles()
-            scope.postMessage({ type: "clear-files-result", id, result })
+            scope.postMessage({ type: "clear-files-result", id: id.value.id, result })
           } catch (error) {
-            scope.postMessage(toBridgeError(id, error))
+            scope.postMessage(toBridgeError(id.value.id, error))
           }
         })
         .catch((error: unknown) => {
-          if (id !== undefined) scope.postMessage(toBridgeError(id, error))
+          if (Option.isSome(id)) scope.postMessage(toBridgeError(id.value.id, error))
         })
       return
     }
@@ -298,8 +304,7 @@ export const startRequestWorker = (scope: WorkerScope, options: RequestWorkerOpt
     queue = queue
       .then(() => handleRequest(data))
       .catch((error: unknown) => {
-        const id = readNumber(data, "id")
-        if (id !== undefined) scope.postMessage(toBridgeError(id, error))
+        if (Option.isSome(id)) scope.postMessage(toBridgeError(id.value.id, error))
       })
   }
 }

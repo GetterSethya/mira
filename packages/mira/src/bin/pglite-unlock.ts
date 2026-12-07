@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { forceUnlockPglite } from "@/databases/pglite-lock.js"
+import { isError } from "@/errors/cause.js"
 
 const usage = [
   "Usage: mira-pglite-unlock <dataDir> [--force]",
@@ -49,7 +50,7 @@ try {
   }
   process.exit(0)
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = isError(error) ? error.message : String(error)
   console.error(message)
   process.exit(1)
 }

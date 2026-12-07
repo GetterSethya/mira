@@ -1,4 +1,5 @@
 import type { MigrationLock } from "@/dialect/dialect.js"
+import { isError } from "@/errors/cause.js"
 
 /**
  * Pure helpers for the session-scoped migration lock.
@@ -108,7 +109,7 @@ const SESSION_LOSS_MARKERS: ReadonlyArray<string> = [
 
 function errorText(error: unknown): string {
   if (typeof error === "string") return error
-  if (error instanceof Error) return `${error.name}: ${error.message}`
+  if (isError(error)) return `${error.name}: ${error.message}`
   if (typeof error === "object" && error !== null) {
     const parts: Array<string> = []
     for (const key of ["_tag", "code", "message", "sqlMessage", "reason", "cause"]) {

@@ -1,5 +1,6 @@
-import { Data, Schema } from "effect"
+import { Data, Option, Schema } from "effect"
 
+import { errorMessage, errorTag } from "@/errors/cause.js"
 import {
   TelemetryDeleteResultSchema,
   TelemetryLogPageSchema,
@@ -183,6 +184,8 @@ export class BrowserDisposedError extends Data.TaggedError("BrowserDisposedError
 export const decodeInbound = Schema.decodeUnknownEffect(BridgeInboundSchema)
 export const decodeOutbound = Schema.decodeUnknownEffect(BridgeOutboundSchema)
 
+// The bridge carries bytes as `Uint8Array` in both directions. Schema decodes
+// that to a plain array, which loses the byte view, so this brand check stays.
 const isBinaryBody = (value: unknown): value is Uint8Array => value instanceof Uint8Array
 
 const toHeadersInit = (headers: ReadonlyArray<readonly [string, string]>) => {
@@ -235,7 +238,7 @@ export const encodeRequest = async (id: number, request: Request) => {
 }
 
 /** Rebuild a `Request` inside the worker. */
-export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal): Request => {
+export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal) => {
   const body = message.body
   const headers = toHeadersInit(message.headers)
   if (body === undefined) {
@@ -279,7 +282,7 @@ export const encodeResponse = async (id: number, response: Response): Promise<Br
 }
 
 /** Rebuild the page-side `Response`. */
-export const decodeResponse = (message: BridgeResponse): Response => {
+export const decodeResponse = (message: BridgeResponse) => {
   const body = message.body
   if (body !== undefined && !isBinaryBody(body)) {
     throw new BridgeMessageError({ message: "Bridge response body must be a Uint8Array" })
@@ -292,26 +295,28 @@ export const decodeResponse = (message: BridgeResponse): Response => {
   })
 }
 
+const TaggedErrorEnvelopeSchema = Schema.Struct({
+  _tag: Schema.String,
+  message: Schema.String,
+  status: Schema.optional(Schema.Unknown)
+})
+
+const decodeTaggedErrorEnvelope = Schema.decodeUnknownOption(TaggedErrorEnvelopeSchema)
+
 /** Convert a thrown value into the bridge error envelope. */
 export const toBridgeError = (id: number, error: unknown): BridgeError => {
-  if (typeof error === "object" && error !== null) {
-    const tag = Reflect.get(error, "_tag")
-    const message = Reflect.get(error, "message")
-    const status = Reflect.get(error, "status")
-    if (typeof tag === "string" && typeof message === "string") {
-      return {
-        type: "error",
-        id,
-        error: {
-          tag,
-          message,
-          ...(typeof status === "number" ? { status } : {})
-        }
+  const tagged = decodeTaggedErrorEnvelope(error)
+  if (Option.isSome(tagged)) {
+    const status = tagged.value.status
+    return {
+      type: "error",
+      id,
+      error: {
+        tag: tagged.value._tag,
+        message: tagged.value.message,
+        ...(typeof status === "number" ? { status } : {})
       }
     }
   }
-  if (error instanceof Error) {
-    return { type: "error", id, error: { tag: error.name, message: error.message } }
-  }
-  return { type: "error", id, error: { tag: "Error", message: String(error) } }
+  return { type: "error", id, error: { tag: errorTag(error), message: errorMessage(error) } }
 }
