@@ -10,6 +10,7 @@
     "file-quota": "node scripts/file-quota.ts",
     "verify:rebuild": "node scripts/verify-rebuild.ts",
     "verify:presets": "node scripts/verify-presets.ts",
+    "multi-app": "node scripts/multi-app.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

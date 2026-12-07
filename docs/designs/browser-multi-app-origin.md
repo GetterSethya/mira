@@ -1,0 +1,54 @@
+# Browser Multiple Apps or Databases per Origin (#111)
+
+- **Author:** Getter Sethya
+- **Status:** Implemented
+- **Date:** 2026-12-07
+- **Issue:** [#111](https://github.com/GetterSethya/mira/issues/111)
+- **Parent:** [#39](https://github.com/GetterSethya/mira/issues/39)
+- **Related:** [#32](https://github.com/GetterSethya/mira/issues/32), [#90](https://github.com/GetterSethya/mira/issues/90), [#92](https://github.com/GetterSethya/mira/issues/92), [#108](https://github.com/GetterSethya/mira/issues/108), [#112](https://github.com/GetterSethya/mira/issues/112)
+- **Evidence:** `.egm/multi-app-111-2026-12-07/` (local-only) holds the draft and the spike scripts and output.
+
+--------------------------------------------------------------------------------
+
+## Decision
+
+- **PGlite: several apps and databases per origin.** Each logical database has its
+  own IndexedDB store (`idb://<name>`) and its own Web Lock
+  (`mira-browser-db-<name>`). Different databases boot side by side; two tabs of
+  one database still exclude each other.
+- **SQLite OPFS: one open database per origin.** The driver's access-handle pool
+  is shared and exclusive, and its lock stays origin-wide (`mira-browser-db`), so
+  a second tab gets the documented blocked state instead of a boot timeout.
+- **One app id names one logical database.** The marker stays per app
+  (`mira:opfs-initialized:<appId>`), and files stay under `files/<appId>/`.
+- **A SQLite Reset refuses while another app's marker exists.** It names that app
+  in a `state` `BrowserStorageResetError`, because deleting the shared OPFS pool
+  would destroy the other app's database.
+- **One durable store family per origin stays the policy.** The existing
+  foreign-store refusal still separates SQLite and PGlite.
+
+## Spike evidence (Chrome 158)
+
+- Two SQLite OPFS apps in two tabs: the second failed to boot
+  (`BrowserBootError: The request worker did not become ready within 20000 ms`).
+  The OPFS pool directory holds opaque pooled filenames, not database names, so
+  a SQLite database cannot be probed or deleted individually.
+- Two PGlite apps with distinct app ids and database names both reached
+  `Ready (PGlite, IndexedDB)` with two IndexedDB stores.
+
+## Laws
+
+- For every descriptor, kind, explicit lock, and valid database name, the plan
+  lock is the explicit lock, `mira-browser-db-<name>` for `pglite-idb`, and
+  `mira-browser-db` otherwise.
+- For every marker key list, the first valid marker key for a different app is
+  that app's id; own, unrelated, and malformed keys are not foreign.
+- For every Reset authorization on SQLite, another app's marker refuses the
+  Reset as `foreign-app`; PGlite resets are scoped and unaffected.
+
+## Limits
+
+- SQLite eviction detection stays origin-wide: while one SQLite app exists, a
+  second SQLite app's database presence cannot be its own signal.
+- Cross-family coexistence (SQLite plus PGlite on one origin) is not supported.
+- The Chrome proof is Chromium-only, as the browser slice is.

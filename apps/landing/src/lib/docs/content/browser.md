@@ -8,7 +8,7 @@ An in-tab backend is a real `MiraApp` built with the public builder and adapted 
 
 There is no `serve()` and no `extend()`. `BrowserPlatform` deliberately throws `BrowserServeUnsupportedError` if a listener is requested, because a browser cannot bind a port. There is also no Service Worker in this slice: it cannot own an OPFS database, and it cannot mint an `HttpOnly` cookie.
 
-One Mira app per origin is supported. The driver's OPFS pool and the default `mira-browser-db` Web Lock are origin-wide, so a second app on the same origin would collide even with a different `appId`.
+Several Mira apps can share one origin. PGlite uses a separate IndexedDB store and a per-database Web Lock (`mira-browser-db-<databaseName>`) for each logical database, so different PGlite databases boot side by side while two tabs of one database still exclude each other. SQLite WASM on OPFS is different: the driver's access-handle pool is shared and exclusive per origin, so only one SQLite OPFS database can be open at a time and its lock stays origin-wide. One app id names one logical database; a second app id with the same preset and database name still collides on that database's lock. A SQLite app and a PGlite app still do not share an origin.
 
 ## Runnable example
 
@@ -309,7 +309,7 @@ const Posts = BaseCollection.define("posts", {
 })
 ```
 
-**Key, record, and namespace.** Four names stay distinct: the storage key (the bare value in the record), the record filename (the same value in the `:filename` segment), the route URL (`buildFileUrl(...)` or `BrowserClient.fetchFile(...)`), and the storage identifier (`FileStorage.url(key)`, which returns the key and is not fetchable). `appId` is the file scope; changing it orphans that scope's files. One Mira app owns one origin.
+**Key, record, and namespace.** Four names stay distinct: the storage key (the bare value in the record), the record filename (the same value in the `:filename` segment), the route URL (`buildFileUrl(...)` or `BrowserClient.fetchFile(...)`), and the storage identifier (`FileStorage.url(key)`, which returns the key and is not fetchable). `appId` is the file scope; changing it orphans that scope's files. Several apps may share an origin under the database rules in [What the in-tab backend is](#what-the-in-tab-backend-is).
 
 **Limits and status.** The request-body ceiling is 9 MiB (`DEFAULT_BROWSER_MAX_UPLOAD_BYTES`). A collection's effective multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB + Σ per-file max)`, defaulting each file field to 8 MiB. The page preflights `File.size` against 8 MiB (`DEFAULT_BROWSER_MAX_FILE_BYTES`), or `maxUploadBytes - 1 MiB` (`DEFAULT_BROWSER_FILE_OVERHEAD_BYTES`) when it lowers the ceiling. A schema whose per-file maximums cannot fit the ceiling is rejected at boot.
 
@@ -378,7 +378,7 @@ The recommendation is to keep the local-first model: the origin is the trust bou
 | SMTP and email auth | No mail transport, verification, reset, OTP, login alerts, or email change. |
 | Dashboard SPA and admin HTTP routes | No dashboard plugin, `/api/_schema`, or `/api/_telemetry/*`. |
 | Crons | No scheduled jobs or retention cron. |
-| Multi-tab writes | One tab owns the OPFS database through the Web Lock. A second tab shows a blocked state. |
+| Multi-tab writes | One tab owns each database through its Web Lock. A second tab of the same database shows a blocked state; different PGlite databases lock independently. |
 | Firefox and Safari | Chromium only. |
 | Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
 | PGlite eviction | PGlite `idb://` has no marker or Reset. An evicted store starts empty, and rows in IndexedDB and files in OPFS can be evicted independently. |
@@ -459,7 +459,7 @@ On boot, `createBrowserClient` reads the marker and probes presence of the drive
 
 An evicted boot opens no database. The request worker only reports the preset kind and is terminated, and the SQLite worker receives no port, so collection requests, file routes, and telemetry reads and writes have no client to run through. `BrowserEvictionDetectedError` carries `reset()` and a message that names the app and database without claiming a cause.
 
-`reset()` is the only recovery entry point. It reacquires the Web Lock, re-runs the probe, and proceeds only when the current state is still evicted. It deletes the driver's `opfs/` directory, the app's `files/<appId>/` namespace, and the marker, in that order; `files/` entries for another app survive. The page then calls `location.reload()`, which destroys the old client, acquires the lock fresh, writes the marker, and creates a new schema including the shared telemetry tables. Reset is destructive: rows and app files that survive a partial eviction are deleted too. A `BrowserStorageResetError` names the failing step (`lock`, `probe`, `state`, `database`, `files`, or `marker`) and leaves the marker last, so a retry still sees the eviction when an earlier step fails.
+`reset()` is the only recovery entry point. It reacquires the Web Lock, re-runs the probe, and proceeds only when the current state is still evicted. It deletes the driver's `opfs/` directory, the app's `files/<appId>/` namespace, and the marker, in that order; `files/` entries for another app survive. For SQLite, Reset refuses while another app's marker exists on the origin, with a `state` `BrowserStorageResetError` naming that app, because the shared OPFS pool cannot be deleted for one app alone. The page then calls `location.reload()`, which destroys the old client, acquires the lock fresh, writes the marker, and creates a new schema including the shared telemetry tables. Reset is destructive: rows and app files that survive a partial eviction are deleted too. A `BrowserStorageResetError` names the failing step (`lock`, `probe`, `state`, `database`, `files`, or `marker`) and leaves the marker last, so a retry still sees the eviction when an earlier step fails.
 
 The other boot failures offer Reload, not Reset:
 
@@ -475,7 +475,7 @@ The marker is a same-origin heuristic, not integrity evidence. Any script on the
 - A database evicted before this feature shipped has no marker and cannot be detected retroactively.
 - Eviction is detected at boot only. A running tab sees the normal write errors, not an eviction warning.
 
-One app and one logical database per origin are supported. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. PGlite eviction is not detected; an evicted `idb://` store starts empty. Usage display and automatic reclamation remain follow-ups; this slice adds detection, the warning, and Reset for SQLite WASM.
+Several PGlite apps and databases can share an origin; `pnpm --filter mira-example-browser multi-app` boots two together and proves a second tab of one database is refused. SQLite OPFS keeps one open database per origin behind its origin-wide lock. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. PGlite eviction is not detected; an evicted `idb://` store starts empty. Usage display and automatic reclamation remain follow-ups; this slice adds detection, the warning, and Reset for SQLite WASM.
 
 The client does not silently fall back to memory. Memory mode is chosen only when the page omits the database descriptor and the request worker builds a memory preset.
 
@@ -502,6 +502,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
+- [#111](https://github.com/GetterSethya/mira/issues/111): multiple apps or databases per origin. PGlite databases coexist with per-database locks; SQLite OPFS stays one open database per origin.
 - [#112](https://github.com/GetterSethya/mira/issues/112): the in-tab threat model and the storage isolation options. There is no same-origin boundary; a separate origin is the only real one.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 

@@ -545,3 +545,165 @@ oracleProperty({
     }
   ]
 })
+
+interface LockHistory {
+  readonly kind: BrowserDatabaseKind
+  readonly explicitLock: boolean
+  readonly databaseName: string
+}
+
+const lockArb: fc.Arbitrary<LockHistory> = fc.record({
+  kind: kindArb,
+  explicitLock: fc.boolean(),
+  databaseName: databaseNameArb
+})
+
+const lockReach = (input: LockHistory) =>
+  input.explicitLock ? "explicit" : input.kind === "pglite-idb" ? "derived-pglite" : "origin-default"
+
+const lockModel = (input: LockHistory) =>
+  input.explicitLock
+    ? "custom-lock"
+    : input.kind === "pglite-idb"
+      ? `mira-browser-db-${input.databaseName}`
+      : "mira-browser-db"
+
+oracleProperty({
+  id: "browser-database/lock-name",
+  law: {
+    statement:
+      "For every browser database kind, explicit lock choice, and valid database name, " +
+      "planBrowserDatabase uses the explicit lock when given, mira-browser-db-<name> for a " +
+      "pglite-idb database without one, and the origin-wide mira-browser-db otherwise.",
+    authority:
+      "docs/designs/browser-database-presets.md#decision and the Chrome 158 multi-database " +
+      "spike for issue #111.",
+    limits:
+      "The oracle owns the pure name rule. Web Lock acquisition and tab contention are unit " +
+      "and Chrome e2e limits."
+  },
+  owns: ["src/browser/database-plan.ts#planBrowserDatabase"],
+  histories: {
+    arbitrary: lockArb,
+    runs: 25,
+    fixedSeeds: [20261207],
+    states: ["explicit", "derived-pglite", "origin-default"],
+    constructed: [
+      {
+        name: "explicit",
+        enters: ["explicit"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "pglite-idb",
+          explicitLock: true,
+          databaseName: "a.b"
+        })
+      },
+      {
+        name: "derived-pglite",
+        enters: ["derived-pglite"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "pglite-idb",
+          explicitLock: false,
+          databaseName: "a.b"
+        })
+      },
+      {
+        name: "origin-default",
+        enters: ["origin-default"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "sqlite-wasm-opfs",
+          explicitLock: false,
+          databaseName: "a.b"
+        })
+      }
+    ]
+  },
+  model: (input) => ({ lockName: lockModel(input) }),
+  driver: (input, observe) => {
+    observe("reach", lockReach(input))
+    const plan = planBrowserDatabase({
+      kind: input.kind,
+      databaseName: input.databaseName,
+      ...(input.explicitLock ? { lockName: "custom-lock" } : {})
+    })
+    observe("lockName", plan.lockName)
+  },
+  check: (_input, trace, expected) => checkAll("L5", trace, expected),
+  calibrations: [
+    {
+      name: "pglite-lock-origin-wide",
+      law: "L5",
+      history: { constructed: "derived-pglite" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "lockName"
+            ? { checkpoint: entry.checkpoint, value: "mira-browser-db" }
+            : entry
+        )
+    },
+    {
+      name: "explicit-lock-dropped",
+      law: "L5",
+      history: { constructed: "explicit" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "lockName"
+            ? { checkpoint: entry.checkpoint, value: "mira-browser-db-a.b" }
+            : entry
+        )
+    }
+  ]
+})
+
+oracleProperty({
+  id: "browser-database/lock-name-invalid",
+  law: {
+    statement:
+      "For every database name that does not match [a-z0-9._-]{1,64}, planBrowserDatabase for " +
+      "pglite-idb without an explicit lock rejects it instead of deriving a lock name.",
+    authority: "docs/designs/browser-database-presets.md#e-pglite-is-a-browser-preset.",
+    limits: "The exact guard message is a unit limit; the law compares acceptance only."
+  },
+  owns: ["src/browser/database-plan.ts#planBrowserDatabase"],
+  histories: {
+    arbitrary: fc.record({
+      databaseName: fc.constantFrom("", "A", "a b", "a/b", "a".repeat(65), "a!b")
+    }),
+    runs: 10,
+    fixedSeeds: [20261207],
+    states: ["invalid-name"],
+    constructed: [
+      {
+        name: "invalid-name",
+        enters: ["invalid-name"],
+        build: (base: { readonly databaseName: string }) => ({ ...base, databaseName: "a b" })
+      }
+    ]
+  },
+  model: () => ({ rejected: true }),
+  driver: (input, observe) => {
+    observe("reach", "invalid-name")
+    let rejected = false
+    try {
+      planBrowserDatabase({ kind: "pglite-idb", databaseName: input.databaseName })
+    } catch {
+      rejected = true
+    }
+    observe("rejected", rejected)
+  },
+  check: (_input, trace, expected) => checkAll("L6", trace, expected),
+  calibrations: [
+    {
+      name: "accepts-invalid-name",
+      law: "L6",
+      history: { constructed: "invalid-name" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "rejected" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    }
+  ]
+})

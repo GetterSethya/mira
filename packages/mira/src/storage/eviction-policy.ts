@@ -8,13 +8,50 @@
  */
 import { Option, Schema } from "effect"
 
-import { evictionMarkerKey } from "./paths.js"
+import { evictionMarkerKey, markerAppId } from "./paths.js"
 
 /** The narrow storage surface the marker needs. */
 export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
+  /** Number of stored keys, when the storage can enumerate them. */
+  readonly length?: number
+  /** Key at an index, when the storage can enumerate them. */
+  key?(index: number): string | null | undefined
+  /** All stored keys, when the storage can enumerate them. */
+  keys?: () => ReadonlyArray<string>
+}
+
+const storageKeys = (storage: StorageLike): ReadonlyArray<string> => {
+  if (storage.keys !== undefined) return storage.keys()
+  const length = storage.length
+  if (storage.key === undefined || length === undefined) return []
+  const keys: Array<string> = []
+  for (let index = 0; index < length; index += 1) {
+    const key = storage.key?.(index)
+    if (key !== null && key !== undefined) keys.push(key)
+  }
+  return keys
+}
+
+/**
+ * The first other app with an eviction marker in these storages, if any.
+ *
+ * Enumeration is best effort: a storage that cannot enumerate its keys reports
+ * no foreign app. Browser `localStorage` and `sessionStorage` always can.
+ */
+export const foreignMarkerAppId = (
+  storages: ReadonlyArray<StorageLike>,
+  appId: string
+): string | undefined => {
+  for (const storage of storages) {
+    for (const key of storageKeys(storage)) {
+      const found = markerAppId(key)
+      if (found !== undefined && found !== appId) return found
+    }
+  }
+  return undefined
 }
 
 /** One boot decision from the marker, database, and file evidence. */

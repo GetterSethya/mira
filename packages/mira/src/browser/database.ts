@@ -17,7 +17,7 @@ export const browserSqliteWasm = (options: {
 }): BrowserDatabaseOptions => ({
   kind: "sqlite-wasm-opfs",
   workerUrl: options.workerUrl,
-  lockName: options.lockName ?? "mira-browser-db",
+  ...(options.lockName === undefined ? {} : { lockName: options.lockName }),
   eviction: sqliteWasmEviction(makeOpfsFileTree(), makeIndexedDbPort())
 })
 
@@ -25,7 +25,9 @@ export const browserSqliteWasm = (options: {
  * Page descriptor for PGlite.
  *
  * PGlite runs inside the request worker, so there is no page worker. The Web
- * Lock still serializes tabs that share the same origin database.
+ * Lock still serializes tabs that share the same origin database. Without an
+ * explicit lock, the plan derives one lock per database name, so different
+ * PGlite databases on one origin can boot side by side.
  */
 export const browserPglite = (options?: {
   readonly mode?: "idb" | "memory"
@@ -34,7 +36,7 @@ export const browserPglite = (options?: {
   const memory = options?.mode === "memory"
   return {
     kind: memory ? "pglite-memory" : "pglite-idb",
-    lockName: options?.lockName ?? "mira-browser-db",
+    ...(options?.lockName === undefined ? {} : { lockName: options.lockName }),
     ...(memory ? {} : { eviction: pgliteEviction() })
   }
 }

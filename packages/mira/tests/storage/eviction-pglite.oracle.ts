@@ -1433,6 +1433,7 @@ interface AuthorizationHistory {
   readonly databasePresent: boolean
   readonly filesPresent: boolean
   readonly foreignDatabasePresent: boolean
+  readonly foreignAppPresent: boolean
 }
 
 const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
@@ -1446,7 +1447,8 @@ const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
   storeKind: fc.constantFrom("sqlite", "pglite"),
   databasePresent: fc.boolean(),
   filesPresent: fc.boolean(),
-  foreignDatabasePresent: fc.boolean()
+  foreignDatabasePresent: fc.boolean(),
+  foreignAppPresent: fc.boolean()
 })
 
 const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null => {
@@ -1466,10 +1468,12 @@ const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null
 const authorizationPresence = (input: AuthorizationHistory): EvictionPresence => ({
   databasePresent: input.databasePresent,
   filesPresent: input.filesPresent,
-  foreignDatabasePresent: input.foreignDatabasePresent
+  foreignDatabasePresent: input.foreignDatabasePresent,
+  ...(input.foreignAppPresent ? { foreignAppId: "other-app" } : {})
 })
 
 const authorizationModel = (input: AuthorizationHistory): string => {
+  if (input.storeKind === "sqlite" && input.foreignAppPresent) return "foreign-app"
   if (input.foreignDatabasePresent) return "state"
   const adapterKind = input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
   if (
@@ -1513,8 +1517,9 @@ oracleProperty({
     statement:
       "For every authorization kind, marker state, marker kind, store kind, stored and authorized " +
       "version, instance id, and presence, authorizeReset returns no refusal exactly when the " +
-      "authorization still describes the store, and otherwise names version, instance, or state. A " +
-      "foreign store or a known foreign marker kind is state.",
+      "authorization still describes the store, and otherwise names version, instance, state, or " +
+      "foreign-app. A foreign store or a known foreign marker kind is state; another app's marker " +
+      "blocks a SQLite Reset because its database shares the OPFS pool.",
     authority: "docs/designs/browser-pglite-eviction.md#reset and #decisions.",
     limits:
       "The executor order, the lock, and IndexedDB delete are unit and Chrome limits. This law owns the pure authorization."
@@ -1524,7 +1529,7 @@ oracleProperty({
     arbitrary: authorizationArb,
     runs: 50,
     fixedSeeds: [20261205],
-    states: ["allowed", "version", "instance", "state"],
+    states: ["allowed", "version", "instance", "state", "foreign-app"],
     constructed: [
       {
         name: "allowed",
@@ -1665,6 +1670,25 @@ oracleProperty({
         })
       },
       {
+        name: "foreign-app",
+        enters: ["foreign-app"],
+        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+          ...base,
+          authorization: "evicted",
+          marker: "versioned",
+          markerKind: "sqlite-wasm-opfs",
+          storeKind: "sqlite",
+          storedVersion: "18.7",
+          authorizedVersion: "18.7",
+          markerInstance: "instance-1",
+          authorizedInstance: "instance-1",
+          databasePresent: false,
+          filesPresent: false,
+          foreignDatabasePresent: false,
+          foreignAppPresent: true
+        })
+      },
+      {
         name: "evicted-instance",
         enters: ["instance"],
         build: (base: AuthorizationHistory): AuthorizationHistory => ({
@@ -1712,6 +1736,15 @@ oracleProperty({
       name: "present-store-reset-allowed",
       law: "M6",
       history: { constructed: "state" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+        )
+    },
+    {
+      name: "foreign-app-reset-allowed",
+      law: "M6",
+      history: { constructed: "foreign-app" },
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "refusal" ? { checkpoint: entry.checkpoint, value: "none" } : entry

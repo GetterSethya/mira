@@ -78,7 +78,9 @@ from `dist/`.
 - `http://127.0.0.1:4173/?mode=memory` uses **memory SQLite**. No SQLite worker
   is created and every reload starts with an empty database.
 - `http://127.0.0.1:4173/?preset=pglite` uses **PGlite on IndexedDB**. It runs in
-  the request worker, takes the same Web Lock, and survives a reload.
+  the request worker, takes a per-database Web Lock (`mira-browser-db-<databaseName>`),
+  and survives a reload. Different PGlite databases can boot side by side on one
+  origin; two tabs of one database still exclude each other.
 - `http://127.0.0.1:4173/?preset=pglite&mode=memory` uses **memory PGlite**.
 
 The page sends the preset's kind (`sqlite-wasm-opfs`, `pglite-idb`, ...) and the
@@ -112,8 +114,10 @@ with a present database adopts it and shows `storageWarning`; a marker write
 failure also shows `storageWarning` while the app serves. The marker is a
 same-origin heuristic, not integrity evidence. A partial eviction, a browser that
 clears OPFS and both web storages together, a database evicted before this feature
-shipped, and an in-session eviction can go undetected. One app and one logical
-database per origin are supported.
+shipped, and an in-session eviction can go undetected. Several PGlite apps and
+databases can share an origin, each with its own marker and lock; SQLite OPFS
+keeps one open database per origin, and a SQLite Reset refuses while another
+app's marker exists because the OPFS pool is shared.
 
 Call `navigator.storage.persist()` when you need a stronger durability request.
 Telemetry lives in the same database, so eviction removes app data and telemetry
@@ -223,6 +227,16 @@ reload persistence on all four presets: SQLite WASM OPFS, SQLite memory, PGlite 
 PGlite memory. It also runs a kind-mismatch case that proves the eviction probe does not run before
 the worker-kind check. Run `build` first.
 
+## Multiple databases per origin
+
+```sh
+pnpm --filter mira-example-browser multi-app
+```
+
+The script boots two PGlite databases with distinct app ids side by side, checks
+that each holds its own per-database lock, and proves a second tab of the first
+database is refused. SQLite OPFS stays one open database per origin (#111).
+
 ## File quota smoke
 
 ```sh
@@ -286,7 +300,9 @@ the example, not part of the `@gettersethya/mira` API.
   private worker route, not those admin routes.
 - `HttpOnly` cookies, and any multi-user trust boundary. The page owns the
   database and the signing secret.
-- Multi-tab writes and a Service Worker routing shim.
+- Multi-tab writes to one database and a Service Worker routing shim. Different
+  PGlite databases on one origin are supported (#111); SQLite OPFS is one open
+  database per origin.
 - Firefox and Safari.
 - Opening the OPFS database from Node or Bun, or exporting it. The OPFS VFS is
   an access-handle pool, not one portable file.

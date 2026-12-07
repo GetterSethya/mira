@@ -31,6 +31,8 @@ export interface EvictionPresence {
    * an eviction.
    */
   readonly foreignDatabasePresent: boolean
+  /** Another app with an eviction marker exists on this origin, when known. */
+  readonly foreignAppId?: string
 }
 
 /** Why a caller is allowed to delete the store. */

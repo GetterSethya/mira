@@ -196,11 +196,11 @@ const waitNoLock = async (page: Page, timeout = 5_000): Promise<void> => {
   )
 }
 
-const lockHeld = (page: Page): Promise<boolean> =>
-  page.evaluate(async () => {
+const lockHeld = (page: Page, lockName = "mira-browser-db"): Promise<boolean> =>
+  page.evaluate(async (name: string) => {
     const result = await navigator.locks.query()
-    return (result.held ?? []).some((lock) => lock.name === "mira-browser-db")
-  })
+    return (result.held ?? []).some((lock) => lock.name === name)
+  }, lockName)
 
 const waitResult = async (page: Page, expected: string): Promise<void> => {
   await page.waitForFunction(
@@ -1054,7 +1054,7 @@ try {
 
   await tabA.goto(twoTabUrl, { waitUntil: "load" })
   await waitStatus(tabA, "Ready (PGlite, IndexedDB).")
-  check(await lockHeld(tabA), "tab A did not hold the Web Lock")
+  check(await lockHeld(tabA, `mira-browser-db-${TWO_TAB_DATABASE_NAME}`), "tab A did not hold the Web Lock")
   await registerAndLogin(tabA, twoTabEmail)
   await createPost(tabA, `Tab A ${runId}`)
   const tabABefore = await listPosts(tabA)

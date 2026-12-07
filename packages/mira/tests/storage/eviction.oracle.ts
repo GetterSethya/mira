@@ -55,12 +55,14 @@ import fc from "fast-check"
 
 import {
   decideOpfsBoot,
+  foreignMarkerAppId,
   markerMatchesDatabase,
   shouldWriteMarker,
   type EvictionMarker,
-  type OpfsBootDecision
+  type OpfsBootDecision,
+  type StorageLike
 } from "@/storage/eviction-policy.js"
-import { evictionMarkerKey, resetPlan, type ResetStep } from "@/storage/paths.js"
+import { evictionMarkerKey, markerAppId, resetPlan, type ResetStep } from "@/storage/paths.js"
 
 const MARKER_PREFIX = "mira:opfs-initialized:"
 const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
@@ -545,6 +547,172 @@ oracleProperty({
                 ]
               }
             : entry
+        )
+    }
+  ]
+})
+
+interface ForeignHistory {
+  readonly appId: string
+  readonly otherAppId: string
+  readonly includeOther: boolean
+  readonly storageKind: "keys" | "indexed" | "bare"
+}
+
+const foreignArb: fc.Arbitrary<ForeignHistory> = fc.record({
+  appId: appIdArb,
+  otherAppId: appIdArb,
+  includeOther: fc.boolean(),
+  storageKind: fc.constantFrom("keys", "indexed", "bare")
+})
+
+const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
+  "unrelated-key",
+  `${MARKER_PREFIX}A`,
+  `${MARKER_PREFIX}${input.appId}`,
+  ...(input.includeOther ? [`${MARKER_PREFIX}${input.otherAppId}`] : [])
+]
+
+const foreignModel = (input: ForeignHistory): string | undefined =>
+  input.storageKind !== "bare" && input.includeOther && input.otherAppId !== input.appId
+    ? input.otherAppId
+    : undefined
+
+const foreignReach = (input: ForeignHistory) =>
+  foreignModel(input) === undefined ? "own-only" : "foreign"
+
+oracleProperty({
+  id: "browser-eviction/foreign-marker",
+  law: {
+    statement:
+      "For every app id, other app id, and marker-key list, the first valid marker key for a " +
+      "different app is that app's id, and own, unrelated, and malformed keys are not foreign. " +
+      "markerAppId returns the suffix only for a valid app id after the marker prefix.",
+    authority: "docs/designs/browser-opfs-eviction.md#reset-sequence and issue #111.",
+    limits:
+      "The oracle owns the pure key rule over enumerated keys. Storage enumeration in the page " +
+      "and the Reset executor are unit and Chrome e2e limits."
+  },
+  owns: [
+    "src/storage/eviction-policy.ts#foreignMarkerAppId",
+    "src/storage/paths.ts#markerAppId"
+  ],
+  work: { ratio: 1 },
+  histories: {
+    arbitrary: foreignArb,
+    runs: 25,
+    fixedSeeds: [20261207],
+    states: ["foreign", "own-only"],
+    constructed: [
+      {
+        name: "foreign",
+        enters: ["foreign"],
+        build: (base: ForeignHistory): ForeignHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          storageKind: "keys"
+        })
+      },
+      {
+        name: "own-only",
+        enters: ["own-only"],
+        build: (base: ForeignHistory): ForeignHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: false,
+          storageKind: "keys"
+        })
+      },
+      {
+        name: "foreign-indexed",
+        enters: ["foreign"],
+        build: (base: ForeignHistory): ForeignHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          storageKind: "indexed"
+        })
+      },
+      {
+        name: "bare-foreign",
+        enters: ["own-only"],
+        build: (base: ForeignHistory): ForeignHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          storageKind: "bare"
+        })
+      }
+    ]
+  },
+  model: (input) => ({
+    foreign: foreignModel(input),
+    markerApp: input.otherAppId,
+    markerUnrelated: undefined
+  }),
+  driver: (input, observe) => {
+    observe("reach", foreignReach(input))
+    const keys = foreignKeys(input)
+    const storage: StorageLike =
+      input.storageKind === "keys"
+        ? {
+            getItem: () => null,
+            setItem: () => undefined,
+            removeItem: () => undefined,
+            keys: () => keys
+          }
+        : input.storageKind === "indexed"
+          ? {
+              getItem: () => null,
+              setItem: () => undefined,
+              removeItem: () => undefined,
+              length: keys.length + 1,
+              key: (index: number) => (index === 1 ? null : (keys[index] ?? null))
+            }
+          : {
+              getItem: () => null,
+              setItem: () => undefined,
+              removeItem: () => undefined
+            }
+    try {
+      observe("foreign", foreignMarkerAppId([storage], input.appId))
+    } catch {
+      observe("foreign", "threw")
+    }
+    try {
+      observe("markerApp", markerAppId(`${MARKER_PREFIX}${input.otherAppId}`))
+    } catch {
+      observe("markerApp", "threw")
+    }
+    try {
+      observe("markerUnrelated", markerAppId("unrelated-key"))
+    } catch {
+      observe("markerUnrelated", "threw")
+    }
+  },
+  check: (_input, trace, expected) => checkAll("E4", trace, expected),
+  calibrations: [
+    {
+      name: "foreign-app-missed",
+      law: "E4",
+      history: { constructed: "foreign" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "foreign" ? { checkpoint: entry.checkpoint, value: undefined } : entry
+        )
+    },
+    {
+      name: "malformed-key-accepted",
+      law: "E4",
+      history: { constructed: "own-only" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "foreign" ? { checkpoint: entry.checkpoint, value: "A" } : entry
         )
     }
   ]

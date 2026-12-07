@@ -13,6 +13,8 @@
 
 > **Superseded for the security posture (#112).** The "in-tab demo, no security boundary, do not use real data" posture is replaced by the local-first framing in [`docs/designs/browser-in-tab-threat-model.md`](./browser-in-tab-threat-model.md): the device user owns the data, the origin is the trust boundary, and the runtime does not isolate same-origin code from the user. The concrete exposures (XSS, bearer token, database, signing secret) are unchanged. Do not load untrusted scripts into the origin. Lines below that say "not for production data" or describe the old banner are historical.
 
+> **Superseded for multiple apps per origin (#111).** The "one Mira app per origin" lines below are replaced by [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md): several PGlite databases can share an origin with per-database locks, while SQLite OPFS stays one open database per origin behind its origin-wide lock.
+
 ## Overview
 
 This document settles the browser scope for Mira. The author has chosen server-in-browser with a minimal first slice. The evidence in the six Goldfish reports changes what "minimal" can mean, so this revision narrows the capability to an **in-tab backend**: a Mira app that runs its routes and SQLite database inside one Chromium tab, owned by the page, with no network listener and no security boundary against the device user.

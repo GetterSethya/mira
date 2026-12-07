@@ -254,7 +254,10 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   const detection = config.evictionDetection ?? "on"
   const readyTimeoutMs = config.readyTimeoutMs ?? READY_TIMEOUT_MS
   const disposeTimeoutMs = config.disposeTimeoutMs ?? DISPOSE_TIMEOUT_MS
-  const plan = config.database === undefined ? undefined : planBrowserDatabase(config.database)
+  const plan =
+    config.database === undefined
+      ? undefined
+      : planBrowserDatabase({ ...config.database, databaseName })
   const adapter = plan?.eviction
 
   const lock = plan === undefined ? undefined : () => acquireDatabaseLock(plan.lockName)
