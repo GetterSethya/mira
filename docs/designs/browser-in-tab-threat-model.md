@@ -6,18 +6,18 @@
 - **Issue:** [#112](https://github.com/GetterSethya/mira/issues/112)
 - **Parent:** [#39](https://github.com/GetterSethya/mira/issues/39)
 - **Related:** [#32](https://github.com/GetterSethya/mira/issues/32), [#90](https://github.com/GetterSethya/mira/issues/90), [#92](https://github.com/GetterSethya/mira/issues/92), [#108](https://github.com/GetterSethya/mira/issues/108), [#109](https://github.com/GetterSethya/mira/issues/109), [#111](https://github.com/GetterSethya/mira/issues/111)
-- **Evidence:** `.egm/browser-threat-model-2026-12-07/` holds the draft, the isolation spike, and the raw probe output.
+- **Evidence:** `.egm/browser-threat-model-2026-12-07/` (local-only, gitignored) holds the draft, the isolation spike, and the raw probe output. The spike results are summarized inline below.
 
 --------------------------------------------------------------------------------
 
 ## Overview
 
 The browser runtime is an in-tab backend, not a server. The page, the request
-worker, the SQLite worker, the database, and the JWT signing secret share one
-origin. There is no trust boundary between them and none against the device
-user. This record states the threat model, lists what each asset exposes, and
-evaluates the three isolation options in the issue: Storage Buckets, partitioned
-origins, and a separate origin.
+worker, the SQLite worker in OPFS mode, the database, and the JWT signing secret
+share one origin. There is no trust boundary between them and none against the
+device user. This record states the threat model, lists what each asset exposes,
+and evaluates the three isolation options in the issue: Storage Buckets,
+partitioned origins, and a separate origin.
 
 The conclusion: none of the storage options is a security boundary against
 same-origin script. A separate origin is the only real boundary, and it is a
@@ -27,7 +27,8 @@ follow-up, not part of the in-tab demo.
 
 Assets:
 
-- The SQLite WASM database in OPFS, or the PGlite store in IndexedDB.
+- The SQLite WASM database in OPFS, the PGlite store in IndexedDB, or a memory
+  preset's in-worker data.
 - The uploaded file bytes under `files/<appId>/`.
 - The JWT signing secret in the `_config` table next to the data.
 - The bearer token held in page memory.
@@ -51,11 +52,11 @@ Actors:
 
 | Asset | Same-origin script | Device user | Another app user | Cross-origin attacker |
 |---|---|---|---|---|
-| Database (OPFS or IndexedDB) | Read, write, delete | Read, write, delete | Only through rules | No |
+| Database (OPFS, IndexedDB, or memory) | Read, write, delete | Read, write, delete | Only through rules | No |
 | File bytes | Read, write, delete | Read, write, delete | Through the view rule and a short-lived file token | No |
 | Signing secret | Read and mint any token | Read | No | No |
 | Bearer token | Read while in memory | Read | No | No |
-| Password | Read while typed or sent | Read | No | No |
+| Password | Read in the page before submission | Read | No | No |
 | Telemetry | Read, write | Read, write | No | No |
 
 - The bridge is a `MessagePort` the page creates. There is no `window` message
@@ -87,8 +88,9 @@ contents, and delete them. See `spikes/isolation.md`.
 - **Boundary gained:** none against same-origin script. Cookies and
   `localStorage` are not bucketed at all; the in-tab backend uses bearer auth,
   not cookies, but a host page may store other state there.
-- **Real use:** separate eviction and quota for the database, files, and
-  telemetry, and `setExpires` for temporary data.
+- **Real use:** separate organization and eviction for the database, files, and
+  telemetry, and `setExpires` for temporary data. The probe reported the same
+  origin quota for a bucket, so do not promise separate quota.
 - **Recommendation:** do not present it as isolation. It is an organizational
   and eviction tool. No security follow-up.
 
@@ -107,7 +109,9 @@ conclude whether a production Chrome does. The docs do not promise partitioning.
 Partitioning cannot help against XSS in the app's own page: the page and its
 workers are first-party on one origin and share one partition.
 
-- **Boundary gained:** against cross-site embeds, not against same-origin code.
+- **Boundary intended:** the platform aims to isolate cross-site embeds, but
+  this harness observed none and this app does not rely on it. It gives no
+  boundary against same-origin code.
 - **Recommendation:** no. Related mechanisms (`Origin-Agent-Cluster`,
   COOP/COEP cross-origin isolation) address Spectre-style side channels and
   window isolation, not same-origin storage access. They are not a substitute
@@ -117,17 +121,23 @@ workers are first-party on one origin and share one partition.
 
 Serve the backend (the worker, database, and signing secret) from a different
 origin than the page that renders app content. A dedicated worker must be
-same-origin with its document, so this means a cross-origin iframe hosting the
-backend, or serving the whole app from a second origin, with a `postMessage`
-channel between page and backend.
+same-origin with its document, so this means a host document on the second
+origin that the user-facing page embeds in a cross-origin iframe, with a
+`postMessage` channel between page and backend. Moving the whole app, including
+the rendering page, to one second origin gains nothing: page and backend would
+still share an origin.
 
 - **Boundary gained:** a real same-origin-policy boundary. XSS in the page
   cannot read the database or the signing secret, cannot mint a token directly,
   and cannot delete the store.
 - **What it does not fix:** the page still holds a channel to the backend, so
-  XSS can call the API as the signed-in user (a confused deputy). It also needs
-  a second HTTPS origin with its own CSP and `frame-ancestors` policy, which the
-  in-tab demo does not have, and it complicates the file and token flows.
+  XSS can call the API as the signed-in user (a confused deputy). The backend
+  iframe must validate `event.origin` on every message, scope `frame-ancestors`
+  to the app origin, avoid `document.domain` relaxation, and keep the bearer
+  token inside the iframe; otherwise a hostile page with a window handle can
+  drive it and read the token. It also needs a second HTTPS origin with its own
+  CSP, which the in-tab demo does not have, and it complicates the file and
+  token flows.
 - **Recommendation:** the only option that is a genuine boundary. Record it as
   a follow-up for a hosted deployment, not for the in-tab demo.
 
@@ -140,10 +150,17 @@ channel between page and backend.
 3. If Mira ever ships a hosted browser deployment with real data, open a
    follow-up to host the backend on its own origin behind a cross-origin
    iframe, and document the confused-deputy limit. The first step is a spike
-   proving a cross-origin iframe can host the request worker and the bridge.
+   proving a cross-origin iframe can host the request worker and move
+   page-to-backend messaging to a page-to-iframe `postMessage` channel.
    The constraints are a second HTTPS origin, a `postMessage` channel, and the
-   file and token flows. The acceptance test is that XSS in the page cannot
-   read the signing secret or the database.
+   file and token flows. The backend origin must send a CSP that allows its
+   worker and WASM, and a `frame-ancestors` policy that permits the host page
+   origin; the guide's tested `frame-ancestors 'none'` cannot be reused. The
+   acceptance test has parts: (a) XSS in the page has no direct handle on the
+   signing secret, OPFS, or IndexedDB; (b) XSS can reach data only through the
+   authenticated API, which is the documented confused-deputy limit; (c) XSS
+   cannot mint a token, delete the store, or obtain the bearer token. Add a
+   negative check for direct storage access so the gate is testable.
 
 ## Limits
 
