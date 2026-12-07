@@ -570,7 +570,9 @@ const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
   "unrelated-key",
   `${MARKER_PREFIX}A`,
   `${MARKER_PREFIX}${input.appId}`,
-  ...(input.includeOther ? [`${MARKER_PREFIX}${input.otherAppId}`] : [])
+  ...(input.includeOther
+    ? [`${MARKER_PREFIX}${input.otherAppId}`, `${MARKER_PREFIX}ac-c`]
+    : [])
 ]
 
 const foreignModel = (input: ForeignHistory): string | undefined =>
@@ -588,10 +590,11 @@ oracleProperty({
       "For every app id, other app id, and marker-key list, the first valid marker key for a " +
       "different app is that app's id, and own, unrelated, and malformed keys are not foreign. " +
       "markerAppId returns the suffix only for a valid app id after the marker prefix.",
-    authority: "docs/designs/browser-opfs-eviction.md#reset-sequence and issue #111.",
+    authority: "docs/designs/browser-multi-app-origin.md#decision and #laws.",
     limits:
       "The oracle owns the pure key rule over enumerated keys. Storage enumeration in the page " +
-      "and the Reset executor are unit and Chrome e2e limits."
+      "and the Reset executor are unit and Chrome e2e limits. The work bound is part of the " +
+      "law: the scan stops at the first foreign marker, so extra site evaluations are a breach."
   },
   owns: [
     "src/storage/eviction-policy.ts#foreignMarkerAppId",
@@ -653,7 +656,10 @@ oracleProperty({
   model: (input) => ({
     foreign: foreignModel(input),
     markerApp: input.otherAppId,
-    markerUnrelated: undefined
+    markerUnrelated: undefined,
+    markerUpper: undefined,
+    markerLong: undefined,
+    markerEmpty: undefined
   }),
   driver: (input, observe) => {
     observe("reach", foreignReach(input))
@@ -679,8 +685,13 @@ oracleProperty({
               setItem: () => undefined,
               removeItem: () => undefined
             }
+    const emptyStorage: StorageLike = {
+      getItem: () => null,
+      setItem: () => undefined,
+      removeItem: () => undefined
+    }
     try {
-      observe("foreign", foreignMarkerAppId([storage], input.appId))
+      observe("foreign", foreignMarkerAppId([emptyStorage, storage], input.appId))
     } catch {
       observe("foreign", "threw")
     }
@@ -691,6 +702,9 @@ oracleProperty({
     }
     try {
       observe("markerUnrelated", markerAppId("unrelated-key"))
+      observe("markerUpper", markerAppId(`${MARKER_PREFIX}A`))
+      observe("markerLong", markerAppId(`${MARKER_PREFIX}${"a".repeat(33)}`))
+      observe("markerEmpty", markerAppId(MARKER_PREFIX))
     } catch {
       observe("markerUnrelated", "threw")
     }

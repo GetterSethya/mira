@@ -7,6 +7,8 @@
 - **Related:** [#108](https://github.com/GetterSethya/mira/issues/108), [#111](https://github.com/GetterSethya/mira/issues/111), [#112](https://github.com/GetterSethya/mira/issues/112)
 - **Evidence:** `.egm/browser-109-cross-tab-2026-12-06/`
 
+> **Superseded lock default (#111).** `browserPglite` no longer sets an origin-wide lock by default; the plan derives `mira-browser-db-<databaseName>` for `pglite-idb`. See [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md).
+
 ## Goal
 
 Make the PGlite browser preset's cross-tab and split-store behavior explicit:

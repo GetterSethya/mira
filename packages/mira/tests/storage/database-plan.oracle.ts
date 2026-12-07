@@ -86,7 +86,7 @@ const descriptorArb: fc.Arbitrary<DescriptorHistory> = fc.record({
 })
 
 const databaseNameArb: fc.Arbitrary<string> = fc
-  .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 1, maxLength: 8 })
+  .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 1, maxLength: 64 })
   .map(
     (chars) => chars.join(""),
     (value) => {
@@ -549,22 +549,28 @@ oracleProperty({
 interface LockHistory {
   readonly kind: BrowserDatabaseKind
   readonly explicitLock: boolean
+  readonly useName: boolean
   readonly databaseName: string
 }
 
 const lockArb: fc.Arbitrary<LockHistory> = fc.record({
-  kind: kindArb,
+  kind: fc.oneof(kindArb, fc.constantFrom("pglite-custom")),
   explicitLock: fc.boolean(),
+  useName: fc.boolean(),
   databaseName: databaseNameArb
 })
 
 const lockReach = (input: LockHistory) =>
-  input.explicitLock ? "explicit" : input.kind === "pglite-idb" ? "derived-pglite" : "origin-default"
+  input.explicitLock
+    ? "explicit"
+    : input.kind === "pglite-idb" && input.useName
+      ? "derived-pglite"
+      : "origin-default"
 
 const lockModel = (input: LockHistory) =>
   input.explicitLock
     ? "custom-lock"
-    : input.kind === "pglite-idb"
+    : input.kind === "pglite-idb" && input.useName
       ? `mira-browser-db-${input.databaseName}`
       : "mira-browser-db"
 
@@ -572,12 +578,11 @@ oracleProperty({
   id: "browser-database/lock-name",
   law: {
     statement:
-      "For every browser database kind, explicit lock choice, and valid database name, " +
-      "planBrowserDatabase uses the explicit lock when given, mira-browser-db-<name> for a " +
-      "pglite-idb database without one, and the origin-wide mira-browser-db otherwise.",
-    authority:
-      "docs/designs/browser-database-presets.md#decision and the Chrome 158 multi-database " +
-      "spike for issue #111.",
+      "For every browser database kind (builtin or custom), explicit lock choice, supplied-or-" +
+      "missing database name, and valid database name, planBrowserDatabase uses the explicit " +
+      "lock when given, mira-browser-db-<name> for a pglite-idb database with a name and no " +
+      "explicit lock, and the origin-wide mira-browser-db otherwise.",
+    authority: "docs/designs/browser-multi-app-origin.md#decision.",
     limits:
       "The oracle owns the pure name rule. Web Lock acquisition and tab contention are unit " +
       "and Chrome e2e limits."
@@ -596,6 +601,7 @@ oracleProperty({
           ...base,
           kind: "pglite-idb",
           explicitLock: true,
+          useName: true,
           databaseName: "a.b"
         })
       },
@@ -606,6 +612,40 @@ oracleProperty({
           ...base,
           kind: "pglite-idb",
           explicitLock: false,
+          useName: true,
+          databaseName: "a.b"
+        })
+      },
+      {
+        name: "long-name",
+        enters: ["derived-pglite"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "pglite-idb",
+          explicitLock: false,
+          useName: true,
+          databaseName: "a".repeat(64)
+        })
+      },
+      {
+        name: "no-name",
+        enters: ["origin-default"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "pglite-idb",
+          explicitLock: false,
+          useName: false,
+          databaseName: "a.b"
+        })
+      },
+      {
+        name: "custom-kind",
+        enters: ["origin-default"],
+        build: (base: LockHistory): LockHistory => ({
+          ...base,
+          kind: "pglite-custom",
+          explicitLock: false,
+          useName: true,
           databaseName: "a.b"
         })
       },
@@ -616,6 +656,7 @@ oracleProperty({
           ...base,
           kind: "sqlite-wasm-opfs",
           explicitLock: false,
+          useName: true,
           databaseName: "a.b"
         })
       }
@@ -626,7 +667,7 @@ oracleProperty({
     observe("reach", lockReach(input))
     const plan = planBrowserDatabase({
       kind: input.kind,
-      databaseName: input.databaseName,
+      ...(input.useName ? { databaseName: input.databaseName } : {}),
       ...(input.explicitLock ? { lockName: "custom-lock" } : {})
     })
     observe("lockName", plan.lockName)
@@ -670,7 +711,21 @@ oracleProperty({
   owns: ["src/browser/database-plan.ts#planBrowserDatabase"],
   histories: {
     arbitrary: fc.record({
-      databaseName: fc.constantFrom("", "A", "a b", "a/b", "a".repeat(65), "a!b")
+      databaseName: fc.oneof(
+        fc.constantFrom("", "A", "a b", "a/b", "a!b"),
+        fc
+          .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 64, maxLength: 64 })
+          .map(
+            (chars) => `${chars.join("")}!`,
+            (value) => value.slice(0, -1).split("")
+          ),
+        fc
+          .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 65, maxLength: 70 })
+          .map(
+            (chars) => chars.join(""),
+            (value) => value.split("")
+          )
+      )
     }),
     runs: 10,
     fixedSeeds: [20261207],

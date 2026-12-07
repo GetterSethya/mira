@@ -111,6 +111,10 @@ const verifyMode = search.get("verify") === "1"
 const schemaParam = search.get("schema")
 const dbParam = search.get("db")
 const DB_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
+const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
+const appIdParam = search.get("appId")
+const demoAppId =
+  appIdParam !== null && APP_ID_PATTERN.test(appIdParam) ? appIdParam : "example-browser"
 const safeDbParam = dbParam !== null && DB_NAME_PATTERN.test(dbParam) ? dbParam : null
 const safeSchema =
   schemaParam === "v1" || schemaParam === "v2" || schemaParam === "broken" ? schemaParam : "manual"
@@ -848,7 +852,7 @@ const boot = async () => {
 
   try {
     const created = await createBrowserClient({
-      appId: verifyMode ? (search.get("appId") ?? "example-browser") : "example-browser",
+      appId: demoAppId,
       databaseName,
       evictionDetection: verifyMode ? "off" : "on",
       requestWorkerUrl,

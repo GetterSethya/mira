@@ -115,7 +115,8 @@ failure also shows `storageWarning` while the app serves. The marker is a
 same-origin heuristic, not integrity evidence. A partial eviction, a browser that
 clears OPFS and both web storages together, a database evicted before this feature
 shipped, and an in-session eviction can go undetected. Several PGlite apps and
-databases can share an origin, each with its own marker and lock; SQLite OPFS
+databases can share an origin: each app id gets its own marker and each database
+name its own lock. SQLite OPFS
 keeps one open database per origin, and a SQLite Reset refuses while another
 app's marker exists because the OPFS pool is shared.
 
@@ -234,8 +235,9 @@ pnpm --filter mira-example-browser multi-app
 ```
 
 The script boots two PGlite databases with distinct app ids side by side, checks
-that each holds its own per-database lock, and proves a second tab of the first
+that each holds its own per-database lock and marker, and proves a second tab of the first
 database is refused. SQLite OPFS stays one open database per origin (#111).
+Run `build` first; the script serves `dist/`.
 
 ## File quota smoke
 

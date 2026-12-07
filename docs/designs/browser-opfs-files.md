@@ -8,6 +8,8 @@
 - **Scope amendment:** this design moves file uploads into the in-tab browser backend. `docs/designs/browser-runtime-scope.md` excluded them from v1; that document gets a superseded-by-#90 banner for files.
 - **Evidence:** the local EGM artifact directory `.egm/browser-opfs-files-2026-12-04/` holds the concepts brief, the spike report, and the review reports. They are not committed; the measurements they produced are summarized here.
 
+> **Superseded for multiple apps per origin (#111).** Lines below that keep one app per origin are replaced by [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md).
+
 ## Overview
 
 The in-tab browser backend runs a Mira app inside one Chromium tab. A dedicated request worker serves the generated HTTP routes; a dedicated SQLite worker owns the OPFS database. The backend currently refuses every file operation: `BrowserStorage` dies with a `FileStorageError`, `createBrowserApp` rejects any collection with a file field, and the router mounts no `/api/files/*` route.

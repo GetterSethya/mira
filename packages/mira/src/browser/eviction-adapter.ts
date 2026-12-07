@@ -312,7 +312,8 @@ const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undef
   if (refusal === "foreign-app") {
     return (
       `Another app ("${foreignAppId ?? "unknown"}") has a marker on this origin; ` +
-      "a SQLite Reset would delete the shared OPFS pool. Reload instead."
+      "a SQLite Reset would delete the shared OPFS pool. " +
+      "Open the other app and reset or clear its data, or clear this site's data, then reload."
     )
   }
   if (refusal === "version") {

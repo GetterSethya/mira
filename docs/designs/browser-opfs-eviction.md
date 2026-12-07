@@ -8,6 +8,8 @@
 - **Related:** [#88](https://github.com/GetterSethya/mira/issues/88), [#90](https://github.com/GetterSethya/mira/issues/90)
 - **Evidence:** the local EGM artifact directory `.egm/browser-92-eviction-2026-12-04/` holds the concepts brief, the design draft, spikes S1 to S5, the Goldfish reports, and the council record. They are not committed; the measurements they produced are summarized here.
 
+> **Superseded for multiple apps per origin (#111).** Lines below that keep one app per origin are replaced by [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md), including the Reset guard for a shared OPFS pool.
+
 --------------------------------------------------------------------------------
 
 ## Overview

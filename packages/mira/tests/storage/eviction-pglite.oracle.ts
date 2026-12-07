@@ -1520,7 +1520,9 @@ oracleProperty({
       "authorization still describes the store, and otherwise names version, instance, state, or " +
       "foreign-app. A foreign store or a known foreign marker kind is state; another app's marker " +
       "blocks a SQLite Reset because its database shares the OPFS pool.",
-    authority: "docs/designs/browser-pglite-eviction.md#reset and #decisions.",
+    authority:
+      "docs/designs/browser-pglite-eviction.md#reset and #decisions; " +
+      "docs/designs/browser-multi-app-origin.md#decision.",
     limits:
       "The executor order, the lock, and IndexedDB delete are unit and Chrome limits. This law owns the pure authorization."
   },

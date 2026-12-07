@@ -17,8 +17,9 @@
   (`mira-browser-db-<name>`). Different databases boot side by side; two tabs of
   one database still exclude each other.
 - **SQLite OPFS: one open database per origin.** The driver's access-handle pool
-  is shared and exclusive, and its lock stays origin-wide (`mira-browser-db`), so
-  a second tab gets the documented blocked state instead of a boot timeout.
+  is shared and exclusive, and its lock stays origin-wide (`mira-browser-db`). A
+  second tab fails immediately with `BrowserLockUnavailableError` ("already open
+  in another tab") and starts no workers.
 - **One app id names one logical database.** The marker stays per app
   (`mira:opfs-initialized:<appId>`), and files stay under `files/<appId>/`.
 - **A SQLite Reset refuses while another app's marker exists.** It names that app
@@ -31,8 +32,11 @@
 
 - Two SQLite OPFS apps in two tabs: the second failed to boot
   (`BrowserBootError: The request worker did not become ready within 20000 ms`).
-  The OPFS pool directory holds opaque pooled filenames, not database names, so
-  a SQLite database cannot be probed or deleted individually.
+  The spike used explicit per-database verification locks, which bypassed the
+  origin-wide lock and exposed the shared OPFS pool limit directly; a normal
+  boot is refused earlier by that lock. The OPFS pool directory holds opaque
+  pooled filenames, not database names, so a SQLite database cannot be probed
+  or deleted individually.
 - Two PGlite apps with distinct app ids and database names both reached
   `Ready (PGlite, IndexedDB)` with two IndexedDB stores.
 
@@ -50,5 +54,10 @@
 
 - SQLite eviction detection stays origin-wide: while one SQLite app exists, a
   second SQLite app's database presence cannot be its own signal.
+- Cross-family exclusion is checked by the boot probes, not by a shared lock:
+  simultaneous first boots of a SQLite and a PGlite app in two tabs can race.
+  Open one family first.
+- Recovery from a refused SQLite Reset: open the other app and reset or clear
+  its data, or clear this site's data, then reload.
 - Cross-family coexistence (SQLite plus PGlite on one origin) is not supported.
 - The Chrome proof is Chromium-only, as the browser slice is.
