@@ -53,6 +53,18 @@ function makeTestClient() {
   })
 }
 
+const makeMockQC = () => {
+  const calls: Array<{ queryKey: QueryKey }> = []
+  return {
+    calls,
+    qc: {
+      invalidateQueries: (opts: { queryKey: QueryKey }) => {
+        calls.push(opts)
+      }
+    }
+  }
+}
+
 describe("ActionKeys", () => {
   it("has the correct constant values", () => {
     expect(ActionKeys.GetList).toBe("getList")
@@ -160,24 +172,14 @@ describe("createCollectionAdapter / collectionAdapter", () => {
   })
 
   it("invalidateAll calls invalidateQueries with collection key", () => {
-    const calls: Array<{ queryKey: QueryKey }> = []
-    const mockQC = {
-      invalidateQueries: (opts: { queryKey: QueryKey }) => {
-        calls.push(opts)
-      }
-    }
-    adapted.invalidateAll(mockQC)
+    const { calls, qc } = makeMockQC()
+    adapted.invalidateAll(qc)
     expect(calls[0]).toEqual({ queryKey: ["posts"] })
   })
 
   it("invalidateOne calls invalidateQueries with [name, GetOne, id]", () => {
-    const calls: Array<{ queryKey: QueryKey }> = []
-    const mockQC = {
-      invalidateQueries: (opts: { queryKey: QueryKey }) => {
-        calls.push(opts)
-      }
-    }
-    adapted.invalidateOne(mockQC, "rec-1")
+    const { calls, qc } = makeMockQC()
+    adapted.invalidateOne(qc, "rec-1")
     expect(calls[0]).toEqual({ queryKey: ["posts", ActionKeys.GetOne, "rec-1"] })
   })
 

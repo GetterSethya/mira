@@ -88,6 +88,11 @@ const [Users, PublicDocs, ProtectedDocs, MixedDocs] = applyRulesToCollections(
 
 const JWT_SECRET = "test-file-serve-secret"
 const ALL_COLLECTIONS = [Users, PublicDocs, ProtectedDocs, SecretDocs, MixedDocs]
+const serveCollections = Effect.flatMap(
+  HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
+  HttpServer.serveEffect()
+)
+
 
 const AppConfigTest = Layer.succeed(AppConfig, AppConfig.of({
   appName: "test",
@@ -257,7 +262,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
   it.effect("returns 404 for unknown collection", () =>
     Effect.gen(function* () {
       yield* setupTables
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get("/api/files/no_such_collection/some-id/file.jpg")
       assert.strictEqual(res.status, 404)
     }).pipe(Effect.provide(testLayer))
@@ -266,7 +271,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
   it.effect("returns 404 when record does not exist", () =>
     Effect.gen(function* () {
       yield* setupTables
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get("/api/files/public_docs/nonexistent-id/file.jpg")
       assert.strictEqual(res.status, 404)
     }).pipe(Effect.provide(testLayer))
@@ -276,7 +281,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/wrong-file.jpg`)
       assert.strictEqual(res.status, 404)
     }).pipe(Effect.provide(testLayer))
@@ -286,7 +291,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/${TEST_FILE_KEY}`)
       assert.strictEqual(res.status, 200)
       assert.ok(res.headers["content-type"]?.includes("image/jpeg"))
@@ -297,7 +302,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("protected_docs", "Protected Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/protected_docs/${id}/${TEST_FILE_KEY}`)
       assert.strictEqual(res.status, 403)
     }).pipe(Effect.provide(testLayer))
@@ -307,7 +312,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("protected_docs", "Protected Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(
         `/api/files/protected_docs/${id}/${TEST_FILE_KEY}?token=not-a-jwt`
       )
@@ -320,7 +325,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
       yield* setupTables
       const userId = yield* seedUser("dave@example.com", "pass")
       const id = yield* seedRecord("protected_docs", "Protected Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const wrongToken = yield* signFileToken(
         { sub: userId, col: "users", filecol: "public_docs" },
         JWT_SECRET
@@ -337,7 +342,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
       yield* setupTables
       const userId = yield* seedUser("eve@example.com", "pass")
       const id = yield* seedRecord("protected_docs", "Protected Doc", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const fileToken = yield* signFileToken(
         { sub: userId, col: "users", filecol: "protected_docs" },
         JWT_SECRET
@@ -355,7 +360,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
       yield* setupTables
       const userId = yield* seedUser("frank@example.com", "pass")
       const id = yield* seedRecord("secret_docs", "Top Secret", TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const fileToken = yield* signFileToken(
         { sub: userId, col: "users", filecol: "secret_docs" },
         JWT_SECRET
@@ -371,7 +376,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", IO_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/${IO_FILE_KEY}`)
       const text = yield* res.text
       assert.strictEqual(res.status, 502)
@@ -383,7 +388,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", QUOTA_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/${QUOTA_FILE_KEY}`)
       const text = yield* res.text
       assert.strictEqual(res.status, 507)
@@ -395,7 +400,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", MISSING_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/${MISSING_FILE_KEY}`)
       assert.strictEqual(res.status, 404)
     }).pipe(Effect.provide(testLayer))
@@ -405,7 +410,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
     Effect.gen(function* () {
       yield* setupTables
       const id = yield* seedRecord("public_docs", "Doc", HTML_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
       const res = yield* HttpClient.get(`/api/files/public_docs/${id}/${HTML_FILE_KEY}`)
       assert.strictEqual(res.status, 200)
       assert.ok(res.headers["content-type"]?.includes("text/html"))
@@ -435,7 +440,7 @@ describe("GET /api/files/:collection/:id/:filename", () => {
       yield* setupTables
       const userId = yield* seedUser("grace@example.com", "pass")
       const id = yield* seedMixedRecord("Mixed Doc", TEST_FILE_KEY, TEST_FILE_KEY)
-      yield* Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))), HttpServer.serveEffect())
+      yield* serveCollections
 
       const withoutToken = yield* HttpClient.get(`/api/files/mixed_docs/${id}/${TEST_FILE_KEY}`)
       assert.strictEqual(withoutToken.status, 403)

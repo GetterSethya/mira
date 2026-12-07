@@ -3,7 +3,9 @@ import { Effect, Layer } from "effect"
 import { expect } from "vitest"
 
 import { NodeCryptoLayer } from "@/crypto/index.js"
+import { SqliteDatabase } from "@/databases/sqlite.js"
 import { makeTelemetryLayerForClient } from "@/telemetry/core.js"
+import { makeSqlTelemetryStoreLayer } from "@/telemetry/sql-store.js"
 import {
   type TelemetryLogEntry,
   type TelemetrySpanEntry,
@@ -76,7 +78,10 @@ const layerFor = (store: TelemetryStoreShape) =>
 describe("TelemetryStore boundary", () => {
   it.effect("builds and closes without SQL", () => {
     const fake = makeFakeStore()
-    return Effect.void.pipe(Effect.provide(layerFor(fake.store)))
+    return Effect.gen(function* () {
+      const store = yield* TelemetryStore
+      expect(store).toBe(fake.store)
+    }).pipe(Effect.provide(layerFor(fake.store)))
   })
 
   it.effect("delivers logs and spans without SQL", () => {
@@ -111,7 +116,6 @@ describe("TelemetryStore boundary", () => {
   })
 
   it.effect("deduplicates a re-flushed batch by id", () => {
-    const fake = makeFakeStore()
     const entry: TelemetryLogEntry = {
       id: "same-id",
       level: "INFO",
@@ -123,9 +127,19 @@ describe("TelemetryStore boundary", () => {
     }
 
     return Effect.gen(function* () {
-      yield* fake.store.appendLogs([entry])
-      yield* fake.store.appendLogs([entry])
-      expect(fake.logs.size).toBe(1)
-    })
+      const store = yield* TelemetryStore
+      yield* store.appendLogs([entry])
+      yield* store.appendLogs([entry])
+      const read = store.read
+      if (read === null) return yield* Effect.die("telemetry store read surface is null")
+      const page = yield* read.listLogs({ limit: 10, after: null, filter: null, traceId: null })
+      expect(page.items.map((row) => row.id)).toEqual(["same-id"])
+    }).pipe(
+      Effect.provide(
+        makeSqlTelemetryStoreLayer({ dedicated: false }).pipe(
+          Layer.provide(SqliteDatabase({ filename: ":memory:" }).layer)
+        )
+      )
+    )
   })
 })

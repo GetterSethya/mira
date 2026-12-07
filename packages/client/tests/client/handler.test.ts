@@ -15,7 +15,7 @@ describe("ClientHandler", () => {
   it("raw() rejects with MiraError on failure", async () => {
     const effect = Effect.fail(new MiraError({ status: 404, body: { error: "not_found" } }))
     const handler = makeClientHandler(effect)
-    await expect(handler.raw()).rejects.toThrow()
+    await expect(handler.raw()).rejects.toMatchObject({ _tag: "MiraError", status: 404 })
   })
 
   it("toEffect() returns an Effect (does not run it)", () => {

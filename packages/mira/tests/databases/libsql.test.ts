@@ -19,6 +19,7 @@ import { Migrator, MigratorLive } from "@/migrator/migrator.js"
 import { NodePlatform } from "@/platforms/node.js"
 import { LocalFileStorage } from "@/storage/local-preset.js"
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
+import { TelemetryFlush } from "@/telemetry/core.js"
 import { TelemetryStore } from "@/telemetry/store.js"
 
 function closeEffect<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, never> {
@@ -503,7 +504,7 @@ describe("libSQL app and HTTP behavior", () => {
         const store = yield* TelemetryStore
         yield* Effect.logInfo("libsql-telemetry-log")
         yield* Effect.void.pipe(Effect.withSpan("libsql-telemetry-span"))
-        yield* delay(150)
+        yield* (yield* TelemetryFlush).flush
 
         const read = store.read
         if (read === null) throw new Error("expected telemetry read store")
@@ -573,15 +574,23 @@ describe("libSQL app and HTTP behavior", () => {
     const program = Effect.gen(function* () {
       const store = yield* TelemetryStore
       yield* Effect.logInfo("interval-libsql-log")
-      yield* delay(300)
       const read = store.read
       if (read === null) throw new Error("expected telemetry read store")
-      const logs = yield* read.listLogs({
+      let logs = yield* read.listLogs({
         limit: 100,
         after: null,
         filter: null,
         traceId: null
       })
+      for (let attempt = 0; attempt < 40 && !logs.items.some((row) => row.message === "interval-libsql-log"); attempt++) {
+        yield* delay(10)
+        logs = yield* read.listLogs({
+          limit: 100,
+          after: null,
+          filter: null,
+          traceId: null
+        })
+      }
       expect(logs.items.some((row) => row.message === "interval-libsql-log")).toBe(true)
     }).pipe(Effect.provide(app.buildServiceLayer()), Effect.scoped)
 

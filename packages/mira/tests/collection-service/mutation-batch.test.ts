@@ -64,7 +64,7 @@ import { NodePlatform } from "@/platforms/node.js"
 import { RepositoryLive } from "@/repository/repository.js"
 import type { Repository } from "@/repository/repository.js"
 import { LocalFileStorage } from "@/storage/index.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 import type { AuthService } from "@/http/auth.js"
 import type { Dialect as DialectService, TransactionProbeStrategy } from "@/dialect/dialect.js"
 import type { FileStorage as FileStorageService } from "@/storage/storage.js"
@@ -75,17 +75,6 @@ import { makeConsoleTracer } from "@/telemetry/tracer.js"
 // Shared test scaffolding
 // ---------------------------------------------------------------------------
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const DialectTest = Layer.succeed(Dialect, sqliteDialect)

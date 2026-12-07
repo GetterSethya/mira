@@ -15,7 +15,7 @@ import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { RepositoryLive } from "@/repository/repository.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/index.js"
 import { rateLimitTestLayer } from "@tests/_rate-limit.js"
 
@@ -102,17 +102,6 @@ const AppConfigTest = Layer.succeed(
   })
 )
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const DialectTest = Layer.succeed(Dialect, sqliteDialect)

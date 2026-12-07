@@ -5,7 +5,6 @@ import { Headers, HttpClient, HttpClientResponse } from "effect/http"
 import type { HttpClientRequest } from "effect/http"
 import { describe, expect, it } from "vitest"
 
-import { MiraError } from "@/client/errors.js"
 import { createMiraClient } from "@/client/factory.js"
 
 const Tasks = {
@@ -65,8 +64,10 @@ describe("createMiraClient transport", () => {
       tasks: Tasks
     })
 
-    await expect(client.tasks.getList().raw()).rejects.toBeInstanceOf(MiraError)
-    await expect(client.tasks.getList().raw()).rejects.toMatchObject({ status: 403 })
+    await expect(client.tasks.getList().raw()).rejects.toMatchObject({
+      _tag: "MiraError",
+      status: 403
+    })
   })
 
   it("returns undefined for 204", async () => {

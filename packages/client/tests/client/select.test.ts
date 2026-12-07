@@ -73,45 +73,38 @@ describe("option property types", () => {
     expectTypeOf<GetOneOptions<PostFields>["expand"]>().toEqualTypeOf<
       ReadonlyArray<RelationKeys<PostFields>> | undefined
     >()
-    expect(true).toBe(true)
   })
 })
 
 describe("SelectableKeys", () => {
   it("excludes hidden fields on base collections", () => {
     expectTypeOf<SelectableKeys<PostFields>>().toEqualTypeOf<"title" | "body" | "views" | "author">()
-    expect(true).toBe(true)
   })
 
   it("excludes hidden extra fields on auth collections", () => {
     expectTypeOf<SelectableKeys<UserFields>>().toEqualTypeOf<"email" | "emailVerified" | "displayName">()
-    expect(true).toBe(true)
   })
 
   it("covers view collection fields", () => {
     expectTypeOf<SelectableKeys<SummaryFields>>().toEqualTypeOf<"id" | "seqId" | "title" | "body">()
-    expect(true).toBe(true)
   })
 })
 
 describe("WithSelect", () => {
   it("undefined select resolves to the full WithExpand type", () => {
     expectTypeOf<WithSelect<PostFields, undefined, []>>().toEqualTypeOf<WithExpand<PostFields, []>>()
-    expect(true).toBe(true)
   })
 
   it("select narrows to selected + system fields", () => {
     expectTypeOf<WithSelect<PostFields, ["title"], []>>().toEqualTypeOf<
       Pick<InferRecord<PostFields>, "id" | "created" | "updated" | "title">
     >()
-    expect(true).toBe(true)
   })
 
   it("empty select narrows to system fields only", () => {
     expectTypeOf<WithSelect<PostFields, [], []>>().toEqualTypeOf<
       Pick<InferRecord<PostFields>, "id" | "created" | "updated">
     >()
-    expect(true).toBe(true)
   })
 
   it("select + expand keeps the local id column and the expand prop", () => {
@@ -120,7 +113,6 @@ describe("WithSelect", () => {
     expectTypeOf<Data["author"]>().toEqualTypeOf<string>()
     expectTypeOf<Data["expand"]["author"]["name"]>().toEqualTypeOf<string>()
     expectTypeOf<keyof Data>().toEqualTypeOf<"id" | "created" | "updated" | "title" | "author" | "expand">()
-    expect(true).toBe(true)
   })
 })
 
@@ -129,7 +121,6 @@ describe("getOne select narrowing", () => {
     const handler = mira.posts.getOne("abc")
     type Data = Awaited<ReturnType<typeof handler.raw>>
     expectTypeOf<Data>().toEqualTypeOf<WithExpand<PostFields, []>>()
-    expect(true).toBe(true)
   })
 
   it("with select returns only selected + system fields", () => {
@@ -141,7 +132,6 @@ describe("getOne select narrowing", () => {
     expectTypeOf<SelectedPost["body"]>().toEqualTypeOf<never>()
     // @ts-expect-error views were not selected
     expectTypeOf<SelectedPost["views"]>().toEqualTypeOf<never>()
-    expect(true).toBe(true)
   })
 
   it("with select + expand keeps the local id column and expand", () => {
@@ -150,7 +140,6 @@ describe("getOne select narrowing", () => {
     expectTypeOf<SelectedExpandedPost["expand"]["author"]["name"]>().toEqualTypeOf<string>()
     // @ts-expect-error body was not selected
     expectTypeOf<SelectedExpandedPost["body"]>().toEqualTypeOf<never>()
-    expect(true).toBe(true)
   })
 
   it("with empty select returns system fields only", () => {
@@ -160,13 +149,12 @@ describe("getOne select narrowing", () => {
     expectTypeOf<EmptySelectedPost["id"]>().toEqualTypeOf<string>()
     // @ts-expect-error title was not selected
     expectTypeOf<EmptySelectedPost["title"]>().toEqualTypeOf<never>()
-    expect(true).toBe(true)
   })
 
   it("hidden field in select is a type error", () => {
     // @ts-expect-error secret is hidden and not selectable
-    mira.posts.getOne("abc", { select: ["secret"] })
-    expect(true).toBe(true)
+    const handler = mira.posts.getOne("abc", { select: ["secret"] })
+    expect(typeof handler.raw).toBe("function")
   })
 })
 
@@ -178,14 +166,12 @@ describe("getList select narrowing", () => {
       Pick<InferRecord<PostFields>, "id" | "created" | "updated" | "title" | "views">
     >()
     expectTypeOf<Data["nextCursor"]>().toEqualTypeOf<number | string | null>()
-    expect(true).toBe(true)
   })
 
   it("without select returns full items", () => {
     const handler = mira.posts.getList()
     type Data = Awaited<ReturnType<typeof handler.raw>>
     expectTypeOf<Data["items"][number]>().toEqualTypeOf<WithExpand<PostFields, []>>()
-    expect(true).toBe(true)
   })
 })
 
@@ -197,7 +183,6 @@ describe("getFirstOrNone / getFullList select narrowing", () => {
     })
     type Data = Awaited<ReturnType<typeof handler.raw>>
     expectTypeOf<Data>().toEqualTypeOf<Option.Option<WithSelect<PostFields, ["title"], ["author"]>>>()
-    expect(true).toBe(true)
   })
 
   it("getFullList with select narrows each element", () => {
@@ -206,7 +191,6 @@ describe("getFirstOrNone / getFullList select narrowing", () => {
     expectTypeOf<Data[number]>().toEqualTypeOf<
       Pick<InferRecord<PostFields>, "id" | "created" | "updated" | "title">
     >()
-    expect(true).toBe(true)
   })
 })
 
@@ -217,13 +201,12 @@ describe("auth + view collection shapes", () => {
     expectTypeOf<Data>().toEqualTypeOf<
       Pick<InferRecord<UserFields>, "id" | "created" | "updated" | "displayName">
     >()
-    expect(true).toBe(true)
   })
 
   it("auth hidden extra field in select is a type error", () => {
     // @ts-expect-error ssn is hidden and not selectable
-    mira.users.getOne("abc", { select: ["ssn"] })
-    expect(true).toBe(true)
+    const handler = mira.users.getOne("abc", { select: ["ssn"] })
+    expect(typeof handler.raw).toBe("function")
   })
 
   it("auth create / me keep the full record type", () => {
@@ -233,7 +216,6 @@ describe("auth + view collection shapes", () => {
     const meHandler = mira.users.me()
     type Me = Awaited<ReturnType<typeof meHandler.raw>>
     expectTypeOf<Me>().toEqualTypeOf<InferRecord<UserFields>>()
-    expect(true).toBe(true)
   })
 
   it("view getOne with select narrows view fields", () => {
@@ -242,13 +224,11 @@ describe("auth + view collection shapes", () => {
     >()
     // @ts-expect-error body was not selected
     expectTypeOf<SelectedSummary["body"]>().toEqualTypeOf<never>()
-    expect(true).toBe(true)
   })
 
   it("view getList without select returns the full record", () => {
     const handler = mira.summaries.getList()
     type Data = Awaited<ReturnType<typeof handler.raw>>
     expectTypeOf<Data["items"][number]>().toEqualTypeOf<WithExpand<SummaryFields, []>>()
-    expect(true).toBe(true)
   })
 })

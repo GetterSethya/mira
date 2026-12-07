@@ -32,10 +32,20 @@ describe("AuthCollection", () => {
 
   it("auth collection with no extraFields", () => {
     const Users = AuthCollection.define("users", {})
-    expect(Users.schema.properties).toHaveProperty("id")
-    expect(Users.schema.properties).toHaveProperty("email")
-    expect(Users.schema.properties).toHaveProperty("password")
-    expect(Users.schema.properties).toHaveProperty("seqId")
+    expect(Users.schema.properties.id).toEqual(ID_PROPERTY)
+    expect(Users.schema.properties.email).toEqual({
+      type: "string",
+      format: "email",
+      maxLength: 320,
+      "x-system": true
+    })
+    expect(Users.schema.properties.password).toEqual({
+      type: "string",
+      "x-system": true,
+      "x-hidden": true,
+      "x-kind": "password"
+    })
+    expect(Users.schema.properties.seqId).toEqual(SEQID_PROPERTY)
   })
 
   it("auto-injects id as system primary key before seqId", () => {

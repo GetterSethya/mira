@@ -1,7 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, it } from "@effect/vitest"
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import { Effect, Layer, Option, Redacted } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect"
 import { Headers } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -25,26 +25,26 @@ import {
 } from "@/rate-limit/index.js"
 import type { EmailRateLimitPolicies, RateLimitPolicy } from "@/rate-limit/index.js"
 import { Repository, RepositoryLive } from "@/repository/repository.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 
 const sent: Array<EmailMessage> = []
+
+const expectRateLimited = (exit: Exit.Exit<unknown, unknown>) => {
+  expect(exit._tag).toBe("Failure")
+  if (Exit.isFailure(exit)) {
+    const failure = Cause.findErrorOption(exit.cause)
+    expect(Option.isSome(failure)).toBe(true)
+    if (Option.isSome(failure)) {
+      expect(failure.value).toBeInstanceOf(RateLimitedError)
+    }
+  }
+}
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const repoWithSql = RepositoryLive.pipe(
   Layer.provide(Layer.mergeAll(sqliteLayer, NodeCryptoLayer, Layer.succeed(Dialect, sqliteDialect)))
 )
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const DialectTest = Layer.succeed(Dialect, sqliteDialect)
 
@@ -185,7 +185,7 @@ describe("auth email request rate limits", () => {
           Effect.exit
         )
         expect(first._tag).toBe("Success")
-        expect(second._tag).toBe("Failure")
+        expectRateLimited(second)
       }).pipe(Effect.provide(layer))
     })
   )
@@ -218,9 +218,9 @@ describe("auth email request rate limits", () => {
           "1.2.3.4"
         ).pipe(Effect.exit)
         expect(known._tag).toBe("Success")
-        expect(knownAgain._tag).toBe("Failure")
+        expectRateLimited(knownAgain)
         expect(unknown._tag).toBe("Success")
-        expect(unknownAgain._tag).toBe("Failure")
+        expectRateLimited(unknownAgain)
       }).pipe(Effect.provide(layer))
     })
   )

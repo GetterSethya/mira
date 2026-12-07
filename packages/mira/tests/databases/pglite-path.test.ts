@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -133,6 +133,6 @@ describe("resolveExistingPgliteDataDir", () => {
 describe("path cleanup", () => {
   it("removes the temp root", () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-    expect(true).toBe(true)
+    expect(existsSync(root)).toBe(false)
   })
 })

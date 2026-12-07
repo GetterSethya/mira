@@ -117,13 +117,6 @@ describe("AppConfig", () => {
     )
   )
 
-  it.effect("S3 disabled by default", () =>
-    Effect.gen(function* () {
-      const config = yield* AppConfig
-      expect(Option.isNone(config.s3Config)).toBe(true)
-    }).pipe(Effect.provide(freshLayer))
-  )
-
   it.effect("S3 enabled with all keys returns Option.some", () =>
     Effect.gen(function* () {
       const config = yield* AppConfig

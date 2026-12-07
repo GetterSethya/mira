@@ -8,6 +8,9 @@
  * Exercises the production `makeCollectionRouter` / `CollectionService` /
  * on-disk `FileStorage` paths.
  */
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
 import { NodeFileSystem, NodeHttpServer, NodePath } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -36,9 +39,9 @@ import { RepositoryLive } from "@/repository/repository.js"
 import { FileStorage, makeFileStorageLayer } from "@/storage/storage.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/index.js"
 
-// Relative to packages/mira (vitest cwd).
-const TMP = "./tests/http/.tmp"
-const ROOT = "./tests/http/.tmp/files-root"
+// Unique per process so parallel workers and stale runs cannot collide.
+const TMP = join(tmpdir(), `mira-upload-limits-${process.pid}`)
+const ROOT = join(TMP, "files-root")
 
 const utf8 = new TextEncoder()
 

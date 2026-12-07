@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   decideBrowserBoot,
   type BrowserBootPresence,
+  type EvictionMarker,
   type MarkerRead
 } from "@/storage/eviction-policy.js"
 
@@ -71,10 +72,15 @@ describe("decideBrowserBoot", () => {
   })
 
   it("reports an evicted marker", () => {
-    const value = marker("a.b", "pglite-idb", "18.7")
-    expect(boot(value, presence(false, false), true)).toEqual({
+    const expectedMarker: EvictionMarker = {
+      version: 1,
+      databaseName: "a.b",
+      kind: "pglite-idb",
+      serverVersion: "18.7"
+    }
+    expect(boot({ ok: true, value: expectedMarker }, presence(false, false), true)).toEqual({
       kind: "evicted",
-      marker: value.ok ? value.value : null
+      marker: expectedMarker
     })
   })
 

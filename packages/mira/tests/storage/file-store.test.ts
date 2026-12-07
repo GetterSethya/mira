@@ -138,6 +138,7 @@ describe("browser file store", () => {
       const store = makeBrowserFileStore({ appId: "app-a", tree: makeMemoryFileTree() })
       yield* store.delete("missing-key.bin")
       yield* store.delete("missing-key.bin")
+      assert.strictEqual(yield* store.exists("missing-key.bin"), false)
     })
   )
 

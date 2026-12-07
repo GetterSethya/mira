@@ -20,7 +20,6 @@ describe("repository dialect requirement", () => {
     // @ts-expect-error RepositoryLive requires the Dialect service.
     const missing: Layer.Layer<Repository, never, never> = RepositoryLive // oxlint-disable-line effecttsgo/missing-layer-context -- negative type test: the missing Dialect requirement is intentional.
     expect(missing).toBeDefined()
-    expect(true).toBe(true)
   })
 
   it.effect("builds with SqlClient, CryptoService, and Dialect", () =>

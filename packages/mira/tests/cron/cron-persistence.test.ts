@@ -49,7 +49,7 @@ function bootCronService(
   return Layer.build(layer).pipe(Effect.map((ctx) => Context.get(ctx, CronService)))
 }
 
-function collectSpans(queue: Queue.Queue<CompletedSpan>) {
+function drainSpans(queue: Queue.Queue<CompletedSpan>) {
   return Queue.clear(queue)
 }
 
@@ -199,7 +199,7 @@ describe("cron state persistence", () => {
         yield* Effect.yieldNow
         yield* Effect.yieldNow
 
-        const spans = yield* collectSpans(queue)
+        const spans = yield* drainSpans(queue)
         const loadSpan = spans.find((s) => s.name === "cron.persistence.load")
         const saveSpan = spans.find((s) => s.name === "cron.persistence.save")
         expect(loadSpan).toBeDefined()

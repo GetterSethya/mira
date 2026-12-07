@@ -26,10 +26,12 @@ describe("browser telemetry helpers", () => {
       filter: { op: "eq", field: "level", value: "ERROR" },
       traceId: null
     })
-    expect(url).toContain("limit=5")
-    expect(url).toContain("after=12")
-    expect(url).toContain("filter=")
-    expect(url.startsWith("https://mira.local/__mira/telemetry/logs?")).toBe(true)
+    const parsed = new URL(url)
+    expect(parsed.pathname).toBe("/__mira/telemetry/logs")
+    expect(parsed.searchParams.get("limit")).toBe("5")
+    expect(parsed.searchParams.get("after")).toBe("12")
+    expect(parsed.searchParams.get("filter")).toContain("level")
+    expect(parsed.searchParams.get("filter")).toContain("ERROR")
   })
 
   it("decodes a logs page", () => {

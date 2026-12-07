@@ -20,7 +20,7 @@ import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { TokenStore } from "@/http/token-store.js"
 import { Repository, RepositoryLive } from "@/repository/repository.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/index.js"
 import { rateLimitTestLayer } from "@tests/_rate-limit.js"
 
@@ -90,17 +90,6 @@ const fakeEmail: EmailServiceShape = {
   })
 }
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const DialectTest = Layer.succeed(Dialect, sqliteDialect)
@@ -173,6 +162,8 @@ const testLayerUpdateFailure = makeTestLayer(repoWithUpdateFailure)
 const setupTables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   sent = []
+  nextMessageId = 1
+  hiddenLookups = 0
   yield* sql.unsafe(`
     CREATE TABLE IF NOT EXISTS "users" (
       "seqId" INTEGER PRIMARY KEY AUTOINCREMENT,

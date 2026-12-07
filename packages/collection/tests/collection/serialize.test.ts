@@ -7,6 +7,15 @@ import type { AnyCollectionDef, FieldDef } from "@/collection/types.js"
 
 const ID_PROPERTY = { type: "string", "x-system": true, "x-generated": true }
 const SEQID_PROPERTY = { type: "integer", "x-kind": "seqId", "x-system": true, "x-hidden": true, "x-generated": true }
+const UsersDef: AnyCollectionDef = {
+  name: "users",
+  fields: {},
+  schema: {
+    "x-collection-kind": "base",
+    type: "object",
+    properties: {}
+  }
+}
 
 describe("serialize", () => {
   it("auto-injects id as system primary key before seqId", () => {
@@ -55,15 +64,6 @@ describe("serialize", () => {
   })
 
   it("serializes defaults for every literal-capable field kind", () => {
-    const Users: AnyCollectionDef = {
-      name: "users",
-      fields: {},
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
     const schema = toJSONSchema(
       "base",
       "defaults",
@@ -76,7 +76,7 @@ describe("serialize", () => {
         author: Field.email({ default: "a@b.co" }),
         day: Field.date({ default: "2026-01-01" }),
         cover: Field.file({ default: "cover.png" }),
-        owner: Field.relation(Users, { default: "u1" })
+        owner: Field.relation(UsersDef, { default: "u1" })
       },
       {}
     )
@@ -149,15 +149,6 @@ describe("serialize", () => {
   })
 
   it("drops defaults that do not match the field kind", () => {
-    const Users: AnyCollectionDef = {
-      name: "users",
-      fields: {},
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
     const schema = toJSONSchema(
       "base",
       "invalid-defaults",
@@ -165,7 +156,7 @@ describe("serialize", () => {
         text: Field.text({ default: { a: 1 } }),
         email: Field.email({ default: 42 }),
         date: Field.date({ default: 0 }),
-        relation: Field.relation(Users, { default: 42 }),
+        relation: Field.relation(UsersDef, { default: 42 }),
         file: Field.file({ default: 42 }),
         count: Field.integer({ default: 1.5 }),
         rating: Field.number({ default: "1.5" })
@@ -264,24 +255,15 @@ describe("serialize", () => {
       {}
     )
 
-    expect(schema.properties).toHaveProperty("myTitle")
+    expect(schema.properties.myTitle).toEqual({ type: "string" })
   })
 
   it("relation field", () => {
-    const Users: AnyCollectionDef = {
-      name: "users",
-      fields: {},
-      schema: {
-        "x-collection-kind": "base",
-        type: "object",
-        properties: {}
-      }
-    }
     const schema = toJSONSchema(
       "base",
       "posts",
       {
-        userId: Field.relation(Users)
+        userId: Field.relation(UsersDef)
       },
       {}
     )
@@ -338,14 +320,16 @@ describe("serialize", () => {
     expect(schema.properties.role["x-literal"]).toEqual(["a", "b"])
   })
 
-  it("round-trip through toJSONSchema preserves x-literal", () => {
+  it("literalText field serializes x-literal values", () => {
     const schema = toJSONSchema("base", "t", {
       status: Field.literalText({ literal: ["draft", "published", "archived"] })
     }, {})
 
-    expect(schema.properties.status["x-literal"]).toEqual(["draft", "published", "archived"])
-    expect(schema.properties.status["x-kind"]).toBe("literalText")
-    expect(schema.properties.status.type).toBe("string")
+    expect(schema.properties.status).toEqual({
+      type: "string",
+      "x-kind": "literalText",
+      "x-literal": ["draft", "published", "archived"]
+    })
   })
 
   it("date field produces x-kind date", () => {

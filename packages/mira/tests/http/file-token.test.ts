@@ -21,7 +21,7 @@ import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { rateLimitTestLayer } from "@tests/_rate-limit.js"
 import { Repository, RepositoryLive } from "@/repository/repository.js"
-import { FileStorage, FileStorageNotFound } from "@/storage/storage.js"
+import { FileStorageTest } from "@tests/_file-storage.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/index.js"
 
 // ---------------------------------------------------------------------------
@@ -53,6 +53,11 @@ const [Users, Docs] = applyRulesToCollections([usersDef, docsDef], [usersRules, 
 
 const JWT_SECRET = "test-file-token-secret"
 const ALL_COLLECTIONS = [Users, Docs]
+const serveCollections = Effect.flatMap(
+  HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
+  HttpServer.serveEffect()
+)
+
 
 const AppConfigTest = Layer.succeed(
   AppConfig,
@@ -71,17 +76,6 @@ const AppConfigTest = Layer.succeed(
 // Test layer
 // ---------------------------------------------------------------------------
 
-const FileStorageTest = Layer.succeed(
-  FileStorage,
-  FileStorage.of({
-    upload: (key) => Effect.succeed(key),
-    delete: () => Effect.void,
-    url: (key) => `/files/${key}`,
-    read: (key) => Effect.fail(new FileStorageNotFound({ key })),
-    exists: () => Effect.succeed(false),
-    list: () => Effect.succeed([])
-  })
-)
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const repoWithSql = RepositoryLive.pipe(
@@ -178,10 +172,7 @@ describe("POST /api/files/token", () => {
   it.effect("returns 401 when no auth token is provided", () =>
     Effect.gen(function* () {
       yield* setupTables
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const res = yield* HttpClient.execute(
         HttpClientRequest.post("/api/files/token").pipe(HttpClientRequest.bodyJsonUnsafe({ collection: "docs" }))
       )
@@ -192,10 +183,7 @@ describe("POST /api/files/token", () => {
   it.effect("returns 401 when Bearer token is invalid", () =>
     Effect.gen(function* () {
       yield* setupTables
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const res = yield* HttpClient.execute(
         HttpClientRequest.post("/api/files/token").pipe(
           HttpClientRequest.setHeader("Authorization", "Bearer not-a-valid-jwt"),
@@ -210,10 +198,7 @@ describe("POST /api/files/token", () => {
     Effect.gen(function* () {
       yield* setupTables
       yield* seedUser("alice@example.com", "pass123")
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const token = yield* login("alice@example.com", "pass123")
       const res = yield* HttpClient.execute(
         HttpClientRequest.post("/api/files/token").pipe(
@@ -229,10 +214,7 @@ describe("POST /api/files/token", () => {
     Effect.gen(function* () {
       yield* setupTables
       yield* seedUser("bob@example.com", "pass456")
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const token = yield* login("bob@example.com", "pass456")
       const res = yield* HttpClient.execute(
         HttpClientRequest.post("/api/files/token").pipe(
@@ -248,10 +230,7 @@ describe("POST /api/files/token", () => {
     Effect.gen(function* () {
       yield* setupTables
       yield* seedUser("carol@example.com", "pass789")
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const token = yield* login("carol@example.com", "pass789")
       const res = yield* HttpClient.execute(
         HttpClientRequest.post("/api/files/token").pipe(
@@ -273,10 +252,7 @@ describe("POST /api/files/token", () => {
     Effect.gen(function* () {
       yield* setupTables
       yield* seedUser("cookiefile@example.com", "pass101")
-      yield* Effect.flatMap(
-        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS))),
-        HttpServer.serveEffect()
-      )
+      yield* serveCollections
       const loginRes = yield* HttpClient.execute(
         HttpClientRequest.post("/api/collections/users/auth-with-password").pipe(
           HttpClientRequest.bodyJsonUnsafe({ email: "cookiefile@example.com", password: "pass101" })
