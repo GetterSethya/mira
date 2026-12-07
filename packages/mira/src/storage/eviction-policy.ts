@@ -23,10 +23,10 @@ export interface StorageLike {
   keys?: () => ReadonlyArray<string>
 }
 
-const storageKeys = (storage: StorageLike): ReadonlyArray<string> => {
+const storageKeys = (storage: StorageLike): ReadonlyArray<string> | undefined => {
   if (storage.keys !== undefined) return storage.keys()
   const length = storage.length
-  if (storage.key === undefined || length === undefined) return []
+  if (storage.key === undefined || length === undefined) return undefined
   const keys: Array<string> = []
   for (let index = 0; index < length; index += 1) {
     const key = storage.key?.(index)
@@ -38,20 +38,27 @@ const storageKeys = (storage: StorageLike): ReadonlyArray<string> => {
 /**
  * The first other app with an eviction marker in these storages, if any.
  *
- * Enumeration is best effort: a storage that cannot enumerate its keys reports
- * no foreign app. Browser `localStorage` and `sessionStorage` always can.
+ * A storage that cannot enumerate its keys reports `"unknown"` instead of no
+ * foreign app: failing open on a destructive Reset would be worse than
+ * refusing. Browser `localStorage` and `sessionStorage` always enumerate.
  */
 export const foreignMarkerAppId = (
   storages: ReadonlyArray<StorageLike>,
   appId: string
 ): string | undefined => {
+  let unenumerable = false
   for (const storage of storages) {
-    for (const key of storageKeys(storage)) {
+    const keys = storageKeys(storage)
+    if (keys === undefined) {
+      unenumerable = true
+      continue
+    }
+    for (const key of keys) {
       const found = markerAppId(key)
       if (found !== undefined && found !== appId) return found
     }
   }
-  return undefined
+  return unenumerable ? "unknown" : undefined
 }
 
 /** One boot decision from the marker, database, and file evidence. */
@@ -377,6 +384,36 @@ export const readEvictionMarker = (
       message: "The eviction markers in localStorage and sessionStorage disagree."
     }
   )
+}
+
+/**
+ * The first other app whose marker names this database, if any.
+ *
+ * PGlite stores are keyed by database name alone, so two app ids can name one
+ * store. A Reset from either app must not delete the shared store while the
+ * other's marker still names it. A storage that cannot enumerate its keys
+ * reports `"unknown"`, failing closed like `foreignMarkerAppId`.
+ */
+export const foreignDatabaseAppId = (
+  storages: ReadonlyArray<StorageLike>,
+  appId: string,
+  databaseName: string
+): string | undefined => {
+  let unenumerable = false
+  for (const storage of storages) {
+    const keys = storageKeys(storage)
+    if (keys === undefined) {
+      unenumerable = true
+      continue
+    }
+    for (const key of keys) {
+      const found = markerAppId(key)
+      if (found === undefined || found === appId) continue
+      const read = readEvictionMarker([storage], found)
+      if (read.ok && read.value?.databaseName === databaseName) return found
+    }
+  }
+  return unenumerable ? "unknown" : undefined
 }
 
 export interface MarkerWrite {

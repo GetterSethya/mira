@@ -557,13 +557,15 @@ interface ForeignHistory {
   readonly otherAppId: string
   readonly includeOther: boolean
   readonly storageKind: "keys" | "indexed" | "bare"
+  readonly bothForeign: boolean
 }
 
 const foreignArb: fc.Arbitrary<ForeignHistory> = fc.record({
   appId: appIdArb,
   otherAppId: appIdArb,
   includeOther: fc.boolean(),
-  storageKind: fc.constantFrom("keys", "indexed", "bare")
+  storageKind: fc.constantFrom("keys", "indexed", "bare"),
+  bothForeign: fc.boolean()
 })
 
 const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
@@ -575,10 +577,16 @@ const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
     : [])
 ]
 
-const foreignModel = (input: ForeignHistory): string | undefined =>
-  input.storageKind !== "bare" && input.includeOther && input.otherAppId !== input.appId
+const foreignModel = (input: ForeignHistory): string | undefined => {
+  if (input.bothForeign) return "ac-b"
+  if (input.storageKind === "bare") return "unknown"
+  if (!input.includeOther) return undefined
+  return input.otherAppId !== input.appId
     ? input.otherAppId
-    : undefined
+    : input.appId !== "ac-c"
+      ? "ac-c"
+      : undefined
+}
 
 const foreignReach = (input: ForeignHistory) =>
   foreignModel(input) === undefined ? "own-only" : "foreign"
@@ -589,6 +597,7 @@ oracleProperty({
     statement:
       "For every app id, other app id, and marker-key list, the first valid marker key for a " +
       "different app is that app's id, and own, unrelated, and malformed keys are not foreign. " +
+      "A storage that cannot enumerate its keys reports unknown rather than not foreign. " +
       "markerAppId returns the suffix only for a valid app id after the marker prefix.",
     authority: "docs/designs/browser-multi-app-origin.md#decision and #laws.",
     limits:
@@ -615,7 +624,8 @@ oracleProperty({
           appId: "ab-a",
           otherAppId: "ac-b",
           includeOther: true,
-          storageKind: "keys"
+          storageKind: "keys",
+          bothForeign: false
         })
       },
       {
@@ -626,7 +636,8 @@ oracleProperty({
           appId: "ab-a",
           otherAppId: "ac-b",
           includeOther: false,
-          storageKind: "keys"
+          storageKind: "keys",
+          bothForeign: false
         })
       },
       {
@@ -637,18 +648,32 @@ oracleProperty({
           appId: "ab-a",
           otherAppId: "ac-b",
           includeOther: true,
-          storageKind: "indexed"
+          storageKind: "indexed",
+          bothForeign: false
         })
       },
       {
         name: "bare-foreign",
-        enters: ["own-only"],
+        enters: ["foreign"],
         build: (base: ForeignHistory): ForeignHistory => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
           includeOther: true,
-          storageKind: "bare"
+          storageKind: "bare",
+          bothForeign: false
+        })
+      },
+      {
+        name: "both-foreign",
+        enters: ["foreign"],
+        build: (base: ForeignHistory): ForeignHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-c",
+          includeOther: true,
+          storageKind: "keys",
+          bothForeign: true
         })
       }
     ]
@@ -685,13 +710,21 @@ oracleProperty({
               setItem: () => undefined,
               removeItem: () => undefined
             }
-    const emptyStorage: StorageLike = {
-      getItem: () => null,
-      setItem: () => undefined,
-      removeItem: () => undefined
-    }
+    const firstStorage: StorageLike = input.bothForeign
+      ? {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+          keys: () => [`${MARKER_PREFIX}ac-b`]
+        }
+      : {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+          keys: () => []
+        }
     try {
-      observe("foreign", foreignMarkerAppId([emptyStorage, storage], input.appId))
+      observe("foreign", foreignMarkerAppId([firstStorage, storage], input.appId))
     } catch {
       observe("foreign", "threw")
     }
@@ -702,11 +735,23 @@ oracleProperty({
     }
     try {
       observe("markerUnrelated", markerAppId("unrelated-key"))
-      observe("markerUpper", markerAppId(`${MARKER_PREFIX}A`))
-      observe("markerLong", markerAppId(`${MARKER_PREFIX}${"a".repeat(33)}`))
-      observe("markerEmpty", markerAppId(MARKER_PREFIX))
     } catch {
       observe("markerUnrelated", "threw")
+    }
+    try {
+      observe("markerUpper", markerAppId(`${MARKER_PREFIX}A`))
+    } catch {
+      observe("markerUpper", "threw")
+    }
+    try {
+      observe("markerLong", markerAppId(`${MARKER_PREFIX}${"a".repeat(33)}`))
+    } catch {
+      observe("markerLong", "threw")
+    }
+    try {
+      observe("markerEmpty", markerAppId(MARKER_PREFIX))
+    } catch {
+      observe("markerEmpty", "threw")
     }
   },
   check: (_input, trace, expected) => checkAll("E4", trace, expected),
@@ -727,6 +772,15 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "foreign" ? { checkpoint: entry.checkpoint, value: "A" } : entry
+        )
+    },
+    {
+      name: "invalid-suffix-accepted",
+      law: "E4",
+      history: { constructed: "own-only" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "markerUpper" ? { checkpoint: entry.checkpoint, value: "A" } : entry
         )
     }
   ]

@@ -12,6 +12,7 @@ import { Data } from "effect"
 import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import {
   decideOpfsBoot,
+  foreignDatabaseAppId,
   foreignMarkerAppId,
   markerMatchesDatabase,
   readEvictionMarker,
@@ -276,9 +277,7 @@ export const authorizeReset = (
   presence: OpfsPresence,
   storeKind: string
 ): ResetRefusal | undefined => {
-  if (storeKind === "sqlite-wasm-opfs" && presence.foreignAppId !== undefined) {
-    return "foreign-app"
-  }
+  if (presence.foreignAppId !== undefined) return "foreign-app"
   if (presence.foreignDatabasePresent) return "state"
   if (marker !== null && marker.kind !== "unknown" && marker.kind !== storeKind) {
     return "state"
@@ -311,8 +310,8 @@ export const authorizeReset = (
 const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undefined): string => {
   if (refusal === "foreign-app") {
     return (
-      `Another app ("${foreignAppId ?? "unknown"}") has a marker on this origin; ` +
-      "a SQLite Reset would delete the shared OPFS pool. " +
+      `Another app ("${foreignAppId ?? "unknown"}") also uses this database store on this origin; ` +
+      "Reset would delete shared data. " +
       "Open the other app and reset or clear its data, or clear this site's data, then reload."
     )
   }
@@ -357,10 +356,14 @@ const runReset = async (
         message: "The marker belongs to a different database; reload instead."
       })
     }
-    const foreignAppId =
-      storeKind === "sqlite-wasm-opfs"
+    // A blocking foreign app only matters while a database is present: with
+    // no store present, deleting the (empty or absent) store destroys
+    // nothing, and refusing would deadlock two apps evicted together.
+    const foreignAppId = !presence.databasePresent
+      ? undefined
+      : storeKind === "sqlite-wasm-opfs"
         ? foreignMarkerAppId(options.storages, options.appId)
-        : undefined
+        : foreignDatabaseAppId(options.storages, options.appId, options.databaseName)
     const checkedPresence: OpfsPresence =
       foreignAppId === undefined ? presence : { ...presence, foreignAppId }
     const refusal = authorizeReset(options.authorization, marker.value, checkedPresence, storeKind)

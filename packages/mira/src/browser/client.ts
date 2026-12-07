@@ -262,6 +262,17 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
   const lock = plan === undefined ? undefined : () => acquireDatabaseLock(plan.lockName)
   const releaseLock = lock === undefined ? () => undefined : await lock()
+  // One app id, one tab: the app lock serializes marker reads and writes even
+  // when two tabs name different databases under the same app id.
+  let releaseAppLock: () => void = () => undefined
+  if (plan !== undefined) {
+    try {
+      releaseAppLock = await acquireDatabaseLock(`mira-browser-app-${config.appId}`)
+    } catch (error) {
+      releaseLock()
+      throw error
+    }
+  }
 
   let databaseWorker: Worker | undefined
   let requestWorker: Worker
@@ -272,6 +283,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
     requestWorker = new Worker(config.requestWorkerUrl, { type: "module" })
     if (databaseWorker !== undefined) databaseChannel = new MessageChannel()
   } catch (error) {
+    releaseAppLock()
     releaseLock()
     throw error
   }
@@ -355,6 +367,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   const stopWorkers = () => {
     requestWorker.terminate()
     databaseWorker?.terminate()
+    releaseAppLock()
     releaseLock()
   }
 
@@ -920,6 +933,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
     requestWorker.terminate()
     databaseWorker?.terminate()
+    releaseAppLock()
     releaseLock()
   }
 

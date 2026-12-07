@@ -20,11 +20,16 @@
   is shared and exclusive, and its lock stays origin-wide (`mira-browser-db`). A
   second tab fails immediately with `BrowserLockUnavailableError` ("already open
   in another tab") and starts no workers.
-- **One app id names one logical database.** The marker stays per app
-  (`mira:opfs-initialized:<appId>`), and files stay under `files/<appId>/`.
-- **A SQLite Reset refuses while another app's marker exists.** It names that app
-  in a `state` `BrowserStorageResetError`, because deleting the shared OPFS pool
-  would destroy the other app's database.
+- **One app id names one logical database, and one logical database belongs to
+  one app id.** The marker stays per app (`mira:opfs-initialized:<appId>`), and
+  files stay under `files/<appId>/`. Two app ids sharing a `databaseName` share
+  the store and collide on its lock; their migrations would also collide.
+- **Reset refuses across apps.** A SQLite Reset refuses while the shared OPFS
+  pool is present and another app's marker exists; a PGlite Reset refuses while
+  another app's marker names the same database. Both name the other app in a
+  `state` `BrowserStorageResetError`. With no store present, Reset proceeds:
+  deleting an absent store destroys nothing, and refusing would deadlock two
+  apps evicted together.
 - **One durable store family per origin stays the policy.** The existing
   foreign-store refusal still separates SQLite and PGlite.
 
@@ -47,16 +52,20 @@
   `mira-browser-db` otherwise.
 - For every marker key list, the first valid marker key for a different app is
   that app's id; own, unrelated, and malformed keys are not foreign.
-- For every Reset authorization on SQLite, another app's marker refuses the
-  Reset as `foreign-app`; PGlite resets are scoped and unaffected.
+- For every Reset authorization, a blocking foreign app (another app's marker
+  on a present SQLite pool, or a marker naming the same PGlite database)
+  refuses as `foreign-app`; with no store present, Reset is not blocked.
 
 ## Limits
 
 - SQLite eviction detection stays origin-wide: while one SQLite app exists, a
   second SQLite app's database presence cannot be its own signal.
 - Cross-family exclusion is checked by the boot probes, not by a shared lock:
-  simultaneous first boots of a SQLite and a PGlite app in two tabs can race.
-  Open one family first.
+  simultaneous first boots of a SQLite and a PGlite app in two tabs can race,
+  and the window lasts until the first family's store exists. Both may then
+  boot, and the next boot of either is refused as `foreign-store` with no Reset
+  offered, so recovery is clearing site data and losing both apps' data. Open
+  one family first.
 - Recovery from a refused SQLite Reset: open the other app and reset or clear
   its data, or clear this site's data, then reload.
 - Cross-family coexistence (SQLite plus PGlite on one origin) is not supported.

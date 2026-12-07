@@ -717,13 +717,13 @@ oracleProperty({
           .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 64, maxLength: 64 })
           .map(
             (chars) => `${chars.join("")}!`,
-            (value) => value.slice(0, -1).split("")
+            (value: unknown) => (typeof value === "string" ? value.slice(0, -1).split("") : [])
           ),
         fc
           .array(fc.constantFrom(...DATABASE_CHARS), { minLength: 65, maxLength: 70 })
           .map(
             (chars) => chars.join(""),
-            (value) => value.split("")
+            (value: unknown) => (typeof value === "string" ? value.split("") : [])
           )
       )
     }),

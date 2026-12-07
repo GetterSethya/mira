@@ -8,6 +8,8 @@
 - **Related:** [#92](https://github.com/GetterSethya/mira/issues/92), [#109](https://github.com/GetterSethya/mira/issues/109), [#111](https://github.com/GetterSethya/mira/issues/111), [#112](https://github.com/GetterSethya/mira/issues/112)
 - **Evidence:** `.egm/browser-108-pglite-eviction-2026-12-05/` holds this draft, the S7/S8/S9 spikes, the Goldfish reports, and the council record.
 
+> **Superseded for multiple apps per origin (#111).** Lines below that keep one app per origin or an origin-wide PGlite lock are replaced by [`docs/designs/browser-multi-app-origin.md`](./browser-multi-app-origin.md).
+
 --------------------------------------------------------------------------------
 
 ## Overview

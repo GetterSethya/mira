@@ -310,8 +310,9 @@ the example, not part of the `@gettersethya/mira` API.
   an access-handle pool, not one portable file.
 - Using the browser presets on Node or Bun. `SqliteWasmDatabase` and
   `PgliteBrowserDatabase` are browser-only; use the server presets there.
-- PGlite eviction detection. The `idb://` store has no marker or Reset, and rows
-  in IndexedDB and files in OPFS can be evicted independently.
+- PGlite eviction without a surviving marker. Detection, the version check, and Reset ship in
+  #108; if the `idb://` store and its marker are both cleared, the next boot is a first boot.
+  Rows in IndexedDB and files in OPFS can still be evicted independently.
 - Crons, SMTP, image transforms, thumbnails, and S3-compatible storage.
 
 ## Security

@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect"
 import type { Page } from "playwright-core"
 import { chromium } from "playwright-core"
 
@@ -6,6 +7,17 @@ import { startStaticServer } from "./serve.ts"
 const runId = Date.now().toString(36)
 const dbOne = `multi-one-${runId}`
 const dbTwo = `multi-two-${runId}`
+
+const MarkerSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  databaseName: Schema.String,
+  kind: Schema.String,
+  serverVersion: Schema.optional(Schema.String),
+  instanceId: Schema.optional(Schema.String),
+  filesWritten: Schema.optional(Schema.Boolean),
+  filesChangedAt: Schema.optional(Schema.Finite)
+})
+const decodeMarkerOption = Schema.decodeUnknownOption(Schema.fromJsonString(MarkerSchema))
 
 const expectText = async (page: Page, selector: string, expected: string) => {
   await page.waitForFunction(
@@ -24,12 +36,28 @@ const heldLocks = async (page: Page): Promise<ReadonlyArray<string>> =>
     return (snapshot.held ?? []).flatMap((held) => (held.name === undefined ? [] : [held.name]))
   })
 
-const markerKeys = async (page: Page): Promise<ReadonlyArray<string>> =>
-  page.evaluate(() =>
-    Object.keys(localStorage)
-      .filter((key) => key.startsWith("mira:opfs-initialized:"))
-      .sort()
+const markerDatabaseNames = async (page: Page): Promise<Readonly<Record<string, string>>> => {
+  const raw = await page.evaluate(() =>
+    Object.fromEntries(
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("mira:opfs-initialized:"))
+        .map((key) => [key, localStorage.getItem(key) ?? ""])
+    )
   )
+  const decoded: Record<string, string> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    const marker = decodeMarkerOption(value)
+    if (Option.isNone(marker)) throw new Error(`marker ${key} does not decode: ${value}`)
+    decoded[key] = marker.value.databaseName
+  }
+  return decoded
+}
+
+const idbNames = async (page: Page): Promise<ReadonlyArray<string>> =>
+  page.evaluate(async () => {
+    const databases = await indexedDB.databases()
+    return databases.flatMap((entry) => (entry.name === undefined ? [] : [entry.name]))
+  })
 
 const check = (condition: boolean, message: string): void => {
   if (!condition) throw new Error(message)
@@ -47,7 +75,7 @@ try {
   await expectText(one, "#status", "Ready (PGlite, IndexedDB)")
 
   // A second PGlite database on the same origin boots beside the first: its
-  // IndexedDB store, marker key, and Web Lock are its own.
+  // IndexedDB store, marker, and Web Locks are its own.
   const two = await context.newPage()
   await two.goto(`${server.url}?preset=pglite&appId=multi-two&db=${dbTwo}`, {
     waitUntil: "load"
@@ -61,11 +89,22 @@ try {
     locks.includes(lockOne) && locks.includes(lockTwo),
     `Expected per-database locks ${lockOne} and ${lockTwo}; held: ${locks.join(", ")}`
   )
-  const markers = await markerKeys(two)
   check(
-    markers.includes("mira:opfs-initialized:multi-one") &&
-      markers.includes("mira:opfs-initialized:multi-two"),
-    `Expected both app markers; found: ${markers.join(", ")}`
+    locks.includes("mira-browser-app-multi-one") && locks.includes("mira-browser-app-multi-two"),
+    `Expected per-app locks; held: ${locks.join(", ")}`
+  )
+  const markers = await markerDatabaseNames(two)
+  check(
+    markers["mira:opfs-initialized:multi-one"] === dbOne &&
+      markers["mira:opfs-initialized:multi-two"] === dbTwo,
+    `Expected both markers naming their own databases; found: ${Object.entries(markers)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(", ")}`
+  )
+  const stores = await idbNames(two)
+  check(
+    stores.includes(`/pglite/${dbOne}`) && stores.includes(`/pglite/${dbTwo}`),
+    `Expected both IndexedDB stores; found: ${stores.join(", ")}`
   )
 
   // A second tab of the first database is refused by its lock, with the exact
@@ -76,7 +115,12 @@ try {
   })
   await expectText(sameDb, "#status", "Boot failed")
   const message = (await sameDb.locator("#storage-message").textContent()) ?? ""
-  check(message.includes("already open in another tab"), `Unexpected refusal: ${message}`)
+  check(
+    message.includes(
+      `The browser database "${lockOne}" is already open in another tab. Close the other tab, then retry.`
+    ),
+    `Unexpected refusal: ${message}`
+  )
   check(await sameDb.locator("#reload-storage").isVisible(), "No Reload on the lock refusal")
   check(await sameDb.locator("#create-post").isDisabled(), "Writes stayed enabled on the lock refusal")
 

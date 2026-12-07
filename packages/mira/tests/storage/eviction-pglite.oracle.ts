@@ -1473,7 +1473,7 @@ const authorizationPresence = (input: AuthorizationHistory): EvictionPresence =>
 })
 
 const authorizationModel = (input: AuthorizationHistory): string => {
-  if (input.storeKind === "sqlite" && input.foreignAppPresent) return "foreign-app"
+  if (input.foreignAppPresent) return "foreign-app"
   if (input.foreignDatabasePresent) return "state"
   const adapterKind = input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
   if (
@@ -1518,8 +1518,9 @@ oracleProperty({
       "For every authorization kind, marker state, marker kind, store kind, stored and authorized " +
       "version, instance id, and presence, authorizeReset returns no refusal exactly when the " +
       "authorization still describes the store, and otherwise names version, instance, state, or " +
-      "foreign-app. A foreign store or a known foreign marker kind is state; another app's marker " +
-      "blocks a SQLite Reset because its database shares the OPFS pool.",
+      "foreign-app. A foreign store or a known foreign marker kind is state; a blocking foreign " +
+      "app (another app's marker on a present SQLite pool, or a marker naming the same PGlite " +
+      "database) is foreign-app.",
     authority:
       "docs/designs/browser-pglite-eviction.md#reset and #decisions; " +
       "docs/designs/browser-multi-app-origin.md#decision.",
@@ -1548,7 +1549,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1566,7 +1568,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1584,7 +1587,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1602,7 +1606,8 @@ oracleProperty({
           authorizedInstance: null,
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1620,7 +1625,8 @@ oracleProperty({
           authorizedInstance: "instance-2",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1634,7 +1640,8 @@ oracleProperty({
           storeKind: "pglite",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1650,7 +1657,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: true,
-          foreignDatabasePresent: true
+          foreignDatabasePresent: true,
+          foreignAppPresent: false
         })
       },
       {
@@ -1668,7 +1676,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: true,
           filesPresent: false,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       },
       {
@@ -1684,7 +1693,7 @@ oracleProperty({
           authorizedVersion: "18.7",
           markerInstance: "instance-1",
           authorizedInstance: "instance-1",
-          databasePresent: false,
+          databasePresent: true,
           filesPresent: false,
           foreignDatabasePresent: false,
           foreignAppPresent: true
@@ -1703,7 +1712,8 @@ oracleProperty({
           authorizedInstance: "instance-1",
           databasePresent: false,
           filesPresent: true,
-          foreignDatabasePresent: false
+          foreignDatabasePresent: false,
+          foreignAppPresent: false
         })
       }
     ]
