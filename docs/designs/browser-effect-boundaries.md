@@ -157,7 +157,7 @@ fallback, because those differ per call site. `worker-protocol.ts` composes
   driven and observed by L5, unit-tested, and a written gap-check unit limit.
 - `src/errors/cause.ts` (`errorTag`, `tagFields`, `deepestMessage`, `errorMessage`, `isError`, `MAX_CAUSE_DEPTH`).
 - `src/browser/worker-protocol-schemas.ts` and `src/errors/cause-schemas.ts` are
-  outside the oracle's `--source`; 23 authored schema mutants and the histories
+  outside the oracle's `--source`; the authored schema mutants and the histories
   cover their field constraints.
 
 The worker runtime (`worker.ts`, `client.ts`, `sqlite-wasm-worker.ts`) is a
@@ -251,7 +251,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 | `packages/mira/src/http/port-retry.ts` | Independent `code`/`message` reads, `Schema.instanceOf(ServeError)`, keep the original instance. | Remove `instanceof ServeError` and `Reflect.get`; keep the numeric-code message fallback. |
 | `packages/mira/src/storage/quota.ts` | Remove `: boolean` annotations. | Inferred. |
 | `packages/mira/src/browser/host.ts` | Remove redundant annotations; keep the predicate. | Inferred. |
-| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 248 tests, 0 gaps, 23 authored mutants. | Oracle owns the decoders, outbound control, page coercion, and error helpers. |
+| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 252 tests, 0 gaps, 25 authored mutant files. | Oracle owns the decoders, outbound decoder, and error helpers; the page coercion is driven and observed as a written unit limit. |
 | `packages/mira/tests/browser/worker-protocol.test.ts` | **New.** Tolerant outbound reads and the non-string cause walk. | Unit coverage for the decoders. |
 | `packages/mira/tests/browser/worker-events.test.ts` | **New.** Every `coerceWorkerEvent` branch. | Unit coverage for the page's coercions. |
 | `packages/mira/tests/browser/worker-dispatch.test.ts` | **New.** Missing and malformed init, wrong-typed cancel, telemetry-before-boot. | Unit coverage for the routing the oracle does not drive. |
@@ -304,7 +304,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 - 2026-12-06: Schemas are built inside each decoder, so a broken schema is a
   call-time failure the oracle can see, not a module-load failure.
 - 2026-12-06: The first oracle run on the intermediate implementation found 44
-  gaps (schema load failures, dropped  ype and port, and missing cause-chain
+  gaps (schema load failures, dropped type and port, and missing cause-chain
   boundaries). The final run is 0 gaps over 110 mutants.
 - 2026-12-06: errors/cause.ts exports isError; the dialect formatters keep
   their site-specific fallbacks instead of sharing one string.

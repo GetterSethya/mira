@@ -124,6 +124,7 @@ type ErrorShape =
   | "empty-tail"
   | "non-string-intermediate"
   | "wrong-tag-type"
+  | "inherited-tag"
 
 interface ErrorHistory {
   readonly shape: ErrorShape
@@ -248,7 +249,8 @@ const errorArb: fc.Arbitrary<ErrorHistory> = fc.record({
     "five-nodes",
     "empty-tail",
     "non-string-intermediate",
-    "wrong-tag-type"
+    "wrong-tag-type",
+    "inherited-tag"
   ),
   tag: stringArb,
   name: stringArb,
@@ -1148,7 +1150,7 @@ oracleProperty({
   id: "browser-worker-protocol/error-text",
   law: {
     statement:
-      "For every error value, errorTag returns the _tag, then the name of a real Error, then Error; errorText returns the deepest non-empty cause message within five nodes; errorMessage returns an Error message, otherwise String(error); tagFields preserves the raw _tag and message of an object; and isError is true only for a real Error.",
+      "For every error value, errorTag returns the _tag (own or inherited), then the name of a real Error, then Error; errorText returns the deepest non-empty cause message within five nodes; errorMessage returns an Error message, otherwise String(error); tagFields preserves the raw _tag and message of an object and never throws; and isError is true only for a real Error.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: error tag and cause text come from Schema decoders, not typeof or Reflect.get.",
     limits:
@@ -1177,7 +1179,8 @@ oracleProperty({
       "five-nodes",
       "empty-tail",
       "non-string-intermediate",
-      "wrong-tag-type"
+      "wrong-tag-type",
+      "inherited-tag"
     ],
     constructed: [
       {
@@ -1214,6 +1217,11 @@ oracleProperty({
         name: "wrong-tag-type",
         enters: ["wrong-tag-type"],
         build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "wrong-tag-type" })
+      },
+      {
+        name: "inherited-tag",
+        enters: ["inherited-tag"],
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "inherited-tag" })
       }
     ]
   },
@@ -1255,6 +1263,15 @@ oracleProperty({
             ? { checkpoint: entry.checkpoint, value: "" }
             : entry
         )
+    },
+    {
+      name: "tag-fields-throws",
+      law: "L4",
+      history: { constructed: "tagged" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "tagThrew" ? { checkpoint: entry.checkpoint, value: true } : entry
+        )
     }
   ]
 })
@@ -1263,11 +1280,11 @@ oracleProperty({
   id: "browser-worker-protocol/outbound-control",
   law: {
     statement:
-      "For every outbound control message, the decoder extracts the discriminant and preserves every enrichment field raw, and coerceWorkerEvent returns exactly one of database-kind, invalid-kind, ready, closed, request-error, or boot-error: a numeric ready version becomes undefined, a wrong-typed kind is invalid-kind, a string error keeps its text, a number id stays a request id even when non-finite, a primitive boot message is stringified, and a missing or non-matching type is not-control. The client turns invalid-kind into a boot failure only before it settles; that branch is a Chrome limit.",
+      "For every outbound control message, the decoder extracts the discriminant and preserves every enrichment field raw, and coerceWorkerEvent returns exactly one of database-kind, invalid-kind, ready, closed, request-error, or boot-error: a numeric ready version becomes undefined, a wrong-typed kind is invalid-kind, a string error keeps its text, a number id stays a request id even when non-finite, a primitive boot message is stringified, and a missing or non-matching type is not-control.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the page must fail a malformed boot fast, not fall into the ready timeout, so the outbound enrichment fields are raw and the page applies the old coercions.",
     limits:
-      "The schema constants live in worker-protocol-schemas.ts, outside this oracle's --source; the authored schema mutants and the histories cover their effects. coerceWorkerEvent is driven and observed here, and covered by unit tests (worker-events.test.ts) and the Chrome smoke, but it is not gap-checked: its branch mutants are a written unit limit. The transferable port is a Chrome limit."
+      "The schema constants live in worker-protocol-schemas.ts, outside this oracle's --source; the authored schema mutants and the histories cover their effects. coerceWorkerEvent is driven and observed here, and covered by unit tests (worker-events.test.ts) and the Chrome smoke, but it is not gap-checked: its branch mutants are a written unit limit. The client's invalid-kind to boot-failure branch is a Chrome limit. The transferable port is a Chrome limit."
   },
   owns: [
     "src/browser/worker-protocol.ts#decodeWorkerOutbound",
@@ -1752,6 +1769,9 @@ function errorValue(history: ErrorHistory) {
   if (history.shape === "wrong-tag-type") {
     return { _tag: 123, message: history.message }
   }
+  if (history.shape === "inherited-tag") {
+    return Object.assign(Object.create({ _tag: "SqlError" }), { message: history.message })
+  }
   return { message: history.message, cause: { message: "" } }
 }
 
@@ -1846,6 +1866,17 @@ function errorModel(history: ErrorHistory) {
       errorMessage: "[object Object]",
       isError: false,
       tagField: 123,
+      tagMessage: history.message
+    }
+  }
+  // The _tag lives on the prototype; a Struct reads it, a Record would not.
+  if (history.shape === "inherited-tag") {
+    return {
+      errorTag: "SqlError",
+      errorText: history.message,
+      errorMessage: "[object Object]",
+      isError: false,
+      tagField: "SqlError",
       tagMessage: history.message
     }
   }
