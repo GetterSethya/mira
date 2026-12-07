@@ -110,14 +110,16 @@ oracle can own it without a DOM.
 
 ### `client.ts`
 
-- Replace the reflection block in `handleMessage` with
-  `decodeWorkerOutbound(data)`. Handle `database-kind`, `ready`, `closed`, boot
-  `error`, and request `error` from the typed variants.
+- Replace the reflection block in `handleMessage` with `coerceWorkerEvent(data)`
+  from `worker-events.ts`, which calls `decodeWorkerOutbound` and applies the
+  old coercions. Handle `database-kind`, `invalid-kind`, `ready`, `closed`, boot
+  `error`, and request `error` from the typed event.
 - Keep `decodeMessage` (`decodeOutbound`) for request responses.
-- Coerce the raw outbound fields with the old rules: `kind` must be a string;
-  `hasFiles === true`; `databaseVersion` must be a non-empty string; `id` must
-  be a finite number; the error `tag`/`message`/`status` are read when they have
-  the right type, with the old defaults.
+- The coercion keeps the old rules: `kind` must be a string (else a boot error);
+  `hasFiles === true`; `databaseVersion` must be a non-empty string; `id` is a
+  number (a non-finite id stays a request id, as before); the error
+  `tag`/`message`/`status` are read when they have the right type, with the old
+  defaults.
 - Remove the two unreachable `lockName` branches. `plan` is narrowed before the
   reset lock is derived, so the reset uses `acquireDatabaseLock(plan.lockName)`.
 - Remove redundant return annotations on internal async helpers.
@@ -149,9 +151,11 @@ fallback, because those differ per call site. `worker-protocol.ts` composes
 ### Oracle-owned code
 
 - `src/browser/worker-protocol.ts` (decoders, port brand, outbound control, error text).
-- `src/errors/cause.ts` (`errorTag`, `deepestMessage`, `errorMessage`, `isError`, `MAX_CAUSE_DEPTH`).
-- `src/browser/worker-protocol-schemas.ts` is outside the oracle's `--source`;
-  its effects are tested through the decoders.
+- `src/browser/worker-events.ts` (`coerceWorkerEvent`, the page-side coercion).
+- `src/errors/cause.ts` (`errorTag`, `tagFields`, `deepestMessage`, `errorMessage`, `isError`, `MAX_CAUSE_DEPTH`).
+- `src/browser/worker-protocol-schemas.ts` and `src/errors/cause-schemas.ts` are
+  outside the oracle's `--source`; 23 authored schema mutants and the histories
+  cover their field constraints.
 
 The worker runtime (`worker.ts`, `client.ts`, `sqlite-wasm-worker.ts`) is a
 driver, not an oracle target, because it posts and awaits messages. Unit tests
@@ -223,6 +227,8 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 | File | Change | Why |
 |---|---|---|
 | `packages/mira/src/browser/worker-protocol-schemas.ts` | **New.** The control schemas, built once. | One decode per message, not one schema construction. |
+| `packages/mira/src/browser/worker-events.ts` | **New.** `coerceWorkerEvent`, the page-side coercion. | Pure, tested, and oracle-owned. |
+| `packages/mira/src/errors/cause-schemas.ts` | **New.** The hoisted error schemas. | One decode, and the field drops are observable. |
 | `packages/mira/src/browser/worker-protocol.ts` | **New.** Hoisted decoders, tolerant outbound, port brand, worker error text. | One typed contract for the control channel. |
 | `packages/mira/src/browser/worker-messages.ts` | **Deleted.** | The hand parsers are gone; `readPort` moved to `worker-protocol.ts`. |
 | `packages/mira/src/browser/worker.ts` | Decode control messages; delete readers; remove annotations; missing-vs-malformed init. | The worker is the inbound boundary. |
@@ -242,8 +248,9 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 | `packages/mira/src/http/port-retry.ts` | Independent `code`/`message` reads, `Schema.instanceOf(ServeError)`, keep the original instance. | Remove `instanceof ServeError` and `Reflect.get`; keep the numeric-code message fallback. |
 | `packages/mira/src/storage/quota.ts` | Remove `: boolean` annotations. | Inferred. |
 | `packages/mira/src/browser/host.ts` | Remove redundant annotations; keep the predicate. | Inferred. |
-| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 192 tests, 0 gaps. | Oracle owns the decoders, outbound control, and error helpers. |
-| `packages/mira/tests/browser/worker-protocol.test.ts` | **New.** Tolerant outbound reads and the non-string cause walk. | Unit coverage for the page's coercions. |
+| `packages/mira/tests/browser/worker-protocol.oracle.ts` | **New.** Five laws, 248 tests, 0 gaps, 23 authored mutants. | Oracle owns the decoders, outbound control, page coercion, and error helpers. |
+| `packages/mira/tests/browser/worker-protocol.test.ts` | **New.** Tolerant outbound reads and the non-string cause walk. | Unit coverage for the decoders. |
+| `packages/mira/tests/browser/worker-events.test.ts` | **New.** Every `coerceWorkerEvent` branch. | Unit coverage for the page's coercions. |
 | `packages/mira/tests/browser/worker-dispatch.test.ts` | **New.** Missing and malformed init, wrong-typed cancel, telemetry-before-boot. | Unit coverage for the routing the oracle does not drive. |
 | `packages/mira/vitest.oracle.config.ts` | Include `tests/browser/*.oracle.ts`. | Run the new oracle. |
 | `packages/mira/tsconfig.browser.json`, `tsconfig.browser.worker.json` | Include `src/errors/cause.ts`, `worker-protocol.ts`, and `worker-protocol-schemas.ts`. | The browser build needs the shared helper and schemas. |
@@ -307,3 +314,11 @@ the check rejects the depth cap, the port brand, and the old silent drop.
   error and cause fields independently, made isError a Schema.instanceOf
   brand, added the outbound and real-port histories, and added three authored
   mutants. The revised oracle is 192 tests, 55 mutants, 54 killed, 0 gaps.
+- 2026-12-06: Goldfish round 2 (safety 91, oracle 80, operator 87) found the
+  page coercion untested, the appId and discriminant wrong-type promises
+  unenforced, the schema constraints outside the gap check, Schema.Record lost
+  the inherited _tag, and cause.ts rebuilt schemas. The fix extracted
+  coerceWorkerEvent, added the appId/discriminant histories, added 16
+  authored schema mutants, hoisted the cause schemas, restored Schema.Struct,
+  and made the SQLite worker fall back to its configured name. The revised
+  oracle is 240 tests, 65 mutants, 64 killed, 0 gaps.

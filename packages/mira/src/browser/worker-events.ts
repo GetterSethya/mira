@@ -15,6 +15,7 @@ import { decodeWorkerErrorField, decodeWorkerOutbound } from "./worker-protocol.
 export type WorkerEvent =
   | { readonly type: "not-control" }
   | { readonly type: "database-kind"; readonly kind: string; readonly hasFiles: boolean }
+  | { readonly type: "invalid-kind" }
   | { readonly type: "ready"; readonly databaseVersion: string | undefined }
   | { readonly type: "closed" }
   | {
@@ -26,14 +27,18 @@ export type WorkerEvent =
     }
   | { readonly type: "boot-error"; readonly tag: string | undefined; readonly message: string }
 
+/**
+ * `String(value)` for the error envelope, without its throw. A hostile object
+ * can carry a null prototype or a throwing `toString`, so this is the one
+ * boundary where a caught conversion is justified.
+ */
 const textOf = (value: unknown) => {
   if (typeof value === "string") return value
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+  try {
     return String(value)
+  } catch {
+    return "[object Object]"
   }
-  if (value === undefined) return "undefined"
-  if (value === null) return "null"
-  return "[object Object]"
 }
 
 const bootText = (error: unknown, message: unknown) => {
@@ -47,13 +52,7 @@ export const coerceWorkerEvent = (data: unknown): WorkerEvent => {
   if (Option.isNone(control)) return { type: "not-control" }
   const message = control.value
   if (message.type === "database-kind") {
-    if (typeof message.kind !== "string") {
-      return {
-        type: "boot-error",
-        tag: undefined,
-        message: "The request worker sent an invalid database kind."
-      }
-    }
+    if (typeof message.kind !== "string") return { type: "invalid-kind" }
     return { type: "database-kind", kind: message.kind, hasFiles: message.hasFiles === true }
   }
   if (message.type === "ready") {

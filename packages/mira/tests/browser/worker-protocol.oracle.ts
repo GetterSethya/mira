@@ -123,6 +123,7 @@ type ErrorShape =
   | "five-nodes"
   | "empty-tail"
   | "non-string-intermediate"
+  | "wrong-tag-type"
 
 interface ErrorHistory {
   readonly shape: ErrorShape
@@ -145,7 +146,9 @@ type OutboundShape =
   | "error-string"
   | "error-absent"
   | "error-bad-id"
+  | "error-non-finite-id"
   | "error-bad-fields"
+  | "boot-error-bad-message"
   | "missing-type"
   | "wrong-type"
   | "sqlite-init"
@@ -244,7 +247,8 @@ const errorArb: fc.Arbitrary<ErrorHistory> = fc.record({
     "deep",
     "five-nodes",
     "empty-tail",
-    "non-string-intermediate"
+    "non-string-intermediate",
+    "wrong-tag-type"
   ),
   tag: stringArb,
   name: stringArb,
@@ -266,7 +270,9 @@ const outboundArb: fc.Arbitrary<OutboundHistory> = fc.record({
     "error-string",
     "error-absent",
     "error-bad-id",
+    "error-non-finite-id",
     "error-bad-fields",
+    "boot-error-bad-message",
     "missing-type",
     "wrong-type",
     "sqlite-init",
@@ -301,7 +307,7 @@ const checkAll = (
   return pass
 }
 
-const attempt = <A>(decode: () => Option.Option<A>) => {
+const attempt = <A>(decode: () => A) => {
   try {
     return { threw: false, decoded: decode() }
   } catch {
@@ -395,27 +401,22 @@ oracleProperty({
     arbitrary: totalArb,
     runs: 100,
     fixedSeeds: [20261206],
-    states: ["hostile"],
-    constructed: [
-      {
-        name: "hostile",
-        enters: ["hostile"],
-        build: (base: TotalHistory): TotalHistory => ({ ...base, decoder: "init", value: null })
-      }
-    ]
+    measured: ["hostile"],
+    fixed: [{ name: "hostile", history: { decoder: "init", value: null } }]
   },
   model: () => ({ threw: false }),
   driver: (history, observe) => {
-    observe("reach", "hostile")
-    const result = attempt(() => Option.some(decodeByKind(history)))
+    const result = attempt(() => decodeByKind(history))
     observe("threw", result.threw)
+    // hostile is measured, not required: it counts a null input or a throw.
+    if (result.threw || history.value === null) observe("reach", "hostile")
   },
   check: (_history, trace, expected) => checkAll("L1", trace, expected),
   calibrations: [
     {
       name: "decoder-throws",
       law: "L1",
-      history: { constructed: "hostile" },
+      history: { fixed: "hostile" },
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "threw" ? { checkpoint: entry.checkpoint, value: true } : entry
@@ -1175,7 +1176,8 @@ oracleProperty({
       "deep",
       "five-nodes",
       "empty-tail",
-      "non-string-intermediate"
+      "non-string-intermediate",
+      "wrong-tag-type"
     ],
     constructed: [
       {
@@ -1207,6 +1209,11 @@ oracleProperty({
         name: "non-string-intermediate",
         enters: ["non-string-intermediate"],
         build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "non-string-intermediate" })
+      },
+      {
+        name: "wrong-tag-type",
+        enters: ["wrong-tag-type"],
+        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "wrong-tag-type" })
       }
     ]
   },
@@ -1258,13 +1265,12 @@ oracleProperty({
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the page must fail a malformed boot fast, not fall into the ready timeout, so the outbound enrichment fields are raw and the page applies the old coercions.",
     limits:
-      "The schema constants live in worker-protocol-schemas.ts, outside this oracle's --source; the authored schema mutants and the histories cover their effects. The transferable port is a Chrome limit."
+      "The schema constants live in worker-protocol-schemas.ts, outside this oracle's --source; the authored schema mutants and the histories cover their effects. coerceWorkerEvent is driven and observed here, and covered by unit tests (worker-events.test.ts) and the Chrome smoke, but it is not gap-checked: its branch mutants are a written unit limit. The transferable port is a Chrome limit."
   },
   owns: [
     "src/browser/worker-protocol.ts#decodeWorkerOutbound",
     "src/browser/worker-protocol.ts#decodeWorkerErrorField",
-    "src/browser/worker-protocol.ts#decodeSqliteWorkerInit",
-    "src/browser/worker-events.ts#coerceWorkerEvent"
+    "src/browser/worker-protocol.ts#decodeSqliteWorkerInit"
   ],
   histories: {
     arbitrary: outboundArb,
@@ -1283,7 +1289,9 @@ oracleProperty({
       "error-string",
       "error-absent",
       "error-bad-id",
+      "error-non-finite-id",
       "error-bad-fields",
+      "boot-error-bad-message",
       "missing-type",
       "wrong-type",
       "sqlite-init",
@@ -1351,6 +1359,16 @@ oracleProperty({
         name: "error-bad-id",
         enters: ["error-bad-id"],
         build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-bad-id" })
+      },
+      {
+        name: "error-non-finite-id",
+        enters: ["error-non-finite-id"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-non-finite-id" })
+      },
+      {
+        name: "boot-error-bad-message",
+        enters: ["boot-error-bad-message"],
+        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "boot-error-bad-message" })
       },
       {
         name: "error-bad-fields",
@@ -1511,6 +1529,16 @@ const outboundWire = (history: OutboundHistory, realPort: MessagePort): unknown 
       error: { tag: history.tag, message: history.message, status: history.status }
     }
   }
+  if (history.shape === "error-non-finite-id") {
+    return {
+      type: "error",
+      id: Number.POSITIVE_INFINITY,
+      error: { tag: history.tag, message: history.message, status: history.status }
+    }
+  }
+  if (history.shape === "boot-error-bad-message") {
+    return { type: "error", error: { tag: history.tag, message: 456 } }
+  }
   if (history.shape === "error-bad-fields") {
     return {
       type: "error",
@@ -1541,9 +1569,7 @@ const outboundModel = (history: OutboundHistory) => {
       some: true,
       kind: history.shape === "database-kind-bad" ? 123 : undefined,
       hasFiles: history.shape === "database-kind-bad" ? "yes" : undefined,
-      eventType: "boot-error",
-      eventTag: undefined,
-      eventMessage: "The request worker sent an invalid database kind."
+      eventType: "invalid-kind"
     }
   }
   if (history.shape === "ready") {
@@ -1635,6 +1661,32 @@ const outboundModel = (history: OutboundHistory) => {
       eventMessage: history.message
     }
   }
+  if (history.shape === "error-non-finite-id") {
+    return {
+      some: true,
+      id: Number.POSITIVE_INFINITY,
+      tag: history.tag,
+      message: history.message,
+      status: history.status,
+      eventType: "request-error",
+      eventId: Number.POSITIVE_INFINITY,
+      eventTag: history.tag,
+      eventMessage: history.message,
+      eventStatus: history.status
+    }
+  }
+  if (history.shape === "boot-error-bad-message") {
+    return {
+      some: true,
+      id: undefined,
+      tag: history.tag,
+      message: 456,
+      status: undefined,
+      eventType: "boot-error",
+      eventTag: history.tag,
+      eventMessage: "456"
+    }
+  }
   if (history.shape === "error-bad-fields") {
     return {
       some: true,
@@ -1694,6 +1746,9 @@ function errorValue(history: ErrorHistory) {
   }
   if (history.shape === "non-string-intermediate") {
     return { message: 42, cause: { message: history.deepest } }
+  }
+  if (history.shape === "wrong-tag-type") {
+    return { _tag: 123, message: history.message }
   }
   return { message: history.message, cause: { message: "" } }
 }
@@ -1778,6 +1833,18 @@ function errorModel(history: ErrorHistory) {
       isError: false,
       tagField: undefined,
       tagMessage: 42
+    }
+  }
+  // A wrong-typed _tag is preserved raw, but errorTag only accepts a string.
+  // The root `message` is still a string, so errorText returns it.
+  if (history.shape === "wrong-tag-type") {
+    return {
+      errorTag: "Error",
+      errorText: history.message,
+      errorMessage: "[object Object]",
+      isError: false,
+      tagField: 123,
+      tagMessage: history.message
     }
   }
   // The sixth node is outside the five-node walk, so the deep history falls

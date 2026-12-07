@@ -12,11 +12,9 @@ describe("coerceWorkerEvent", () => {
     })
   })
 
-  it("fails boot on a wrong-typed database kind", () => {
+  it("reports a wrong-typed database kind as invalid", () => {
     expect(coerceWorkerEvent({ type: "database-kind", kind: 123 })).toEqual({
-      type: "boot-error",
-      tag: undefined,
-      message: "The request worker sent an invalid database kind."
+      type: "invalid-kind"
     })
   })
 

@@ -416,6 +416,14 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       }
       return
     }
+    if (event.type === "invalid-kind") {
+      if (!kindSettled && !readySettled) {
+        failBoot(
+          new BrowserBootError({ message: "The request worker sent an invalid database kind." })
+        )
+      }
+      return
+    }
     if (event.type === "ready") {
       clearTimeout(readyTimer)
       if (!readySettled) {
