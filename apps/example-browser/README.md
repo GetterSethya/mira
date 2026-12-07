@@ -106,8 +106,11 @@ with a presence probe of `opfs/` and `files/<appId>/`:
 
 An eviction opens no database, so collection, file, and telemetry requests cannot
 run. The page shows a warning, disables every data control, and offers Reset.
-Reset reacquires the Web Lock, re-probes, and deletes only while the state is
-still evicted: `opfs/`, `files/<appId>/`, then the marker. The page reloads after
+Reset reacquires the Web Locks, re-probes, and proceeds only while the authorization still
+describes the store (evicted, or a PGlite server-version mismatch). SQLite deletes `opfs/`,
+`files/<appId>/`, then the marker; PGlite deletes the `idb://` store, `files/<appId>/`, then
+the marker. Reset refuses while another app's marker blocks the shared store (a present
+SQLite pool, or a marker naming the same PGlite database). The page reloads after
 Reset. A failed probe or an unreadable marker with no database rejects with
 `BrowserEvictionCheckError` and offers Reload, not Reset. An unreadable marker
 with a present database adopts it and shows `storageWarning`; a marker write

@@ -53,6 +53,7 @@ import type {
 import {
   decideBrowserBoot,
   decideVersion,
+  foreignDatabaseAppId,
   type BrowserBootRefusal
 } from "@/storage/eviction-policy.js"
 import { planBrowserDatabase, type BrowserDatabaseOptions } from "./database-plan.js"
@@ -167,7 +168,8 @@ interface PendingRequest {
 const bootMessage = (
   reason: BrowserBootRefusal,
   markerMessage: string | undefined,
-  adapterKind: string
+  adapterKind: string,
+  foreignDatabaseAppId?: string
 ) => {
   if (reason === "foreign-store") {
     return adapterKind.startsWith("pglite-")
@@ -183,6 +185,12 @@ const bootMessage = (
     )
   }
   if (reason === "database") {
+    if (foreignDatabaseAppId !== undefined) {
+      return (
+        `Another app ("${foreignDatabaseAppId}") already names this database on this origin. ` +
+        "Use your own database name or clear site data; Reset is not offered."
+      )
+    }
     return (
       "The origin is initialized for a different database; one logical database per app is supported. " +
       "Reload or clear site data."
@@ -198,7 +206,7 @@ const DISPOSE_TIMEOUT_MS = 5_000
 
 const decodeMessage = (data: unknown) => Effect.runPromise(decodeOutbound(data))
 
-const acquireDatabaseLock = async (name: string) => {
+const acquireDatabaseLock = async (name: string, unavailableMessage?: string) => {
   const locks: LockManager | undefined = navigator.locks
   if (locks === undefined) {
     throw new BrowserLockUnavailableError({
@@ -215,8 +223,9 @@ const acquireDatabaseLock = async (name: string) => {
           reject(
             new BrowserLockUnavailableError({
               message:
+                unavailableMessage ??
                 `The browser database "${name}" is already open in another tab. ` +
-                "Close the other tab, then retry."
+                  "Close the other tab, then retry."
             })
           )
           return
@@ -264,12 +273,34 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   const releaseLock = lock === undefined ? () => undefined : await lock()
   // One app id, one tab: the app lock serializes marker reads and writes even
   // when two tabs name different databases under the same app id.
+  const appLockName = `mira-browser-app-${config.appId}`
+  const appLockMessage = `The app "${config.appId}" is already open in another tab. Close the other tab, then retry.`
   let releaseAppLock: () => void = () => undefined
   if (plan !== undefined) {
     try {
-      releaseAppLock = await acquireDatabaseLock(`mira-browser-app-${config.appId}`)
+      releaseAppLock = await acquireDatabaseLock(appLockName, appLockMessage)
     } catch (error) {
       releaseLock()
+      throw error
+    }
+  }
+  // Reset re-acquires both locks: releasing the app lock at boot failure must
+  // not reopen the same-app marker race while a Reset is pending.
+  const acquireResetLocks = async () => {
+    if (plan === undefined) {
+      throw new BrowserLockUnavailableError({
+        message: "Web Locks are unavailable; the in-tab backend needs a Chromium-based browser."
+      })
+    }
+    const releaseDbLock = await acquireDatabaseLock(plan.lockName)
+    try {
+      const releaseResetAppLock = await acquireDatabaseLock(appLockName, appLockMessage)
+      return () => {
+        releaseResetAppLock()
+        releaseDbLock()
+      }
+    } catch (error) {
+      releaseDbLock()
       throw error
     }
   }
@@ -570,6 +601,12 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       if (probeTimer !== undefined) clearTimeout(probeTimer)
     }
     storageFilesPresent = presence.filesPresent
+    const foreignDatabaseApp = foreignDatabaseAppId(
+      storages,
+      config.appId,
+      databaseName,
+      adapter.kind
+    )
 
     const boot = decideBrowserBoot({
       marker,
@@ -581,7 +618,8 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         workerDescriptorValue.hasFiles &&
         marker.ok &&
         marker.value !== null &&
-        marker.value.filesWritten === true
+        marker.value.filesWritten === true,
+      ...(foreignDatabaseApp === undefined ? {} : { foreignDatabaseAppId: foreignDatabaseApp })
     })
 
     if (boot.kind === "check-error") {
@@ -592,14 +630,15 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
         message: bootMessage(
           boot.reason,
           marker.ok ? undefined : marker.message,
-          adapter.kind
+          adapter.kind,
+          foreignDatabaseApp
         )
       })
     }
 
     if (boot.kind === "evicted") {
       stopWorkers()
-      const resetLock = () => acquireDatabaseLock(plan.lockName)
+      const resetLock = acquireResetLocks
       const markerInstanceId = boot.marker?.instanceId
       throw new BrowserEvictionDetectedError({
         appId: config.appId,
@@ -651,7 +690,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
       const storedVersion = evictionMarker?.serverVersion ?? ""
       const instanceId = evictionMarker?.instanceId
       const runtime = runtimeVersion ?? "unknown"
-      const resetLock = () => acquireDatabaseLock(plan.lockName)
+      const resetLock = acquireResetLocks
       const error = new BrowserDatabaseVersionMismatchError({
         appId: config.appId,
         databaseName,

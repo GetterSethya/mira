@@ -24,6 +24,11 @@
   one app id.** The marker stays per app (`mira:opfs-initialized:<appId>`), and
   files stay under `files/<appId>/`. Two app ids sharing a `databaseName` share
   the store and collide on its lock; their migrations would also collide.
+- **One tab per app id.** Every client also holds `mira-browser-app-<appId>` for
+  its lifetime, so a second tab of the same app id is refused
+  (`The app "<appId>" is already open in another tab`) even under a different
+  database name. This serializes the marker check and write, which a
+  per-database lock alone cannot.
 - **Reset refuses across apps.** A SQLite Reset refuses while the shared OPFS
   pool is present and another app's marker exists; a PGlite Reset refuses while
   another app's marker names the same database. Both name the other app in a

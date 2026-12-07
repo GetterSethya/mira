@@ -184,6 +184,12 @@ export interface BrowserBootInputs {
    * alone would warn on a fresh app that has not uploaded yet.
    */
   readonly warnOnMissingFiles: boolean
+  /**
+   * Another app whose marker names this same database, computed by the client
+   * from the storages. The boot gate refuses it: adopting another app's store
+   * would run this app's migrations against it.
+   */
+  readonly foreignDatabaseAppId?: string
 }
 
 export type BrowserWarningKind = "split" | "version" | "marker"
@@ -209,6 +215,9 @@ export type BrowserBootAction =
 export const decideBrowserBoot = (input: BrowserBootInputs): BrowserBootAction => {
   if (input.presence.foreignDatabasePresent) {
     return { kind: "check-error", reason: "foreign-store" }
+  }
+  if (input.foreignDatabaseAppId !== undefined) {
+    return { kind: "check-error", reason: "database" }
   }
   if (!input.marker.ok) {
     if (
@@ -397,7 +406,8 @@ export const readEvictionMarker = (
 export const foreignDatabaseAppId = (
   storages: ReadonlyArray<StorageLike>,
   appId: string,
-  databaseName: string
+  databaseName: string,
+  storeKind: string
 ): string | undefined => {
   let unenumerable = false
   for (const storage of storages) {
@@ -410,7 +420,13 @@ export const foreignDatabaseAppId = (
       const found = markerAppId(key)
       if (found === undefined || found === appId) continue
       const read = readEvictionMarker([storage], found)
-      if (read.ok && read.value?.databaseName === databaseName) return found
+      if (!read.ok || read.value === null) return "unknown"
+      if (
+        read.value.databaseName === databaseName &&
+        (read.value.kind === storeKind || read.value.kind === "unknown")
+      ) {
+        return found
+      }
     }
   }
   return unenumerable ? "unknown" : undefined

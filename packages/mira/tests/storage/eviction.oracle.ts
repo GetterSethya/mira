@@ -55,6 +55,8 @@ import fc from "fast-check"
 
 import {
   decideOpfsBoot,
+  encodeEvictionMarker,
+  foreignDatabaseAppId,
   foreignMarkerAppId,
   markerMatchesDatabase,
   shouldWriteMarker,
@@ -578,7 +580,7 @@ const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
 ]
 
 const foreignModel = (input: ForeignHistory): string | undefined => {
-  if (input.bothForeign) return "ac-b"
+  if (input.bothForeign && input.appId !== "ac-b") return "ac-b"
   if (input.storageKind === "bare") return "unknown"
   if (!input.includeOther) return undefined
   return input.otherAppId !== input.appId
@@ -781,6 +783,159 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "markerUpper" ? { checkpoint: entry.checkpoint, value: "A" } : entry
+        )
+    }
+  ]
+})
+
+interface ForeignDatabaseHistory {
+  readonly appId: string
+  readonly otherAppId: string
+  readonly includeOther: boolean
+  readonly sameDatabase: boolean
+  readonly sameFamily: boolean
+  readonly bare: boolean
+}
+
+const foreignDatabaseArb: fc.Arbitrary<ForeignDatabaseHistory> = fc.record({
+  appId: appIdArb,
+  otherAppId: appIdArb,
+  includeOther: fc.boolean(),
+  sameDatabase: fc.boolean(),
+  sameFamily: fc.boolean(),
+  bare: fc.boolean()
+})
+
+const foreignDatabaseModel = (input: ForeignDatabaseHistory): string | undefined => {
+  if (input.bare) return "unknown"
+  return input.includeOther && input.sameDatabase && input.sameFamily && input.otherAppId !== input.appId
+    ? input.otherAppId
+    : undefined
+}
+
+const foreignDatabaseReach = (input: ForeignDatabaseHistory): string => {
+  const expected = foreignDatabaseModel(input)
+  if (expected === undefined) return "different-database"
+  return expected === "unknown" ? "blocked-unknown" : "same-database"
+}
+
+oracleProperty({
+  id: "browser-eviction/foreign-database",
+  law: {
+    statement:
+      "For every app id, other app id, marker presence, database-name match, marker family, and storage kind, " +
+      "foreignDatabaseAppId returns the first other app whose marker names this database in the same " +
+      "store family, undefined when no other marker does, and unknown when the storage cannot be enumerated " +
+      "or a foreign marker cannot be read.",
+    authority: "docs/designs/browser-multi-app-origin.md#decision and #laws.",
+    limits:
+      "The oracle owns the pure scan over enumerated keys and marker values. The Reset " +
+      "executor wiring is a unit limit. Limitation: this law does not own foreignDatabaseAppId " +
+      "for the gap check, because owning it would pull the pre-existing marker-read call tree " +
+      "(decode, schema, merge) into owned mutants; that tree stays unowned warnings as before, " +
+      "and this law plus the adapter unit tests judge the scan behavior.",
+  },
+  owns: ["src/storage/paths.ts#markerAppId"],
+  histories: {
+    arbitrary: foreignDatabaseArb,
+    runs: 25,
+    fixedSeeds: [20261207],
+    states: ["same-database", "different-database", "blocked-unknown"],
+    constructed: [
+      {
+        name: "same-database",
+        enters: ["same-database"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: true,
+          bare: false
+        })
+      },
+      {
+        name: "different-database",
+        enters: ["different-database"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: false,
+          sameFamily: true,
+          bare: false
+        })
+      },
+      {
+        name: "different-family",
+        enters: ["different-database"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: false,
+          bare: false
+        })
+      },
+      {
+        name: "bare-blocked",
+        enters: ["blocked-unknown"],
+        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+          ...base,
+          appId: "ab-a",
+          otherAppId: "ac-b",
+          includeOther: true,
+          sameDatabase: true,
+          sameFamily: true,
+          bare: true
+        })
+      }
+    ]
+  },
+  model: (input) => ({ foreignDatabase: foreignDatabaseModel(input) }),
+  driver: (input, observe) => {
+    observe("reach", foreignDatabaseReach(input))
+    const ownMarker: EvictionMarker = { version: 1, databaseName: "a.b", kind: "pglite-idb" }
+    const otherMarker: EvictionMarker = {
+      version: 1,
+      databaseName: input.sameDatabase ? "a.b" : "c.d",
+      kind: input.sameFamily ? "pglite-idb" : "sqlite-wasm-opfs"
+    }
+    const values = new Map<string, string>([
+      [`${MARKER_PREFIX}${input.appId}`, encodeEvictionMarker(ownMarker)],
+      ...(input.includeOther
+        ? [[`${MARKER_PREFIX}${input.otherAppId}`, encodeEvictionMarker(otherMarker)] as const]
+        : [])
+    ])
+    const storage: StorageLike = input.bare
+      ? {
+          getItem: (key) => values.get(key) ?? null,
+          setItem: () => undefined,
+          removeItem: () => undefined
+        }
+      : {
+          getItem: (key) => values.get(key) ?? null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+          keys: () => [...values.keys()]
+        }
+    observe("foreignDatabase", foreignDatabaseAppId([storage], input.appId, "a.b", "pglite-idb"))
+  },
+  check: (_input, trace, expected) => checkAll("E5", trace, expected),
+  calibrations: [
+    {
+      name: "same-database-missed",
+      law: "E5",
+      history: { constructed: "same-database" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "foreignDatabase"
+            ? { checkpoint: entry.checkpoint, value: undefined }
+            : entry
         )
     }
   ]

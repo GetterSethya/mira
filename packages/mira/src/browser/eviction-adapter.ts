@@ -363,7 +363,7 @@ const runReset = async (
       ? undefined
       : storeKind === "sqlite-wasm-opfs"
         ? foreignMarkerAppId(options.storages, options.appId)
-        : foreignDatabaseAppId(options.storages, options.appId, options.databaseName)
+        : foreignDatabaseAppId(options.storages, options.appId, options.databaseName, storeKind)
     const checkedPresence: OpfsPresence =
       foreignAppId === undefined ? presence : { ...presence, foreignAppId }
     const refusal = authorizeReset(options.authorization, marker.value, checkedPresence, storeKind)

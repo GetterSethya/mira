@@ -124,6 +124,20 @@ try {
   check(await sameDb.locator("#reload-storage").isVisible(), "No Reload on the lock refusal")
   check(await sameDb.locator("#create-post").isDisabled(), "Writes stayed enabled on the lock refusal")
 
+  // A second tab of the same app id under a different database name is refused
+  // by the app lock.
+  const sameApp = await context.newPage()
+  await sameApp.goto(
+    `${server.url}?preset=pglite&appId=multi-one&db=multi-three-${runId}`,
+    { waitUntil: "load" }
+  )
+  await expectText(sameApp, "#status", "Boot failed")
+  const appMessage = (await sameApp.locator("#storage-message").textContent()) ?? ""
+  check(
+    appMessage.includes(`The app "multi-one" is already open in another tab`),
+    `Unexpected app-lock refusal: ${appMessage}`
+  )
+
   console.log(
     "PASS: two PGlite databases coexisted on one origin with per-database locks and markers; a second tab of one database was refused"
   )
