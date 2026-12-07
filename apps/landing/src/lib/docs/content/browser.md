@@ -355,7 +355,7 @@ There is no security boundary against same-origin code or the device user. This 
 - **Password.** XSS can read the password in the page before it is submitted. TLS protects it in transit, not from script on the page.
 - Rules and auth guard the app's own logic. They do not isolate users from each other on a shared device and cannot provide multi-tenant isolation.
 - Another app user can author a record. A higher-privileged user with the view rule can display it on the same app origin, so the rendering contract in [Files](#files) is part of the feature: untrusted bytes are never rendered as HTML.
-- Cross-origin frames and openers are isolated by the browser. The bridge is a `MessagePort` created by the page, so it adds no window-level message listener another origin could drive.
+- Cross-origin frames and openers cannot read this origin's DOM or storage. The bridge is a `MessagePort` created by the page, so there is no window-level message listener another origin could drive. A hostile opener can still navigate the tab, but that does not read this origin's data.
 
 Show a persistent banner: in-tab demo, no security boundary, do not use real data. This slice is for local-first demos, docs playgrounds, and test harnesses, not production data.
 

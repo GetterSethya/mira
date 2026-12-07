@@ -958,7 +958,7 @@ window.addEventListener("pagehide", () => {
 })
 
 banner.textContent =
-  "In-tab demo. There is no security boundary against the device user. Do not use real data."
+  "In-tab demo. There is no security boundary against same-origin code or the device user. Do not use real data."
 
 const bootPromise = boot()
 

@@ -105,8 +105,9 @@ separate a page from its own workers.
 
 Spike result: in the headless Chrome 158 harness, a `b.test` iframe inside
 `a.test` could still read and write the top-level `b.test` OPFS and IndexedDB
-data. The probe shows that this harness did not partition those APIs; it cannot
-conclude whether a production Chrome does. The docs do not promise partitioning.
+data. The platform documents storage partitioning as tracking protection, but
+API coverage varies by browser and version. This harness observed none for
+OPFS or IndexedDB, and the app does not rely on it for security either way.
 
 Partitioning cannot help against XSS in the app's own page: the page and its
 workers are first-party on one origin and share one partition.
@@ -164,8 +165,10 @@ still share an origin.
    cannot mint an arbitrary session JWT directly from the signing secret, and
    cannot delete the OPFS or IndexedDB store directly. API-issued file tokens
    and API deletes remain reachable through the authenticated backend, as
-   documented. Add a negative check for direct storage access so the gate is
-   testable.
+   documented. Login must happen inside the backend iframe, or through a
+   one-time exchange, so the page never receives the session bearer token; the
+   test also asserts XSS cannot obtain it, or the gap is recorded as a limit.
+   Add a negative check for direct storage access so the gate is testable.
 
 ## Limits
 
