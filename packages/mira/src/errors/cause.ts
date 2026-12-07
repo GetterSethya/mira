@@ -10,8 +10,9 @@
  */
 import { Option, Schema } from "effect"
 
-import { CauseSchema, ErrorSchema, TagSchema } from "./cause-schemas.js"
+import { CauseSchema, ErrorSchema, TagOnlySchema, TagSchema } from "./cause-schemas.js"
 
+const decodeTagOnly = Schema.decodeUnknownOption(TagOnlySchema)
 const decodeTag = Schema.decodeUnknownOption(TagSchema)
 const decodeCause = Schema.decodeUnknownOption(CauseSchema)
 const decodeError = Schema.decodeUnknownOption(ErrorSchema)
@@ -23,7 +24,7 @@ export const tagFields = (value: unknown) => decodeTag(value)
 
 /** The `_tag` of a tagged error, then an `Error` name, then `"Error"`. */
 export const errorTag = (error: unknown) => {
-  const tagged = tagFields(error)
+  const tagged = decodeTagOnly(error)
   if (Option.isSome(tagged) && typeof tagged.value._tag === "string") return tagged.value._tag
   const named = decodeError(error)
   return Option.isSome(named) ? named.value.name : "Error"

@@ -115,11 +115,12 @@ oracle can own it without a DOM.
   old coercions. Handle `database-kind`, `invalid-kind`, `ready`, `closed`, boot
   `error`, and request `error` from the typed event.
 - Keep `decodeMessage` (`decodeOutbound`) for request responses.
-- The coercion keeps the old rules: `kind` must be a string (else a boot error);
-  `hasFiles === true`; `databaseVersion` must be a non-empty string; `id` is a
-  number (a non-finite id stays a request id, as before); the error
-  `tag`/`message`/`status` are read when they have the right type, with the old
-  defaults.
+- The coercion keeps the old rules: `kind` must be a string (else an
+  `invalid-kind` event, which fails boot only before it settles); `hasFiles ===
+  true`; `databaseVersion` must be a non-empty string; `id` is any number (a
+  non-finite id stays a request id, as before); the error `tag`/`message`/`status`
+  are read when they have the right type, and a primitive boot message is
+  stringified.
 - Remove the two unreachable `lockName` branches. `plan` is narrowed before the
   reset lock is derived, so the reset uses `acquireDatabaseLock(plan.lockName)`.
 - Remove redundant return annotations on internal async helpers.
@@ -135,8 +136,9 @@ oracle can own it without a DOM.
 ### Shared cause text: `packages/mira/src/errors/cause.ts`
 
 - `errorTag(error)`: `_tag`, then the name of a real `Error`, then `"Error"`.
-  The `_tag` is read from a `Schema.Struct` with `_tag` and `message`, so a field
-  drop is observable and a prototype `_tag` is read.
+  It reads only `_tag` (`TagOnlySchema`), so a sibling `message` is never
+  touched. `tagFields` reads `_tag` and `message` (`TagSchema`) for the oracle
+  and diagnostics, so a field drop is observable and a prototype `_tag` is read.
 - `deepestMessage(error)`: the deepest non-empty `message` on the `cause`
   chain, within five nodes. Each field is read independently, so a wrong-typed
   `message` or `cause` on one link is skipped and the walk continues.
@@ -151,7 +153,8 @@ fallback, because those differ per call site. `worker-protocol.ts` composes
 ### Oracle-owned code
 
 - `src/browser/worker-protocol.ts` (decoders, port brand, outbound control, error text).
-- `src/browser/worker-events.ts` (`coerceWorkerEvent`, the page-side coercion).
+- `src/browser/worker-events.ts` (`coerceWorkerEvent`, the page-side coercion):
+  driven and observed by L5, unit-tested, and a written gap-check unit limit.
 - `src/errors/cause.ts` (`errorTag`, `tagFields`, `deepestMessage`, `errorMessage`, `isError`, `MAX_CAUSE_DEPTH`).
 - `src/browser/worker-protocol-schemas.ts` and `src/errors/cause-schemas.ts` are
   outside the oracle's `--source`; 23 authored schema mutants and the histories
@@ -301,7 +304,7 @@ the check rejects the depth cap, the port brand, and the old silent drop.
 - 2026-12-06: Schemas are built inside each decoder, so a broken schema is a
   call-time failure the oracle can see, not a module-load failure.
 - 2026-12-06: The first oracle run on the intermediate implementation found 44
-  gaps (schema load failures, dropped 	ype and port, and missing cause-chain
+  gaps (schema load failures, dropped  ype and port, and missing cause-chain
   boundaries). The final run is 0 gaps over 110 mutants.
 - 2026-12-06: errors/cause.ts exports isError; the dialect formatters keep
   their site-specific fallbacks instead of sharing one string.

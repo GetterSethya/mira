@@ -1217,7 +1217,7 @@ oracleProperty({
       }
     ]
   },
-  model: (history) => errorModel(history),
+  model: (history) => ({ tagThrew: false, ...errorModel(history) }),
   driver: (history, observe) => {
     observe("reach", history.shape)
     const value = errorValue(history)
@@ -1225,9 +1225,11 @@ oracleProperty({
     observe("errorText", errorText(value))
     observe("errorMessage", errorMessage(value))
     observe("isError", isError(value))
-    const fields = tagFields(value)
-    observe("tagField", Option.isSome(fields) ? fields.value._tag : undefined)
-    observe("tagMessage", Option.isSome(fields) ? fields.value.message : undefined)
+    const fields = attempt(() => tagFields(value))
+    observe("tagThrew", fields.threw)
+    const raw = fields.decoded
+    observe("tagField", raw !== undefined && Option.isSome(raw) ? raw.value._tag : undefined)
+    observe("tagMessage", raw !== undefined && Option.isSome(raw) ? raw.value.message : undefined)
     observe("wrapper", history.message)
   },
   check: (_history, trace, expected) => checkAll("L4", trace, expected),
@@ -1261,7 +1263,7 @@ oracleProperty({
   id: "browser-worker-protocol/outbound-control",
   law: {
     statement:
-      "For every outbound control message, the decoder extracts the discriminant and preserves every enrichment field raw; the page coercion applies the old defaults (a numeric version becomes undefined, a wrong-typed kind fails boot, a string error keeps its text); a missing or non-matching type returns None.",
+      "For every outbound control message, the decoder extracts the discriminant and preserves every enrichment field raw, and coerceWorkerEvent returns exactly one of database-kind, invalid-kind, ready, closed, request-error, or boot-error: a numeric ready version becomes undefined, a wrong-typed kind is invalid-kind, a string error keeps its text, a number id stays a request id even when non-finite, a primitive boot message is stringified, and a missing or non-matching type is not-control. The client turns invalid-kind into a boot failure only before it settles; that branch is a Chrome limit.",
     authority:
       "Decision by Getter Sethya (GitHub GetterSethya), 2026-12-06: the page must fail a malformed boot fast, not fall into the ready timeout, so the outbound enrichment fields are raw and the page applies the old coercions.",
     limits:

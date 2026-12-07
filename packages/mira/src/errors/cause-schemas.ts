@@ -7,6 +7,10 @@
  */
 import { Schema } from "effect"
 
+/** `errorTag` reads only `_tag`, so it never touches a sibling `message`. */
+export const TagOnlySchema = Schema.Struct({ _tag: Schema.Unknown })
+
+/** `tagFields` preserves both raw fields for the oracle and diagnostics. */
 export const TagSchema = Schema.Struct({
   _tag: Schema.optional(Schema.Unknown),
   message: Schema.optional(Schema.Unknown)

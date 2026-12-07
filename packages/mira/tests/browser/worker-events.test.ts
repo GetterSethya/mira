@@ -110,4 +110,23 @@ describe("coerceWorkerEvent", () => {
   it("passes a response through as not-control", () => {
     expect(coerceWorkerEvent({ type: "response", id: 1 })).toEqual({ type: "not-control" })
   })
+
+  it("stringifies an array boot message", () => {
+    expect(coerceWorkerEvent({ type: "error", error: { message: [1, 2] } })).toEqual({
+      type: "boot-error",
+      tag: undefined,
+      message: "1,2"
+    })
+  })
+
+  it("stringifies a symbol error payload", () => {
+    const event = coerceWorkerEvent({ type: "error", error: Symbol("s") })
+    expect(event).toEqual({ type: "boot-error", tag: undefined, message: "Symbol(s)" })
+  })
+
+  it("never throws on a hostile boot message object", () => {
+    const hostile = Object.assign(Object.create(null), { message: Object.create(null) })
+    const event = coerceWorkerEvent({ type: "error", error: hostile })
+    expect(event.type).toBe("boot-error")
+  })
 })
