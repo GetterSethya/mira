@@ -353,7 +353,7 @@ The in-tab backend is a local-first runtime: the device user owns the data, and 
 - **Database.** A durable SQLite WASM database lives in OPFS and a durable PGlite store in IndexedDB; memory presets keep the data in worker memory. Script in the origin can reach it through the bridge, and can read, change, or delete the durable stores directly.
 - **Signing secret.** Reading `_config` is enough to mint a token for any user. The password is not a barrier once the origin is compromised.
 - **Password.** XSS can read the password in the page before it is submitted. TLS protects it in transit, not from script on the page.
-- Rules and auth guard the app's own logic: what the app may do through the API. The device user owns the data and is not an attacker the runtime sandboxes, so they do not isolate users from each other on a shared device.
+- Rules and auth guard the app's own logic, not the device user: the runtime does not sandbox the device user, and on a shared device it does not isolate users from each other.
 - Another app user can author a record. A higher-privileged user with the view rule can display it on the same app origin, so the rendering contract in [Files](#files) is part of the feature: untrusted bytes are never rendered as HTML.
 - Cross-origin frames and openers cannot read this origin's DOM or storage. The bridge is a `MessagePort` created by the page, so there is no window-level message listener another origin could drive. A hostile opener can still navigate the tab, but that does not read this origin's data.
 

@@ -15,10 +15,10 @@
 The browser runtime is a local-first in-tab backend, not a multi-tenant
 server. The page, the request worker, the SQLite worker in OPFS mode, the
 database, and the JWT signing secret share one origin. The origin is the trust
-boundary: code in it acts as the device user, who owns the data. This record
-states the threat model, lists what each asset exposes, and evaluates the three
-isolation options in the issue: Storage Buckets, partitioned origins, and a
-separate origin.
+boundary: the runtime cannot distinguish code in it from the device user, who
+controls the data. This record states the threat model, lists what each asset
+exposes, and evaluates the three isolation options in the issue: Storage
+Buckets, partitioned origins, and a separate origin.
 
 The conclusion: none of the storage options is a boundary inside the origin. A
 separate origin is the only real boundary, and it is a follow-up for
@@ -78,8 +78,8 @@ Actors:
   can mint a token without the password.
 
 The supported posture is local-first: the device user owns the data, and the
-origin is the trust boundary. Use it for data the device user is trusted with,
-and do not load untrusted scripts into the origin. The page shows a persistent
+origin is the trust boundary. Use it for single-user data on a device you
+control, with only scripts you trust in the origin. The page shows a persistent
 banner saying so.
 
 ## Isolation options
