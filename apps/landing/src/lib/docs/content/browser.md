@@ -346,16 +346,27 @@ A missing, invalid, or cross-collection token returns `403`, as does a collectio
 
 ## Security model
 
-There is no security boundary against same-origin code or the device user.
+There is no security boundary against same-origin code or the device user. This is the in-tab threat model from [#112](https://github.com/GetterSethya/mira/issues/112), under the browser scope of [#32](https://github.com/GetterSethya/mira/issues/32) and the SQLite WASM work of [#39](https://github.com/GetterSethya/mira/issues/39).
 
-- The page, both workers, the SQLite database, and the JWT secret share one origin. `AppConfig` keeps the signing secret in the `_config` table next to the data.
-- Any script in the origin can call the same bridge, read the OPFS database, and mint a token with the stored secret.
+- The page, both workers, the SQLite database, and the JWT signing secret share one origin. `AppConfig` keeps the signing secret in the `_config` table next to the data.
+- **XSS.** Any script in the origin can call the same bridge, read the OPFS database, and mint a token with the stored secret. A bearer token in memory is visible to XSS, and there is no `HttpOnly` protection.
+- **Database.** The SQLite WASM database lives in OPFS and the PGlite store in IndexedDB. Same-origin script, and the device user, can read, change, or delete both.
+- **Signing secret.** Reading `_config` is enough to mint a token for any user. The password is not a barrier once the origin is compromised.
 - Rules and auth guard the app's own logic. They do not isolate users from each other on a shared device and cannot provide multi-tenant isolation.
-- A bearer token in memory is visible to XSS. There is no `HttpOnly` protection.
 - Another app user can author a record. A higher-privileged user with the view rule can display it on the same app origin, so the rendering contract in [Files](#files) is part of the feature: untrusted bytes are never rendered as HTML.
 - Cross-origin frames and openers are isolated by the browser. The bridge is a `MessagePort` created by the page, so it adds no window-level message listener another origin could drive.
 
 Show a persistent banner: in-tab demo, no security boundary, do not use real data. This slice is for local-first demos, docs playgrounds, and test harnesses, not production data.
+
+### Isolation options
+
+None of the storage options removes the same-origin exposure:
+
+- **Storage Buckets.** Buckets give separate OPFS, IndexedDB, quota, and expiry per name, but the page can list every bucket and reopen, read, or delete any of them. They are useful for eviction and quota, not isolation.
+- **Partitioned origins.** Storage partitioning separates third-party embeds by top-level site. It does not separate the app's own page from its own workers, and it does nothing against XSS in that page. `Origin-Agent-Cluster` and COOP/COEP address window and side-channel isolation, not same-origin storage access.
+- **Separate origin.** Serving the backend from another origin, through a cross-origin iframe, is the only real boundary: XSS in the page cannot read the database or the signing secret. The page can still call the API as the user, so it remains a confused deputy, and it needs a second origin.
+
+The recommendation is to keep the in-tab backend as a demo. A hosted deployment with real data should put the backend on its own origin as a follow-up. The design record `browser-in-tab-threat-model.md` holds the spike evidence.
 
 ## Limits
 
@@ -490,6 +501,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
+- [#112](https://github.com/GetterSethya/mira/issues/112): the in-tab threat model and the storage isolation options. There is no same-origin boundary; a separate origin is the only real one.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.
 
 The browser runtime is `Limited` in the support matrix: the client SDK is supported, and the in-tab backend ships SQLite WASM and PGlite, but it has no security boundary and is not for production data.

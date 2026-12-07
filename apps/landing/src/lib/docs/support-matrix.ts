@@ -53,7 +53,7 @@ export const runtimes: ReadonlyArray<RuntimeRow> = [
     name: "Browser",
     status: "Limited",
     version: "-",
-    notes: "Server runtime ships as an in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; no security boundary; not for production data. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported.",
+    notes: "Server runtime ships as an in-tab backend (#32/#39); Chromium 121+ policy floor, tested on 158; no security boundary; not for production data. SQLite WASM (OPFS) and PGlite (IndexedDB) presets. Storage Buckets and partitioned origins do not isolate same-origin script (#112). Persisted telemetry is opt-in (#88). Files are OPFS-backed (#90), limited to 32 MiB per app with an explicit clearFiles recovery. Eviction detection, the warning, and Reset ship in #92 for SQLite WASM; PGlite eviction is #108. Usage display and reclamation remain follow-ups. Client SDK remains supported.",
     evidence: []
   }
 ]
