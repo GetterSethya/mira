@@ -7,6 +7,7 @@ on:
       - "packages/mira/**"
       - "packages/collection/**"
       - "packages/client/**"
+      - "packages/tanstack-adapter/**"
       - "apps/example-browser/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/browser-smoke.yml"
@@ -15,6 +16,7 @@ on:
       - "packages/mira/**"
       - "packages/collection/**"
       - "packages/client/**"
+      - "packages/tanstack-adapter/**"
       - "apps/example-browser/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/browser-smoke.yml"
@@ -58,29 +60,45 @@ jobs:
       - name: Build mira
         run: pnpm --filter @gettersethya/mira build
 
+      - name: Build tanstack adapter
+        run: pnpm --filter @gettersethya/mira-tanstack-adapter build
+
       - name: Build browser example
         run: pnpm --filter mira-example-browser build
 
-      - name: Verify host contract
-        run: pnpm --filter mira-example-browser verify:host
+      - name: Run browser e2e
+        run: pnpm --filter @gettersethya/mira test:browser
 
-      - name: Verify browser database presets
-        run: pnpm --filter mira-example-browser verify:presets
+  measure:
+    name: Host measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      # The smoke uses playwright-core with channel "chrome", which attaches to
-      # the Google Chrome already installed on the GitHub-hosted runner. Do not
-      # install browsers here.
-      - name: Verify OPFS table rebuild
-        run: pnpm --filter mira-example-browser verify:rebuild
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
 
-      - name: Run browser smoke
-        run: pnpm --filter mira-example-browser smoke
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
 
-      - name: Run browser eviction smoke
-        run: pnpm --filter mira-example-browser eviction
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
-      - name: Run browser multi-app smoke
-        run: pnpm --filter mira-example-browser multi-app
+      - name: Build collection
+        run: pnpm --filter @gettersethya/mira-collection build
 
-      - name: Run browser file quota smoke
-        run: pnpm --filter mira-example-browser file-quota
+      - name: Build client
+        run: pnpm --filter @gettersethya/mira-client build
+
+      - name: Build mira
+        run: pnpm --filter @gettersethya/mira build
+
+      - name: Measure PGlite host
+        run: pnpm --filter @gettersethya/mira test:browser:measure

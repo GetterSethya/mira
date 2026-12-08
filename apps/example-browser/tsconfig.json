@@ -3,6 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
     "exactOptionalPropertyTypes": true,
@@ -10,11 +11,11 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "ignoreDeprecations": "6.0",
-    "types": ["node"],
+    "types": ["node", "vite/client"],
     "paths": {
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "scripts"],
+  "include": ["src", "scripts", "vite.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

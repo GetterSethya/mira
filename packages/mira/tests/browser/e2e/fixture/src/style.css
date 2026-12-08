@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 52rem;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 1.75rem 0 0.5rem;
+}
+
+section {
+  border-top: 1px solid color-mix(in oklab, currentColor 18%, transparent);
+  padding-top: 0.5rem;
+}
+
+p {
+  margin: 0.4rem 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  margin: 0.25rem 0.35rem 0.25rem 0;
+  padding: 0.35rem 0.7rem;
+}
+
+input {
+  padding: 0.3rem 0.45rem;
+}
+
+#banner,
+#status,
+#mode,
+#result,
+#session,
+#file-status,
+#telemetry {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,95 +1,12 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mira in-tab browser example</title>
   </head>
   <body>
-    <h1>Mira in-tab browser example</h1>
-
-    <p id="banner" role="status">
-      Local-first in-tab runtime. The origin is the trust boundary; do not load untrusted scripts here.
-    </p>
-
-    <p id="mode">Mode: starting.</p>
-    <p id="status" role="status">Booting the request worker.</p>
-    <p id="storage-warning" role="status" hidden></p>
-
-    <section id="storage-state" hidden>
-      <h2>Storage</h2>
-      <p id="storage-message" role="alert"></p>
-      <button id="reset-storage" type="button" hidden>Reset</button>
-      <button id="reload-storage" type="button" hidden>Reload</button>
-    </section>
-
-    <section>
-      <h2>Anonymous access</h2>
-      <button id="list-posts" type="button">List posts</button>
-      <button id="create-anonymous" type="button">Create post anonymously</button>
-    </section>
-
-    <section>
-      <h2>Session</h2>
-      <p>
-        <label for="email">Email</label>
-        <input id="email" name="email" type="email" autocomplete="off" />
-      </p>
-      <p>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="off" />
-      </p>
-      <button id="register" type="button">Register</button>
-      <button id="login" type="button">Log in</button>
-      <p id="session">Signed out. The bearer token lives in memory only.</p>
-    </section>
-
-    <section>
-      <h2>Create a post</h2>
-      <p>
-        <label for="post-title">Post title</label>
-        <input id="post-title" name="post-title" type="text" />
-      </p>
-      <p>
-        <label for="post-body">Post body</label>
-        <textarea id="post-body" name="post-body" rows="3"></textarea>
-      </p>
-      <button id="create-post" type="button">Create post with token</button>
-    </section>
-
-    <section>
-      <h2>Files</h2>
-      <p>
-        <label for="file-input">Attachment</label>
-        <input
-          id="file-input"
-          name="file-input"
-          type="file"
-          accept="image/png,image/jpeg,image/webp,text/plain"
-        />
-      </p>
-      <button id="upload-file" type="button">Upload attachment to a new post</button>
-      <button id="read-file" type="button">Read attachment with protected token</button>
-      <button id="read-file-without-token" type="button">Read attachment without token</button>
-      <button id="delete-post" type="button">Delete last post and read it</button>
-      <button id="clear-files" type="button">Clear all files</button>
-      <p id="file-status" role="status">No file request has run yet.</p>
-      <div id="file-content"></div>
-    </section>
-
-    <section>
-      <h2>Posts</h2>
-      <p id="result" role="status">No request has run yet.</p>
-      <ul id="posts"></ul>
-    </section>
-
-    <section>
-      <h2>Telemetry</h2>
-      <button id="read-telemetry" type="button">Read telemetry</button>
-      <button id="run-retention" type="button">Run retention</button>
-      <p id="telemetry" role="status">No telemetry read yet.</p>
-    </section>
-
-    <script type="module" src="./page.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

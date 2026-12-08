@@ -63,7 +63,7 @@ const check = (condition: boolean, message: string): void => {
   if (!condition) throw new Error(message)
 }
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 const browser = await chromium.launch({ channel: "chrome", headless: true })
 
 try {

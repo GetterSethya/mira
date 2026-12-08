@@ -4,21 +4,11 @@ import { SqliteWasmDatabase } from "@gettersethya/mira/browser/sqlite-wasm"
 
 import { createExampleApp } from "./example-app.js"
 
-interface ExampleWorkerScope extends WorkerScope {
-  readonly location: { readonly search: string }
-}
-
-declare const self: ExampleWorkerScope
-
-const params = new URLSearchParams(self.location.search)
+declare const self: WorkerScope
 
 startRequestWorker(self, {
   build: (init) => {
     const database = SqliteWasmDatabase.fromWorker(init)
-    return createExampleApp({
-      workerInit: init,
-      database,
-      params
-    })
+    return createExampleApp({ workerInit: init, database })
   }
 })

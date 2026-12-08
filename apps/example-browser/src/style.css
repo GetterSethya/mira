@@ -1,0 +1,160 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  --border: color-mix(in oklab, currentColor 16%, transparent);
+  --muted: color-mix(in oklab, currentColor 65%, transparent);
+  --accent: #4f46e5;
+}
+
+body {
+  margin: 0;
+  background: color-mix(in oklab, currentColor 3%, canvas);
+}
+
+.app {
+  margin: 0 auto;
+  max-width: 52rem;
+  padding: 2.5rem 1.25rem 4rem;
+}
+
+header h1 {
+  font-size: 1.75rem;
+  margin: 0 0 0.5rem;
+}
+
+.lead {
+  color: var(--muted);
+  margin: 0 0 1rem;
+}
+
+.banner,
+.mode,
+.status {
+  margin: 0.35rem 0;
+}
+
+.banner {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.75rem;
+  color: var(--muted);
+}
+
+.status {
+  font-weight: 600;
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  margin: 1.25rem 0;
+  padding: 0.25rem 1rem 1rem;
+}
+
+.panel h2 {
+  font-size: 1.05rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.panel p {
+  color: var(--muted);
+  margin: 0.35rem 0 0.75rem;
+}
+
+.panel.error {
+  border-color: color-mix(in oklab, #ef4444 55%, var(--border));
+}
+
+.form {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+input {
+  font: inherit;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: canvas;
+  color: inherit;
+}
+
+input[type="file"] {
+  margin: 0.25rem 0 0.75rem;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--accent) 12%, canvas);
+  color: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.session {
+  font-weight: 600;
+}
+
+.posts {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.posts span {
+  color: var(--muted);
+}
+
+.attachment {
+  display: block;
+  max-width: 100%;
+  margin-top: 0.5rem;
+}
+
+pre.attachment {
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.file-status,
+.telemetry,
+.result,
+.warning {
+  font-variant-numeric: tabular-nums;
+}
+
+.warning {
+  border: 1px solid color-mix(in oklab, #f59e0b 55%, var(--border));
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.result {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}

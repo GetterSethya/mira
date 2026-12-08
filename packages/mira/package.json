@@ -60,9 +60,19 @@
   },
   "scripts": {
     "build": "node scripts/clean-dist.ts && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json && tsc -p tsconfig.browser.build.json && tsc-alias -p tsconfig.browser.build.json && node scripts/check-exports.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && tsc --noEmit -p tsconfig.browser.worker.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && tsc --noEmit -p tsconfig.browser.worker.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "lint": "effect-tsgo oxlint -c ../../.oxlintrc.json --deny-warnings src tests"
+    "lint": "effect-tsgo oxlint -c ../../.oxlintrc.json --deny-warnings src tests",
+    "build:fixture": "node tests/browser/e2e/build.ts",
+    "test:browser": "node tests/browser/e2e/build.ts && node tests/browser/e2e/postbuild.ts && node tests/browser/e2e/verify-host.ts && node tests/browser/e2e/run-tests.ts",
+    "test:browser:measure": "node tests/browser/e2e/build.ts && node tests/browser/e2e/postbuild.ts && node tests/browser/e2e/measure-host.ts",
+    "test:browser:files": "node tests/browser/e2e/file-quota.ts",
+    "test:browser:presets": "node tests/browser/e2e/verify-presets.ts",
+    "test:browser:host": "node tests/browser/e2e/verify-host.ts",
+    "test:browser:rebuild": "node tests/browser/e2e/verify-rebuild.ts",
+    "test:browser:smoke": "node tests/browser/e2e/smoke.ts",
+    "test:browser:eviction": "node tests/browser/e2e/eviction.ts",
+    "test:browser:multi-app": "node tests/browser/e2e/multi-app.ts"
   },
   "dependencies": {
     "@cf-wasm/photon": "^0.3.5",
@@ -115,7 +125,9 @@
     "smtp-server": "^3.21.4",
     "tsc-alias": "^1.8.17",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "playwright-core": "1.65.1",
+    "vite": "^8.0.0"
   },
   "publishConfig": {
     "access": "public"

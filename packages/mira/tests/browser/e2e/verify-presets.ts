@@ -1,14 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 
 import type { Browser, Page } from "playwright-core"
 import { chromium } from "playwright-core"
 import { Schema } from "effect"
 
 import { startStaticServer } from "./serve.ts"
+import { dist } from "./paths.ts"
 
-const dist = fileURLToPath(new URL("../dist", import.meta.url))
 const runId = Date.now().toString(36)
 const password = "correct horse battery staple"
 
@@ -249,20 +248,29 @@ const assertBundles = () => {
   if (buildId === undefined) {
     throw new Error("dist/build-id.json is missing; run the build first")
   }
-  const assetsDir = join(dist, "v", buildId)
-  const pageBundle = readFileSync(join(assetsDir, "page.js"), "utf8")
+  const assetsDir = join(dist, "v", buildId, "assets")
+  const fileNames = readdirSync(assetsDir)
+  const entryName = fileNames.find((name) => /^index-.*\.js$/.test(name))
+  if (entryName === undefined) {
+    throw new Error("the Vite entry bundle is missing from dist")
+  }
+  const pageBundle = readFileSync(join(assetsDir, entryName), "utf8")
   for (const banned of [
     "@electric-sql/pglite",
     "@effect/sql-pglite",
     "PgliteBrowserDatabase",
-    "pglite.wasm"
+    "@effect/sql-sqlite-wasm",
+    "SqliteWasmDatabase"
   ]) {
     if (pageBundle.includes(banned)) {
       throw new Error(`page bundle leaked ${banned}`)
     }
   }
+  if (/pglite-[A-Za-z0-9_-]+\.(wasm|data)/.test(pageBundle) || pageBundle.includes("wa-sqlite-")) {
+    throw new Error("page bundle referenced a database asset")
+  }
 
-  const jsFiles = readdirSync(assetsDir).filter((name) => name.endsWith(".js"))
+  const jsFiles = fileNames.filter((name) => name.endsWith(".js"))
   for (const name of jsFiles) {
     const content = readFileSync(join(assetsDir, name), "utf8")
     for (const banned of ["node:fs", "node:path", "node:os"]) {
@@ -272,14 +280,24 @@ const assertBundles = () => {
     }
   }
   const all = jsFiles.map((name) => readFileSync(join(assetsDir, name), "utf8")).join("\n")
-  if (!jsFiles.some((name) => name.startsWith("chunk-"))) {
-    throw new Error("PGlite was expected to be emitted as a lazy chunk")
+  if (!jsFiles.some((name) => name.startsWith("pglite-request-worker-"))) {
+    throw new Error("the PGlite request worker was expected as its own Vite chunk")
+  }
+  if (!jsFiles.some((name) => name.startsWith("sqlite-worker-"))) {
+    throw new Error("the SQLite worker was expected as its own Vite chunk")
   }
   if (!all.includes("ENVIRONMENT_IS_NODE")) {
     throw new Error("PGlite's node:module import lost its browser guard")
   }
-  readFileSync(join(assetsDir, "pglite.wasm"))
-  readFileSync(join(assetsDir, "pglite.data"))
+  if (!fileNames.some((name) => /^pglite-.*\.wasm$/.test(name))) {
+    throw new Error("the PGlite WASM asset is missing")
+  }
+  if (!fileNames.some((name) => /^pglite-.*\.data$/.test(name))) {
+    throw new Error("the PGlite data asset is missing")
+  }
+  if (!fileNames.some((name) => /^initdb-.*\.wasm$/.test(name))) {
+    throw new Error("the PGlite initdb asset is missing")
+  }
 }
 
 const assertBootTimeouts = async (
@@ -344,7 +362,7 @@ const cases = [
 
 assertBundles()
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 let browser: Browser | undefined
 
 try {

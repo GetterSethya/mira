@@ -329,12 +329,39 @@ const addInitScript = async (context: BrowserContext): Promise<void> => {
   })
 }
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 let browser: Browser | undefined
 
-try {
-  browser = await chromium.launch({ channel: "chrome", headless: true })
+interface Group {
+  readonly label: string
+  readonly run: (browser: Browser) => Promise<void>
+}
 
+/** Each group owns its browser contexts, so the groups can run side by side. */
+const runGroups = async (
+  active: Browser,
+  groups: ReadonlyArray<Group>,
+  limit = 4
+): Promise<void> => {
+  const pending = [...groups]
+  const failures: Array<{ readonly label: string; readonly error: unknown }> = []
+  const next = () => pending.shift()
+  const worker = async () => {
+    for (let group = next(); group !== undefined; group = next()) {
+      try {
+        await group.run(active)
+      } catch (error) {
+        failures.push({ label: group.label, error })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, groups.length) }, worker))
+  if (failures.length === 0) return
+  for (const failure of failures) console.error(`FAIL: ${failure.label}`, failure.error)
+  throw new Error(`eviction groups failed: ${failures.map((failure) => failure.label).join(", ")}`)
+}
+
+const sqliteJourney = async (browser: Browser): Promise<void> => {
   // Ordered journey: first boot, no rewrite, adoption, healthy-DB read
   // failure, eviction, Reset, row-4 Reset.
   const context = await browser.newContext()
@@ -442,7 +469,9 @@ try {
   check(rowFourOpfs.includes("files/keep-me/keep.txt:file"), "row-4 Reset removed the unrelated file")
   await checkPageErrors(page, "main")
   await context.close()
+}
 
+const markerFailures = async (browser: Browser): Promise<void> => {
   // Fresh context: unreadable marker with no database.
   const readContext = await browser.newContext()
   await addInitScript(readContext)
@@ -571,7 +600,9 @@ try {
   )
   await checkPageErrors(reversePage, "reverse foreign")
   await reverseContext.close()
+}
 
+const pgliteJourney = async (browser: Browser): Promise<void> => {
   // PGlite: first boot, version tamper, IndexedDB eviction, OPFS split,
   // marker disagreement, and a cross-kind marker.
   const pgliteContext = await browser.newContext()
@@ -847,7 +878,9 @@ try {
   )
   await checkPageErrors(pglitePage, "pglite")
   await pgliteContext.close()
+}
 
+const fileMutations = async (browser: Browser): Promise<void> => {
   // Deleting the last file-bearing record removes the file. The client records
   // filesWritten false after the successful DELETE, so the next boot does not
   // falsely warn that the files were evicted.
@@ -969,7 +1002,9 @@ try {
   )
   await checkPageErrors(patchPage, "patch")
   await patchContext.close()
+}
 
+const ambientFiles = async (browser: Browser): Promise<void> => {
   // An ambient eviction while the page is open is not a request-caused file
   // change. A JSON text post must not lower filesWritten and hide the split.
   const liveContext = await browser.newContext()
@@ -1039,7 +1074,9 @@ try {
   )
   await checkPageErrors(adoptPage, "adoption")
   await adoptContext.close()
+}
 
+const tabsAndQuota = async (browser: Browser): Promise<void> => {
   // Two tabs with the same idb:// name: the second cannot boot while the first
   // holds the Web Lock. After the first is disposed, the second boots and both
   // distinct writes survive.
@@ -1142,7 +1179,19 @@ try {
   await waitNoLock(quotaPage, `mira-browser-db-${QUOTA_DATABASE_NAME}`, 20_000)
   await checkPageErrors(quotaPage, "quota")
   await quotaContext.close()
+}
 
+try {
+  const active = await chromium.launch({ channel: "chrome", headless: true })
+  browser = active
+  await runGroups(active, [
+    { label: "SQLite journey", run: sqliteJourney },
+    { label: "marker failures", run: markerFailures },
+    { label: "PGlite journey", run: pgliteJourney },
+    { label: "file mutations", run: fileMutations },
+    { label: "ambient files", run: ambientFiles },
+    { label: "tabs and quota", run: tabsAndQuota }
+  ])
   console.log(`PASS: browser OPFS and PGlite eviction smoke on ${server.url}`)
 } catch (error) {
   console.error("FAIL: browser OPFS eviction smoke", error)

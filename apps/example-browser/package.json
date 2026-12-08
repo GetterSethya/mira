@@ -3,16 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.ts",
-    "serve": "node scripts/serve.ts",
-    "smoke": "node scripts/smoke.ts",
-    "eviction": "node scripts/eviction.ts",
-    "file-quota": "node scripts/file-quota.ts",
-    "verify:rebuild": "node scripts/verify-rebuild.ts",
-    "verify:presets": "node scripts/verify-presets.ts",
-    "verify:host": "node scripts/verify-host.ts",
-    "measure:host": "node scripts/measure-host.ts",
-    "multi-app": "node scripts/multi-app.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -20,14 +13,20 @@
     "@effect/wa-sqlite": "0.1.2",
     "@gettersethya/mira": "workspace:*",
     "@gettersethya/mira-client": "workspace:*",
-    "effect": "4.0.0"
+    "@gettersethya/mira-tanstack-adapter": "workspace:*",
+    "@tanstack/react-query": "5.0.0",
+    "effect": "4.0.0",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
   },
   "devDependencies": {
     "@effect/sql-pglite": "4.0.0",
     "@electric-sql/pglite": "~0.5.17",
     "@types/node": "^25.9.1",
-    "esbuild": "^0.25.0",
-    "playwright-core": "1.65.1",
-    "typescript": "^6.0.3"
+    "@types/react": "19.0.0",
+    "@types/react-dom": "19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.0"
   }
 }

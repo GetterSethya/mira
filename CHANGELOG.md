@@ -323,6 +323,16 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Browser example uses Vite React.** `apps/example-browser` now follows the
+  `npm create vite@latest` React layout (`index.html`, `src/main.tsx`,
+  `src/App.tsx`, `vite.config.ts`, `?worker&url`) and keeps only the demo
+  (`dev`, `build`, `preview`). Its data layer is the typed Mira client with
+  the TanStack adapter and `useQuery` / `useMutation`. The browser Playwright
+  suite moved to a private fixture under `packages/mira/tests/browser/e2e`,
+  which applies the #110 versioned host, compression, and guards;
+  `scripts/build.ts`, the example harness, and the direct esbuild dependency
+  are removed.
+
 - **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
   resolves the boot budget as the caller's override, then the preset plan, then
   20 000 / 5 000. The example page drops its PGlite-only

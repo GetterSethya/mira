@@ -12,7 +12,7 @@ Several PGlite apps can share one origin. PGlite uses a separate IndexedDB store
 
 ## Runnable example
 
-`apps/example-browser` in the repository is the runnable demo for this page. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, owner-ruled posts, a protected attachment field, the safe rendering branches, and the file controls. Build it with `pnpm --filter mira-example-browser build`, serve `apps/example-browser/dist` over localhost, and run the Playwright smoke test with `pnpm --filter mira-example-browser smoke` or the quota test with `pnpm --filter mira-example-browser file-quota`.
+`apps/example-browser` in the repository is the runnable demo for this page. It is a Vite React app, the same layout `npm create vite@latest` produces. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, owner-ruled posts, a protected attachment field, the safe rendering branches, and the file controls. Run the dev server with `pnpm --filter mira-example-browser dev`, or build it with `pnpm --filter mira-example-browser build` and serve `apps/example-browser/dist` over localhost. The browser end-to-end suite lives with the runtime: `pnpm --filter @gettersethya/mira test:browser` builds its own fixture and runs the Playwright checks.
 
 ## Architecture
 
@@ -166,19 +166,25 @@ startSqliteWorker(self, { dbName: "example" })
 The page creates the client and passes the page descriptor that matches the preset:
 
 ```ts
-// page.ts (SQLite WASM)
+// main.tsx (SQLite WASM, Vite)
 import { createMiraClient } from "@gettersethya/mira-client"
 import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
 import { Posts } from "./collections.js"
 
-const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
+const workerUrls = import.meta.glob<string>("./*worker.ts", {
+  eager: true,
+  query: "?worker&url",
+  import: "default"
+})
+
+const sqliteWorkerUrl = new URL(workerUrls["./sqlite-worker.ts"], document.baseURI)
 sqliteWorkerUrl.searchParams.set("db", "example")
 
 const bridge = await createBrowserClient({
   appId: "example",
   databaseName: "example",
   database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
-  requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
+  requestWorkerUrl: new URL(workerUrls["./request-worker.ts"], document.baseURI)
 })
 
 // The base URL must be absolute; the bridge transport rejects relative URLs.
@@ -199,12 +205,18 @@ const response = await bridge.fetch(
 ```
 
 ```ts
-// page.ts (PGlite; no SQLite worker)
+// main.tsx (PGlite; no SQLite worker, Vite)
+const workerUrls = import.meta.glob<string>("./*worker.ts", {
+  eager: true,
+  query: "?worker&url",
+  import: "default"
+})
+
 const bridge = await createBrowserClient({
   appId: "example",
   databaseName: "example",
   database: browserPglite(),
-  requestWorkerUrl: new URL("./pglite-request-worker.js", import.meta.url)
+  requestWorkerUrl: new URL(workerUrls["./pglite-request-worker.ts"], document.baseURI)
 })
 ```
 
@@ -242,26 +254,39 @@ the database is durable.
 
 ### Schema changes
 
-Changing an existing column's type has no in-place SQLite form, so the migrator rebuilds the table through a scratch table. The text-to-integer branch is verified on OPFS: rows, indexes, views, the autoincrement high-water mark, and the absence of a leftover scratch table survive the rebuild, the connection still reports `PRAGMA journal_mode = delete` afterwards, and a failed rebuild rolls back to the previous table. Nullability and default changes use the same rebuild path but are not the case this check drives. Pass `allowDestructive: true` on the boot that applies the change. Run the check with `pnpm --filter mira-example-browser verify:rebuild`.
+Changing an existing column's type has no in-place SQLite form, so the migrator rebuilds the table through a scratch table. The text-to-integer branch is verified on OPFS: rows, indexes, views, the autoincrement high-water mark, and the absence of a leftover scratch table survive the rebuild, the connection still reports `PRAGMA journal_mode = delete` afterwards, and a failed rebuild rolls back to the previous table. Nullability and default changes use the same rebuild path but are not the case this check drives. Pass `allowDestructive: true` on the boot that applies the change. Run the check with `pnpm --filter @gettersethya/mira test:browser:rebuild`.
 
 ### Worker and WASM assets
 
-Mira does not copy assets into your build output. Your bundler emits the page and the worker entries,
-and the page references them with `new URL("./request-worker.js", import.meta.url)` and
-`new URL("./sqlite-worker.js", import.meta.url)`.
+Mira does not copy assets into your build output. The example is a Vite React app, the same layout `npm create vite@latest` produces:
+`index.html` at the app root, `src/main.tsx`, `src/App.tsx`, and `vite.config.ts`. Worker URLs come from Vite's `import.meta.glob` with the `?worker&url` query, so
+the page holds no driver import and the emitted URL is a normal string:
 
-**SQLite WASM.** Copy `wa-sqlite.wasm` from the engine package installed with
-`@effect/sql-sqlite-wasm` (add `@effect/wa-sqlite@0.1.2` if peer auto-install is off) next to the
-emitted SQLite worker. The bundled `wa-sqlite.mjs` resolves the binary with
-`new URL("wa-sqlite.wasm", import.meta.url)`, so the file must sit at that exact relative path. Emit
-one copy, not a hashed duplicate.
+```ts
+const workerUrls = import.meta.glob<string>("./*worker.ts", {
+  eager: true,
+  query: "?worker&url",
+  import: "default"
+})
+```
 
-**PGlite.** Copy `pglite.wasm`, `pglite.data`, and `initdb.wasm` from the engine package installed
-with `@effect/sql-pglite` (add `@electric-sql/pglite@0.5.17` if your bundler cannot resolve the
-transitive package) next to the emitted PGlite request-worker chunk. Mark `node:module` external in
-the browser bundler; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard. The driver's
-Emscripten bundle also contains Node-only `require("node:fs")` branches behind that guard; the
-browser never executes them.
+A static `import url from "./worker?worker&url"` is the same Vite feature when your tooling resolves
+Vite's virtual modules. Set `worker: { format: "es" }` in `vite.config.ts` so the module workers keep
+their imports. Vite emits one chunk per worker, and a SQLite page never loads PGlite while a PGlite
+page never loads SQLite WASM.
+
+**Vite and the engine assets.** Vite follows the engine packages' internal
+`new URL(..., import.meta.url)` references and emits `wa-sqlite-*.wasm`, `pglite-*.wasm`,
+`pglite-*.data`, and `initdb-*.wasm` next to the chunk that loads them. Do not copy or rename those
+files; the hashed names are part of the emitted graph. Mark `node:module` external in
+`build.rollupOptions.external`; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard, and the
+driver's Node-only `node:fs` branches never run in the browser.
+
+**Other bundlers.** Emit `wa-sqlite.wasm` from the engine package installed with
+`@effect/sql-sqlite-wasm` next to the emitted SQLite worker; `wa-sqlite.mjs` resolves it with
+`new URL("wa-sqlite.wasm", import.meta.url)`. Emit `pglite.wasm`, `pglite.data`, and `initdb.wasm`
+next to the PGlite request-worker chunk. Mark `node:module` external. Keep those stable names; the
+Vite path uses hashed names because Vite rewrites the URL itself.
 
 The engine payload is about 15 MiB raw:
 
@@ -280,7 +305,7 @@ version the deployment path instead. The example build writes `dist/build-id.jso
 `.gz` sibling for every compressible file over 1 KiB, then moves every subresource into
 `dist/v/<buildId>/`. The server serves that directory with
 `cache-control: public, max-age=31536000, immutable`. The entry document stays at `/` with
-`no-cache` and a strong ETag, and it loads `./v/<buildId>/page.js`, so a reload revalidates the
+`no-cache` and a strong ETag, and it loads the Vite entry from `./v/<buildId>/assets/...` through `<base href="./v/<buildId>/">`, so a reload revalidates the
 document and picks up a new build. Never serve HTML or the build pointer as immutable. Precompress at
 build time and pick the sibling from `Accept-Encoding` (honor `q` values); do not brotli the 8.7 MiB
 WASM file on every request. `pglite.data` is fetched on every cold load, not once per profile.
@@ -297,7 +322,7 @@ For another host, the same contract is:
 2. Upload the whole build under `/v/<id>/` and verify it.
 3. Send `cache-control: public, max-age=31536000, immutable` on that prefix, with
    `Vary: Accept-Encoding` and per-encoding files.
-4. Keep `/` and `build-id.json` on `no-cache` with a strong ETag, and load `./v/<id>/page.js` from
+4. Keep `/` and `build-id.json` on `no-cache` with a strong ETag, and load the Vite entry from `./v/<id>/assets/...` via the `<base>`
    the document.
 5. Answer 404 for an id whose directory is absent, and never rewrite a live id directory.
 6. Serve the app at the origin root, or strip a subpath prefix at the proxy. The example server
@@ -432,10 +457,10 @@ The recommendation is to keep the local-first model: the origin is the trust bou
 | Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
 | PGlite eviction | Detection, the warning, and Reset ship in #108: a marker with a missing `idb://` store is an eviction. If the store and marker are both cleared, the next boot is a first boot. Rows in IndexedDB and files in OPFS can still be evicted independently. |
 | PGlite version and quota | The marker records the PostgreSQL server version (#108); a mismatch fails boot with a typed error carrying Reset. Quota failures surface as typed errors, not raw driver errors (#109). |
-| PGlite boot budget | The PGlite preset supplies 60 000 ms ready and 15 000 ms dispose; every other kind supplies 20 000 ms and 5 000 ms. A custom PGlite-backed kind must pass both overrides. A cold PGlite boot took 23.9-24.1 s on a 2 Mbps / 40 ms profile, so the old flat 20 s client default was not enough. |
+| PGlite boot budget | The PGlite preset supplies 60 000 ms ready and 15 000 ms dispose; every other kind supplies 20 000 ms and 5 000 ms. A custom PGlite-backed kind must pass both overrides. A cold PGlite boot took 22.7-23.1 s on a 2 Mbps / 40 ms profile, so the old flat 20 s client default was not enough. |
 | Node and Bun browser presets | `SqliteWasmDatabase` and `PgliteBrowserDatabase` are browser-only. Use the server presets on Node and Bun. |
 | Browser export and import | No portable database file. OPFS is an access-handle pool, not a single file. |
-| OPFS table rebuild | Verified by `pnpm --filter mira-example-browser verify:rebuild`: rows, indexes, views, and the autoincrement high-water mark survive an `alterColumn` rebuild, the connection still reports `PRAGMA journal_mode = delete`, and a failed rebuild rolls back. |
+| OPFS table rebuild | Verified by `pnpm --filter @gettersethya/mira test:browser:rebuild`: rows, indexes, views, and the autoincrement high-water mark survive an `alterColumn` rebuild, the connection still reports `PRAGMA journal_mode = delete`, and a failed rebuild rolls back. |
 
 Schema introspection is not exposed. Import your collection definitions in the app. Persisted telemetry is read through `BrowserClient.telemetry`, which calls an internal route inside the worker; the admin HTTP telemetry routes stay unmounted in the browser.
 
@@ -524,7 +549,7 @@ The marker is a same-origin heuristic, not integrity evidence. Any script on the
 - A database evicted before this feature shipped has no marker and cannot be detected retroactively.
 - Eviction is detected at boot only. A running tab sees the normal write errors, not an eviction warning.
 
-Several PGlite apps and databases can share an origin; `pnpm --filter mira-example-browser multi-app` boots two together with their markers and locks and proves a second tab of one database is refused. SQLite OPFS keeps one open database per origin behind its origin-wide lock. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. A PGlite eviction with a surviving marker is detected the same way (#108); clearing the store and the marker together looks like a first boot. Usage display and automatic reclamation remain follow-ups.
+Several PGlite apps and databases can share an origin; `pnpm --filter @gettersethya/mira test:browser:multi-app` boots two together with their markers and locks and proves a second tab of one database is refused. SQLite OPFS keeps one open database per origin behind its origin-wide lock. `evictionDetection: "off"` is a test-harness escape hatch, not a supported mode. A PGlite eviction with a surviving marker is detected the same way (#108); clearing the store and the marker together looks like a first boot. Usage display and automatic reclamation remain follow-ups.
 
 The client does not silently fall back to memory. Memory mode is chosen only when the page omits the database descriptor and the request worker builds a memory preset.
 
@@ -547,7 +572,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 Cache the build by its deployment path. The example writes a content-addressed `dist/build-id.json`,
 moves every subresource into `dist/v/<buildId>/`, and serves that directory with
 `cache-control: public, max-age=31536000, immutable`. The entry document stays at `/` on `no-cache`
-with a strong ETag and loads `./v/<buildId>/page.js`, so a reload revalidates the document and then
+with a strong ETag and loads the Vite entry from `./v/<buildId>/assets/...` through `<base href="./v/<buildId>/">`, so a reload revalidates the document and then
 uses the cached subresources. The directory is the authority: any build directory still on
 disk is served, and an id whose directory is gone answers 404. The build also writes `.br` and `.gz` siblings
 for compressible files over 1 KiB, and the server picks the highest-quality encoding from
@@ -555,11 +580,11 @@ for compressible files over 1 KiB, and the server picks the highest-quality enco
 completely, verify it, then switch the entry document and the manifest; never write into a live build
 directory.
 
-On a 2 Mbps / 40 ms profile, the example boots PGlite cold in 23.9-24.1 s with 4.73 MiB transferred over
-13 requests (3 of them the PGlite assets), and warms in 2.6-2.7 s in a new browser process with no asset
+On a 2 Mbps / 40 ms profile, the example boots PGlite cold in 22.7-23.1 s with 4.53 MiB transferred over
+7 requests (3 of them the PGlite assets), and warms in 2.5 s in a new browser process with no asset
 requests. Reproduce with
-`pnpm --filter mira-example-browser measure:host` after the build; set `MIRA_MEASURE_MBPS` to change
-the download rate. `pnpm --filter mira-example-browser verify:host` checks the headers, compression,
+`pnpm --filter @gettersethya/mira test:browser:measure` after the build; set `MIRA_MEASURE_MBPS` to change
+the download rate. `pnpm --filter @gettersethya/mira test:browser:host` checks the headers, compression,
 revalidation, and unknown-id 404 without a browser.
 
 ## Support and issues

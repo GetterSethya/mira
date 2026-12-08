@@ -10,8 +10,8 @@ export const DEMO_DATABASE_NAME = "example-browser.sqlite3"
 
 export const DATABASE_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
 
-/** Resolve a `?db=` value. A malformed value gets the verification-invalid name. */
+/** Resolve a `?db=` value. A malformed value gets a safe example name. */
 export const resolveDatabaseName = (raw: string | null): string => {
   if (raw === null) return DEMO_DATABASE_NAME
-  return DATABASE_NAME_PATTERN.test(raw) ? raw : "verify-invalid"
+  return DATABASE_NAME_PATTERN.test(raw) ? raw : "example-invalid"
 }
