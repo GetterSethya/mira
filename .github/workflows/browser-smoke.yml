@@ -69,5 +69,36 @@ jobs:
       - name: Run browser e2e
         run: pnpm --filter @gettersethya/mira test:browser
 
+  measure:
+    name: Host measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build collection
+        run: pnpm --filter @gettersethya/mira-collection build
+
+      - name: Build client
+        run: pnpm --filter @gettersethya/mira-client build
+
+      - name: Build mira
+        run: pnpm --filter @gettersethya/mira build
+
       - name: Measure PGlite host
         run: pnpm --filter @gettersethya/mira test:browser:measure

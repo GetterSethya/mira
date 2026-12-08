@@ -362,7 +362,7 @@ const cases = [
 
 assertBundles()
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 let browser: Browser | undefined
 
 try {

@@ -31,7 +31,7 @@ const readNumberField = (value: unknown, key: string): number | undefined => {
   return typeof field === "number" ? field : undefined
 }
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 let browser: Browser | undefined
 
 try {

@@ -51,7 +51,7 @@ const oldestLogId = async (page: Page) => {
   return match === null ? "" : match[1]
 }
 
-const server = await startStaticServer()
+const server = await startStaticServer({ port: 0 })
 let browser: Browser | undefined
 
 try {
