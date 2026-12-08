@@ -1,9 +1,21 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { createRequire } from "node:module"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, extname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib"
 
 import { build } from "esbuild"
+
+import { computeBuildId } from "./build-id.ts"
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url))
 const dist = join(packageRoot, "dist")
@@ -196,4 +208,71 @@ for (const asset of ["wa-sqlite.wasm", "pglite.wasm", "pglite.data", "initdb.was
   }
 }
 
-console.log(`built ${dist}`)
+// PGlite resolves its assets with fixed names relative to its emitted chunk, so
+// the deployment path is the version: every subresource moves into
+// dist/v/<buildId>/ and a host serves that directory immutably. The entry
+// document stays at the root and points into the versioned directory, so a
+// reload can always revalidate and pick up a new build.
+const compressionExtensions = new Set([
+  ".html",
+  ".js",
+  ".mjs",
+  ".css",
+  ".json",
+  ".svg",
+  ".wasm",
+  ".data"
+])
+const flatFiles = () =>
+  readdirSync(dist, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort()
+
+const compress = (filePath: string) => {
+  const bytes = readFileSync(filePath)
+  if (bytes.byteLength <= 1024) return
+  writeFileSync(
+    `${filePath}.br`,
+    brotliCompressSync(bytes, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 }
+    })
+  )
+  writeFileSync(`${filePath}.gz`, gzipSync(bytes, { level: 9 }))
+}
+
+// Compress the assets first so the id covers the exact bytes a host will serve.
+// The entry document is rewritten below and compressed after that rewrite.
+for (const name of flatFiles()) {
+  if (name.startsWith("index.html")) continue
+  if (!compressionExtensions.has(extname(name))) continue
+  compress(join(dist, name))
+}
+
+// Source maps are debug-only and their paths vary across machines, so they are
+// shipped but not part of the immutable identity.
+const buildId = computeBuildId(dist)
+
+const versionedDir = join(dist, "v", buildId)
+mkdirSync(versionedDir, { recursive: true })
+for (const name of flatFiles()) {
+  // The entry document and its compressed siblings stay at the root.
+  if (name.startsWith("index.html")) continue
+  renameSync(join(dist, name), join(versionedDir, name))
+}
+
+const pageScript = '<script type="module" src="./page.js"></script>'
+const indexHtml = readFileSync(join(dist, "index.html"), "utf8")
+if (!indexHtml.includes(pageScript)) {
+  throw new Error("index.html does not reference ./page.js; cannot point it at the versioned build")
+}
+writeFileSync(
+  join(dist, "index.html"),
+  indexHtml.replace(pageScript, `<script type="module" src="./v/${buildId}/page.js"></script>`)
+)
+// The entry document is not part of the id, but its siblings must match the
+// rewritten bytes, so compress it after the rewrite.
+compress(join(dist, "index.html"))
+writeFileSync(join(dist, "build-id.json"), `{"buildId":"${buildId}"}\n`)
+
+console.log(`built ${dist} (build ${buildId})`)

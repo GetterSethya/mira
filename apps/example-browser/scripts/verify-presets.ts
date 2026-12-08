@@ -242,7 +242,15 @@ const assertPersisted = async (page: Page, status: string, email: string, title:
 }
 
 const assertBundles = () => {
-  const pageBundle = readFileSync(join(dist, "page.js"), "utf8")
+  const buildIdMatch = /"buildId"\s*:\s*"([A-Za-z0-9_-]+)"/.exec(
+    readFileSync(join(dist, "build-id.json"), "utf8")
+  )
+  const buildId = buildIdMatch?.[1]
+  if (buildId === undefined) {
+    throw new Error("dist/build-id.json is missing; run the build first")
+  }
+  const assetsDir = join(dist, "v", buildId)
+  const pageBundle = readFileSync(join(assetsDir, "page.js"), "utf8")
   for (const banned of [
     "@electric-sql/pglite",
     "@effect/sql-pglite",
@@ -254,24 +262,53 @@ const assertBundles = () => {
     }
   }
 
-  const jsFiles = readdirSync(dist).filter((name) => name.endsWith(".js"))
+  const jsFiles = readdirSync(assetsDir).filter((name) => name.endsWith(".js"))
   for (const name of jsFiles) {
-    const content = readFileSync(join(dist, name), "utf8")
+    const content = readFileSync(join(assetsDir, name), "utf8")
     for (const banned of ["node:fs", "node:path", "node:os"]) {
       if (content.includes(banned) && !content.includes("ENVIRONMENT_IS_NODE")) {
         throw new Error(`${name} leaked ${banned} without the browser guard`)
       }
     }
   }
-  const all = jsFiles.map((name) => readFileSync(join(dist, name), "utf8")).join("\n")
+  const all = jsFiles.map((name) => readFileSync(join(assetsDir, name), "utf8")).join("\n")
   if (!jsFiles.some((name) => name.startsWith("chunk-"))) {
     throw new Error("PGlite was expected to be emitted as a lazy chunk")
   }
   if (!all.includes("ENVIRONMENT_IS_NODE")) {
     throw new Error("PGlite's node:module import lost its browser guard")
   }
-  readFileSync(join(dist, "pglite.wasm"))
-  readFileSync(join(dist, "pglite.data"))
+  readFileSync(join(assetsDir, "pglite.wasm"))
+  readFileSync(join(assetsDir, "pglite.data"))
+}
+
+const assertBootTimeouts = async (
+  page: Page,
+  name: string,
+  expected: { readonly readyTimeoutMs: number; readonly disposeTimeoutMs: number }
+) => {
+  const actual: unknown = await page.evaluate(() => Reflect.get(globalThis, "__miraBootTimeouts"))
+  const isTimeouts = (
+    value: unknown
+  ): value is { readonly readyTimeoutMs: number; readonly disposeTimeoutMs: number } =>
+    typeof value === "object" &&
+    value !== null &&
+    "readyTimeoutMs" in value &&
+    "disposeTimeoutMs" in value &&
+    typeof value.readyTimeoutMs === "number" &&
+    typeof value.disposeTimeoutMs === "number"
+  if (!isTimeouts(actual)) {
+    throw new Error(`${name}: the page did not report an effective boot timeouts object`)
+  }
+  if (
+    actual.readyTimeoutMs !== expected.readyTimeoutMs ||
+    actual.disposeTimeoutMs !== expected.disposeTimeoutMs
+  ) {
+    throw new Error(
+      `${name}: expected ${expected.readyTimeoutMs}/${expected.disposeTimeoutMs} ms, ` +
+        `got ${actual.readyTimeoutMs}/${actual.disposeTimeoutMs} ms`
+    )
+  }
 }
 
 const cases = [
@@ -279,24 +316,28 @@ const cases = [
     name: "sqlite-opfs",
     url: "/?presetTest=1",
     status: "Ready (OPFS).",
+    timeouts: { readyTimeoutMs: 20_000, disposeTimeoutMs: 5_000 },
     persisted: true
   },
   {
     name: "sqlite-memory",
     url: "/?mode=memory&presetTest=1",
     status: "Ready (memory).",
+    timeouts: { readyTimeoutMs: 20_000, disposeTimeoutMs: 5_000 },
     persisted: false
   },
   {
     name: "pglite-idb",
     url: `/?preset=pglite&db=preset-pg-${runId}&presetTest=1`,
     status: "Ready (PGlite, IndexedDB).",
+    timeouts: { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 },
     persisted: true
   },
   {
     name: "pglite-memory",
     url: "/?preset=pglite&mode=memory&presetTest=1",
     status: "Ready (PGlite, memory).",
+    timeouts: { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 },
     persisted: false
   }
 ] as const
@@ -321,6 +362,7 @@ try {
 
     const url = new URL(item.url, server.url).href
     await boot(page, url, item.status)
+    await assertBootTimeouts(page, item.name, item.timeouts)
     const email = `preset-${item.name}-${runId}@example.com`
     const title = `Preset ${item.name} ${runId}`
     await signInAndCreate(page, email, title)

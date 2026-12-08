@@ -27,6 +27,34 @@ export const BROWSER_DATABASE_KINDS = [
 export type BuiltinBrowserDatabaseKind = (typeof BROWSER_DATABASE_KINDS)[number]
 export type BrowserDatabaseKind = BuiltinBrowserDatabaseKind | (string & {})
 
+/** Absolute boot and dispose budgets for a page-side database. */
+export interface BrowserTimeouts {
+  readonly readyTimeoutMs: number
+  readonly disposeTimeoutMs: number
+}
+
+/** Explicit caller timeouts; an absent value takes the plan's value. */
+export interface BrowserTimeoutsOverrides {
+  readonly readyTimeoutMs?: number
+  readonly disposeTimeoutMs?: number
+}
+
+/** The fallback budget for a client that has no page descriptor. */
+export const DEFAULT_BROWSER_TIMEOUTS: BrowserTimeouts = {
+  readyTimeoutMs: 20_000,
+  disposeTimeoutMs: 5_000
+}
+
+/** PGlite boots from a 15 MiB engine payload; its first boot outlives the worker default. */
+const PGLITE_TIMEOUTS: BrowserTimeouts = {
+  readyTimeoutMs: 60_000,
+  disposeTimeoutMs: 15_000
+}
+
+/** The boot budget a preset kind promises, before any explicit override. */
+export const browserBootBudget = (kind: BrowserDatabaseKind): BrowserTimeouts =>
+  kind === "pglite-memory" || kind === "pglite-idb" ? PGLITE_TIMEOUTS : DEFAULT_BROWSER_TIMEOUTS
+
 /** `true` when the page-kind names a persistent store. */
 export const isDurableBrowserKind = (kind: BrowserDatabaseKind | undefined): boolean =>
   kind === "sqlite-wasm-opfs" || kind === "pglite-idb"
@@ -83,6 +111,9 @@ export interface BrowserDatabasePlan {
   readonly workerUrl: string | URL | undefined
   readonly init: Readonly<Record<string, unknown>> | undefined
   readonly lockName: string
+  /** Preset boot budget. An explicit client override still wins. */
+  readonly readyTimeoutMs: number
+  readonly disposeTimeoutMs: number
   readonly eviction?: BrowserEvictionAdapter
 }
 
@@ -100,7 +131,19 @@ export const planBrowserDatabase = (options: BrowserDatabaseOptions): BrowserDat
   workerUrl: options.workerUrl,
   init: options.init,
   lockName: databaseLockName(options),
+  ...browserBootBudget(options.kind),
   ...(options.eviction === undefined ? {} : { eviction: options.eviction })
+})
+
+/** Resolve the effective budget: caller override, then the plan, then the fallback. */
+export const resolveBrowserBudget = (
+  plan: BrowserTimeouts | undefined,
+  overrides: BrowserTimeoutsOverrides
+): BrowserTimeouts => ({
+  readyTimeoutMs:
+    overrides.readyTimeoutMs ?? plan?.readyTimeoutMs ?? DEFAULT_BROWSER_TIMEOUTS.readyTimeoutMs,
+  disposeTimeoutMs:
+    overrides.disposeTimeoutMs ?? plan?.disposeTimeoutMs ?? DEFAULT_BROWSER_TIMEOUTS.disposeTimeoutMs
 })
 
 /** PGlite browser configuration. `idb` persists in IndexedDB. */

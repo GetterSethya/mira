@@ -149,6 +149,7 @@ declare global {
     __miraDispose?: () => Promise<void>
     __miraClearAttachment?: () => Promise<number>
     __miraDatabaseVersion?: string
+    __miraBootTimeouts?: { readyTimeoutMs: number; disposeTimeoutMs: number }
   }
 }
 
@@ -851,17 +852,19 @@ const boot = async () => {
         : undefined
 
   try {
+    // No ready or dispose override: the database plan supplies 60 s / 15 s for
+    // PGlite and 20 s / 5 s for SQLite. Pass one only to override the preset.
     const created = await createBrowserClient({
       appId: demoAppId,
       databaseName,
       evictionDetection: verifyMode ? "off" : "on",
       requestWorkerUrl,
       ...(database === undefined ? {} : { database }),
-      ...(preset === "pglite" ? { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 } : {}),
       ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
       ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
     })
     client = created
+    window.__miraBootTimeouts = created.timeouts
     await created.ready
     if (created.databaseVersion !== undefined) {
       window.__miraDatabaseVersion = created.databaseVersion

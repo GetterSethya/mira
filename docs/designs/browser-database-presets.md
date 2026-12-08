@@ -290,13 +290,14 @@ Both return `BrowserMiraDatabase` with `Dialect = postgresDialect`, `durable` tr
 
 The app must serve `pglite.wasm`, `pglite.data`, and `initdb.wasm` next to the emitted preset
 chunk, and must mark `node:module` external in the bundler (PGlite's import is behind
-`ENVIRONMENT_IS_NODE`). A real host should compress and cache those assets; the example server is a
-no-store demo, not a production asset policy.
+`ENVIRONMENT_IS_NODE`). The host recipe in #110 precompresses these files, moves them into a
+versioned immutable directory, and keeps the entry document revalidated; see
+[`browser-pglite-assets.md`](./browser-pglite-assets.md).
 
-PGlite's first boot and close are slower than SQLite's. The client defaults are 20 seconds to
-`ready` and 5 seconds to dispose; a PGlite app should pass `readyTimeoutMs: 60_000` and
-`disposeTimeoutMs: 15_000` (the example does). The defaults stay SQLite-sized so the common path
-fails fast.
+Superseded for the PGlite timeouts (#110). The preset plan now supplies 60 000 ms ready and
+15 000 ms dispose for the PGlite kinds, and 20 000 / 5 000 for every other kind. The client uses the
+plan unless the caller passes `readyTimeoutMs` or `disposeTimeoutMs`; the example no longer passes
+either.
 
 S1 proved the boot, `idb://` reload persistence, `DELETE ... RETURNING`, booleans, and int8 with
 `postgresDialect`: see `.egm/browser-39-agnostic-2026-12-05/spikes/S1-pglite.md`. S2 passed the full

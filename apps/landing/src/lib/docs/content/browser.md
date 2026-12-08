@@ -204,9 +204,7 @@ const bridge = await createBrowserClient({
   appId: "example",
   databaseName: "example",
   database: browserPglite(),
-  requestWorkerUrl: new URL("./pglite-request-worker.js", import.meta.url),
-  readyTimeoutMs: 60_000,
-  disposeTimeoutMs: 15_000
+  requestWorkerUrl: new URL("./pglite-request-worker.js", import.meta.url)
 })
 ```
 
@@ -263,8 +261,57 @@ with `@effect/sql-pglite` (add `@electric-sql/pglite@0.5.17` if your bundler can
 transitive package) next to the emitted PGlite request-worker chunk. Mark `node:module` external in
 the browser bundler; PGlite's import is behind its `ENVIRONMENT_IS_NODE` guard. The driver's
 Emscripten bundle also contains Node-only `require("node:fs")` branches behind that guard; the
-browser never executes them. Compress and cache these assets with versioned URLs in production.
-`pglite.data` is several MiB and is fetched on each cold load, not only the first boot.
+browser never executes them.
+
+The engine payload is about 15 MiB raw:
+
+| File | Raw | gzip | brotli |
+|---|---:|---:|---:|
+| `pglite.wasm` | 8.7 MiB | 3.2 MiB | 2.8 MiB |
+| `pglite.data` | 6.0 MiB | 2.0 MiB | 1.3 MiB |
+| `initdb.wasm` | 0.3 MiB | 0.1 MiB | 0.1 MiB |
+| Total | 15.0 MiB | 5.3 MiB | 4.2 MiB |
+
+Mira does not repack or tree-shake these files. The size is the engine's published build; a smaller
+payload needs an upstream PGlite change. Compression and caching are the levers this slice has.
+
+PGlite resolves these fixed names relative to its emitted chunk, so do not rename or hash the files:
+version the deployment path instead. The example build writes `dist/build-id.json` and a `.br` and
+`.gz` sibling for every compressible file over 1 KiB, then moves every subresource into
+`dist/v/<buildId>/`. The server serves that directory with
+`cache-control: public, max-age=31536000, immutable`. The entry document stays at `/` with
+`no-cache` and a strong ETag, and it loads `./v/<buildId>/page.js`, so a reload revalidates the
+document and picks up a new build. Never serve HTML or the build pointer as immutable. Precompress at
+build time and pick the sibling from `Accept-Encoding` (honor `q` values); do not brotli the 8.7 MiB
+WASM file on every request. `pglite.data` is fetched on every cold load, not once per profile.
+
+Deploy in this order: upload the whole `v/<newBuildId>/` directory, verify it, then switch the entry
+document and `build-id.json`. Never write into a live build directory. The directory itself is the
+authority: any build directory still on disk is served, and an id whose directory is gone answers 404.
+A production host may keep the previous directory for at least one deploy window (typically one release) so in-flight pages keep working; `verify:host` covers a served retained directory; the
+example build wipes `dist/`, so old ids disappear on a rebuild.
+
+For another host, the same contract is:
+
+1. Choose any per-deploy unique build id.
+2. Upload the whole build under `/v/<id>/` and verify it.
+3. Send `cache-control: public, max-age=31536000, immutable` on that prefix, with
+   `Vary: Accept-Encoding` and per-encoding files.
+4. Keep `/` and `build-id.json` on `no-cache` with a strong ETag, and load `./v/<id>/page.js` from
+   the document.
+5. Answer 404 for an id whose directory is absent, and never rewrite a live id directory.
+6. Serve the app at the origin root, or strip a subpath prefix at the proxy. The example server
+   implements this in `apps/example-browser/scripts/serve.ts`; the SHA-256 id is its choice, not part
+   of the protocol. Source maps are excluded from the id and not loaded in production, so a map-only
+   change can reuse an id; disable them for release. The example also serves identity when a client
+   refuses identity and offers no supported encoding instead of answering 406.
+
+The plan carries the preset timeouts: `readyTimeoutMs` 60 000 and `disposeTimeoutMs` 15 000 for the
+PGlite kinds, against 20 000 and 5 000 for every other kind. `createBrowserClient` uses the plan value
+unless you pass `readyTimeoutMs` or `disposeTimeoutMs` yourself, and `client.timeouts` reports the
+effective pair. The example page passes neither. A custom kind gets 20 000 / 5 000; a custom
+PGlite-backed preset must pass both overrides. The page entry exports `browserBootBudget`,
+`resolveBrowserBudget`, and `DEFAULT_BROWSER_TIMEOUTS` for a custom preset that needs the same table.
 
 Serve `.js` and `.mjs` as `text/javascript`, `.wasm` as `application/wasm`, and the PGlite data file
 as `application/octet-stream`. The workers use module type, so
@@ -385,7 +432,7 @@ The recommendation is to keep the local-first model: the origin is the trust bou
 | Persisted telemetry | Opt-in with `telemetry: { mode: "shared" }`. Logs and spans share the app's database and are capped at 10,000 logs and 5,000 spans. Reads use `BrowserClient.telemetry`, not the admin HTTP routes. |
 | PGlite eviction | Detection, the warning, and Reset ship in #108: a marker with a missing `idb://` store is an eviction. If the store and marker are both cleared, the next boot is a first boot. Rows in IndexedDB and files in OPFS can still be evicted independently. |
 | PGlite version and quota | The marker records the PostgreSQL server version (#108); a mismatch fails boot with a typed error carrying Reset. Quota failures surface as typed errors, not raw driver errors (#109). |
-| PGlite boot budget | PGlite's first boot can exceed the 20 s client default; pass `readyTimeoutMs: 60_000` and `disposeTimeoutMs: 15_000` as the PGlite page snippet does. |
+| PGlite boot budget | The PGlite preset supplies 60 000 ms ready and 15 000 ms dispose; every other kind supplies 20 000 ms and 5 000 ms. A custom PGlite-backed kind must pass both overrides. A cold PGlite boot took 23.9-24.1 s on a 2 Mbps / 40 ms profile, so the old flat 20 s client default was not enough. |
 | Node and Bun browser presets | `SqliteWasmDatabase` and `PgliteBrowserDatabase` are browser-only. Use the server presets on Node and Bun. |
 | Browser export and import | No portable database file. OPFS is an access-handle pool, not a single file. |
 | OPFS table rebuild | Verified by `pnpm --filter mira-example-browser verify:rebuild`: rows, indexes, views, and the autoincrement high-water mark survive an `alterColumn` rebuild, the connection still reports `PRAGMA journal_mode = delete`, and a failed rebuild rolls back. |
@@ -497,6 +544,24 @@ No COOP or COEP header is required. Do not turn on cross-origin isolation just f
 
 Serve from HTTPS or `http://localhost`, send the policy on the document response, and keep the WASM file same-origin. A `file://` page is unsupported because OPFS and Web Crypto need a secure context.
 
+Cache the build by its deployment path. The example writes a content-addressed `dist/build-id.json`,
+moves every subresource into `dist/v/<buildId>/`, and serves that directory with
+`cache-control: public, max-age=31536000, immutable`. The entry document stays at `/` on `no-cache`
+with a strong ETag and loads `./v/<buildId>/page.js`, so a reload revalidates the document and then
+uses the cached subresources. The directory is the authority: any build directory still on
+disk is served, and an id whose directory is gone answers 404. The build also writes `.br` and `.gz` siblings
+for compressible files over 1 KiB, and the server picks the highest-quality encoding from
+`Accept-Encoding` (q-values honored) with `Vary: Accept-Encoding`. Upload a new build directory
+completely, verify it, then switch the entry document and the manifest; never write into a live build
+directory.
+
+On a 2 Mbps / 40 ms profile, the example boots PGlite cold in 23.9-24.1 s with 4.73 MiB transferred over
+13 requests (3 of them the PGlite assets), and warms in 2.6-2.7 s in a new browser process with no asset
+requests. Reproduce with
+`pnpm --filter mira-example-browser measure:host` after the build; set `MIRA_MEASURE_MBPS` to change
+the download rate. `pnpm --filter mira-example-browser verify:host` checks the headers, compression,
+revalidation, and unknown-id 404 without a browser.
+
 ## Support and issues
 
 - [#32](https://github.com/GetterSethya/mira/issues/32): browser runtime support and the scope decision.
@@ -504,6 +569,7 @@ Serve from HTTPS or `http://localhost`, send the policy on the document response
 - [#88](https://github.com/GetterSethya/mira/issues/88): persisted shared telemetry on OPFS and quota handling.
 - [#90](https://github.com/GetterSethya/mira/issues/90): OPFS-backed file storage and file routes.
 - [#92](https://github.com/GetterSethya/mira/issues/92): OPFS eviction marker, warning, and Reset. Usage display and automatic reclamation remain follow-ups.
+- [#110](https://github.com/GetterSethya/mira/issues/110): PGlite asset delivery and the first-boot budget. The preset supplies 60 s / 15 s for PGlite, and the host recipe precompresses, versions the path, and caches immutably.
 - [#111](https://github.com/GetterSethya/mira/issues/111): multiple apps or databases per origin. PGlite databases coexist with per-database locks; SQLite OPFS stays one open database per origin.
 - [#112](https://github.com/GetterSethya/mira/issues/112): the in-tab threat model and the storage isolation options. There is no same-origin boundary; a separate origin is the only real one.
 - [Support matrix](../support-matrix/): the canonical runtime and database status, including the Browser row.

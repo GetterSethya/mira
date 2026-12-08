@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
-import { extname, resolve as resolvePath, sep } from "node:path"
+import { extname, join, resolve as resolvePath, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const DEFAULT_PORT = 4173
@@ -18,32 +20,138 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".json": "application/json; charset=utf-8",
   ".map": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
-  ".wasm": "application/wasm"
+  ".wasm": "application/wasm",
+  ".data": "application/octet-stream"
+}
+
+/** A build id names one physical directory; the entry document stays revalidated. */
+const IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+const REVALIDATE_CACHE = "no-cache"
+
+type ContentEncoding = "identity" | "br" | "gzip"
+
+const ENCODING_SUFFIX: Readonly<Record<Exclude<ContentEncoding, "identity">, string>> = {
+  br: ".br",
+  gzip: ".gz"
+}
+
+export interface StaticRequestRecord {
+  readonly path: string
+  readonly status: number
+  readonly bytes: number
+  readonly encoding: ContentEncoding
+  readonly immutable: boolean
 }
 
 export interface StaticServerHandle {
   readonly url: string
   readonly root: string
+  /** `undefined` until the build writes `dist/build-id.json`. */
+  readonly buildId: string | undefined
+  readonly versionedUrl: string | undefined
+  /** Recorded only when `recordRequests` is on. */
+  readonly requests: ReadonlyArray<StaticRequestRecord>
   close(): Promise<void>
 }
 
 export interface StaticServerOptions {
   readonly port?: number
   readonly root?: string
+  readonly recordRequests?: boolean
+}
+
+const readBuildId = (root: string) => {
+  try {
+    const manifest = readFileSync(join(root, "build-id.json"), "utf8")
+    return /"buildId"\s*:\s*"([A-Za-z0-9_-]+)"/.exec(manifest)?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+const quality = (part: string) => {
+  const [token, ...params] = part.trim().toLowerCase().split(";")
+  for (const param of params) {
+    const [key, value] = param.trim().split("=")
+    if (key === "q") {
+      const parsed = Number.parseFloat(value ?? "")
+      if (Number.isFinite(parsed)) return { token: token ?? "", q: parsed }
+    }
+  }
+  return { token: token ?? "", q: 1 }
+}
+
+/** Choose the highest-quality supported encoding; ties go to brotli. */
+const selectEncoding = (acceptEncoding: string | undefined): ContentEncoding => {
+  if (acceptEncoding === undefined) return "identity"
+  const entries = acceptEncoding.split(",").map(quality)
+  const supports = (name: string) =>
+    entries.find((entry) => entry.token === name)?.q ??
+    entries.find((entry) => entry.token === "*")?.q ??
+    0
+  const br = supports("br")
+  const gzip = supports("gzip")
+  if (br <= 0 && gzip <= 0) return "identity"
+  return br >= gzip ? "br" : "gzip"
+}
+
+interface ServedBody {
+  readonly body: Buffer
+  readonly encoding: ContentEncoding
+}
+
+/**
+ * The build writes a `.br` and a `.gz` sibling for every compressible file
+ * above 1 KiB. A missing sibling falls back to the raw file rather than a 404.
+ */
+const readServedBody = async (filePath: string, encoding: ContentEncoding): Promise<ServedBody> => {
+  if (encoding === "identity") return { body: await readFile(filePath), encoding }
+  try {
+    const body = await readFile(`${filePath}${ENCODING_SUFFIX[encoding]}`)
+    return { body, encoding }
+  } catch {
+    return { body: await readFile(filePath), encoding: "identity" }
+  }
+}
+
+const etagFor = (body: Buffer) =>
+  `"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`
+
+/** GET/HEAD use weak comparison, and `*` matches any current representation. */
+const matchesEtag = (header: string | undefined, etag: string) => {
+  if (header === undefined) return false
+  return header.split(",").some((value) => {
+    const trimmed = value.trim()
+    return trimmed === "*" || trimmed.replace(/^W\//, "") === etag
+  })
 }
 
 /**
  * One-shot static file server for local use and the smoke test.
  *
  * There is no watch mode: the process serves the current `dist/` and exits when
- * the caller closes it or stops it.
+ * the caller closes it or stops it. `/` is the revalidated entry document and
+ * loads the current build from `./v/<buildId>/page.js`. `/v/<buildId>/...` maps
+ * to the physical `dist/v/<buildId>/` directory, so the id and the bytes cannot
+ * diverge, and an unknown id answers 404 instead of mixing builds.
  */
 export const startStaticServer = async (
   options: StaticServerOptions = {}
 ): Promise<StaticServerHandle> => {
   const port = options.port ?? DEFAULT_PORT
   const root = resolvePath(options.root ?? fileURLToPath(new URL("../dist", import.meta.url)))
-  const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`
+  const buildId = readBuildId(root)
+  const requests: Array<StaticRequestRecord> = []
+
+  const record = (
+    path: string,
+    status: number,
+    bytes: number,
+    encoding: ContentEncoding,
+    immutable: boolean
+  ) => {
+    if (options.recordRequests === true) requests.push({ path, status, bytes, encoding, immutable })
+  }
 
   const server = createServer(async (request, response) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -53,36 +161,98 @@ export const startStaticServer = async (
     }
 
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`)
-    const pathname = url.pathname === "/" ? "/index.html" : url.pathname
-    if (pathname === "/favicon.ico") {
+    const requestedPath = url.pathname
+    if (requestedPath === "/favicon.ico") {
       response.writeHead(204)
       response.end()
       return
     }
-    const filePath = resolvePath(root, `.${pathname}`)
 
-    if (filePath !== root && !filePath.startsWith(rootPrefix)) {
-      response.writeHead(403, { "content-type": "text/plain; charset=utf-8" })
+    let pathname = requestedPath
+    let baseDir = root
+    let immutable = false
+    const versioned = /^\/v\/([^/]+)(\/.*)?$/.exec(pathname)
+    if (versioned !== null) {
+      const requestedId = versioned[1] ?? ""
+      // The directory is the identity: any directory under v/ can be
+      // served, so switching the entry document before the manifest cannot 404.
+      const requestedDir = /^[A-Za-z0-9_-]+$/.test(requestedId)
+        ? join(root, "v", requestedId)
+        : undefined
+      if (requestedDir === undefined || !existsSync(requestedDir)) {
+        record(requestedPath, 404, 0, "identity", false)
+        response.writeHead(404, {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        })
+        response.end("unknown build id")
+        return
+      }
+      if (versioned[2] === undefined || versioned[2] === "/") {
+        // `/v/<id>` would make the document's relative script URL resolve one
+        // level too high; send it to the revalidated entry instead.
+        response.writeHead(308, { location: "/", "cache-control": "no-store" })
+        response.end()
+        return
+      }
+      baseDir = requestedDir
+      pathname = versioned[2]
+      immutable = true
+    }
+    if (pathname === "/") pathname = "/index.html"
+    if (pathname.endsWith(".br") || pathname.endsWith(".gz")) {
+      record(requestedPath, 404, 0, "identity", immutable)
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+      response.end("not found")
+      return
+    }
+
+    const basePrefix = baseDir.endsWith(sep) ? baseDir : `${baseDir}${sep}`
+    const filePath = resolvePath(baseDir, `.${pathname}`)
+    if (filePath !== baseDir && !filePath.startsWith(basePrefix)) {
+      response.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
       response.end("forbidden")
       return
     }
 
+    let served: ServedBody
     try {
-      const file = await readFile(filePath)
-      response.writeHead(200, {
-        "content-type": MIME_TYPES[extname(filePath)] ?? "application/octet-stream",
-        "content-security-policy": CONTENT_SECURITY_POLICY,
-        "cache-control": "no-store"
-      })
-      if (request.method === "HEAD") {
-        response.end()
-      } else {
-        response.end(file)
-      }
+      served = await readServedBody(filePath, selectEncoding(request.headers["accept-encoding"]))
     } catch {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" })
+      record(requestedPath, 404, 0, "identity", immutable)
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
       response.end("not found")
+      return
     }
+
+    const headers: Record<string, string> = {
+      "content-type": MIME_TYPES[extname(filePath)] ?? "application/octet-stream",
+      "content-security-policy": CONTENT_SECURITY_POLICY,
+      "x-content-type-options": "nosniff",
+      "cache-control": immutable ? IMMUTABLE_CACHE : REVALIDATE_CACHE,
+      vary: "accept-encoding"
+    }
+    if (served.encoding !== "identity") headers["content-encoding"] = served.encoding
+    headers["content-length"] = String(served.body.byteLength)
+
+    if (!immutable) {
+      headers.etag = etagFor(served.body)
+      if (matchesEtag(request.headers["if-none-match"], headers.etag)) {
+        const notModified = { ...headers }
+        delete notModified["content-length"]
+        delete notModified["content-encoding"]
+        record(requestedPath, 304, 0, served.encoding, false)
+        response.writeHead(304, notModified)
+        response.end()
+        return
+      }
+    }
+
+    record(requestedPath, 200, served.body.byteLength, served.encoding, immutable)
+    response.writeHead(200, headers)
+    if (request.method === "HEAD") response.end()
+    else response.end(served.body)
   })
 
   await new Promise<void>((done, fail) => {
@@ -98,10 +268,14 @@ export const startStaticServer = async (
 
   const address = server.address()
   const boundPort = typeof address === "object" && address !== null ? address.port : port
+  const url = `http://127.0.0.1:${boundPort}/`
 
   return {
-    url: `http://127.0.0.1:${boundPort}/`,
+    url,
     root,
+    buildId,
+    versionedUrl: buildId === undefined ? undefined : `${url}v/${buildId}/`,
+    requests,
     close: () =>
       new Promise<void>((done) => {
         server.closeAllConnections()
@@ -114,4 +288,9 @@ const entry = process.argv[1]
 if (entry !== undefined && pathToFileURL(resolvePath(entry)).href === import.meta.url) {
   const server = await startStaticServer()
   console.log(`Serving ${server.root} at ${server.url}`)
+  if (server.versionedUrl !== undefined) {
+    console.log(`Versioned assets: ${server.versionedUrl}`)
+  } else {
+    console.log("No dist/build-id.json; run the build to enable the versioned route.")
+  }
 }
