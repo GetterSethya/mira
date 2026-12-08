@@ -28,11 +28,11 @@ pnpm install
 pnpm --filter mira-example-browser dev
 ```
 
-This is a Vite vanilla-TS project, the same layout `npm create vite@latest`
-produces. The app is `index.html` plus `src/main.ts`, `src/style.css`, and
-`vite.config.ts`. Each worker is collected with Vite's
+This is a Vite React project, the same layout `npm create vite@latest` produces.
+The app is `index.html` plus `src/main.tsx`, `src/App.tsx`, `src/Demo.tsx`,
+`src/style.css`, and `vite.config.ts`. Each worker is collected with Vite's
 `import.meta.glob("*.ts", { query: "?worker&url" })`, so Vite emits one chunk per
-worker and the page stays driver-free.
+worker and the React page stays driver-free.
 
 Build and preview:
 
@@ -40,6 +40,9 @@ Build and preview:
 pnpm --filter mira-example-browser build
 pnpm --filter mira-example-browser preview
 ```
+
+The data layer is the typed client: `createMiraClient` with `collectionAdapter`,
+consumed through TanStack Query `useQuery` and `useMutation`.
 
 ## What it shows
 

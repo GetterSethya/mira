@@ -12,7 +12,7 @@ Several PGlite apps can share one origin. PGlite uses a separate IndexedDB store
 
 ## Runnable example
 
-`apps/example-browser` in the repository is the runnable demo for this page. It is a Vite vanilla-TS app, the same layout `npm create vite@latest` produces. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, owner-ruled posts, a protected attachment field, the safe rendering branches, and the file controls. Run the dev server with `pnpm --filter mira-example-browser dev`, or build it with `pnpm --filter mira-example-browser build` and serve `apps/example-browser/dist` over localhost. The browser end-to-end suite lives with the runtime: `pnpm --filter @gettersethya/mira test:browser` builds its own fixture and runs the Playwright checks.
+`apps/example-browser` in the repository is the runnable demo for this page. It is a Vite React app, the same layout `npm create vite@latest` produces. It uses OPFS by default, falls back to memory with `?mode=memory`, and includes registration, login, owner-ruled posts, a protected attachment field, the safe rendering branches, and the file controls. Run the dev server with `pnpm --filter mira-example-browser dev`, or build it with `pnpm --filter mira-example-browser build` and serve `apps/example-browser/dist` over localhost. The browser end-to-end suite lives with the runtime: `pnpm --filter @gettersethya/mira test:browser` builds its own fixture and runs the Playwright checks.
 
 ## Architecture
 
@@ -166,7 +166,7 @@ startSqliteWorker(self, { dbName: "example" })
 The page creates the client and passes the page descriptor that matches the preset:
 
 ```ts
-// main.ts (SQLite WASM, Vite)
+// main.tsx (SQLite WASM, Vite)
 import { createMiraClient } from "@gettersethya/mira-client"
 import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
 import { Posts } from "./collections.js"
@@ -205,7 +205,7 @@ const response = await bridge.fetch(
 ```
 
 ```ts
-// main.ts (PGlite; no SQLite worker, Vite)
+// main.tsx (PGlite; no SQLite worker, Vite)
 const workerUrls = import.meta.glob<string>("./*worker.ts", {
   eager: true,
   query: "?worker&url",
@@ -258,9 +258,8 @@ Changing an existing column's type has no in-place SQLite form, so the migrator 
 
 ### Worker and WASM assets
 
-Mira does not copy assets into your build output. The example is a Vite vanilla-TS app, the same
-layout `npm create vite@latest` produces: `index.html` at the app root, `src/main.ts`, and
-`vite.config.ts`. Worker URLs come from Vite's `import.meta.glob` with the `?worker&url` query, so
+Mira does not copy assets into your build output. The example is a Vite React app, the same layout `npm create vite@latest` produces:
+`index.html` at the app root, `src/main.tsx`, `src/App.tsx`, and `vite.config.ts`. Worker URLs come from Vite's `import.meta.glob` with the `?worker&url` query, so
 the page holds no driver import and the emitted URL is a normal string:
 
 ```ts
