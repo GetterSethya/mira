@@ -325,10 +325,11 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 - **Browser example uses Vite.** `apps/example-browser` now follows the
   `npm create vite@latest` vanilla-TS layout (`index.html`, `src/main.ts`,
-  `vite.config.ts`, `?worker&url`). A postbuild keeps the #110 versioned host,
-  compression, and guards; `scripts/build.ts` and the direct esbuild dependency
-  are removed. The dev server is for editing; `build` plus `serve` remain the
-  production path.
+  `vite.config.ts`, `?worker&url`) and keeps only the demo (`dev`, `build`,
+  `preview`). The browser Playwright suite moved to a private fixture under
+  `packages/mira/tests/browser/e2e`, which applies the #110 versioned host,
+  compression, and guards; `scripts/build.ts`, the example harness, and the
+  direct esbuild dependency are removed.
 
 - **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
   resolves the boot budget as the caller's override, then the preset plan, then

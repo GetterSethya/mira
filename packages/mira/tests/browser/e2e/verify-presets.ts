@@ -1,14 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 
 import type { Browser, Page } from "playwright-core"
 import { chromium } from "playwright-core"
 import { Schema } from "effect"
 
 import { startStaticServer } from "./serve.ts"
+import { dist } from "./paths.ts"
 
-const dist = fileURLToPath(new URL("../dist", import.meta.url))
 const runId = Date.now().toString(36)
 const password = "correct horse battery staple"
 

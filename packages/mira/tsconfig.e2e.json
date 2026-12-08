@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "paths": {
+      "@gettersethya/mira/browser": ["./dist/browser/index.d.ts"],
+      "@gettersethya/mira/browser/client": ["./dist/browser/client.d.ts"],
+      "@gettersethya/mira/browser/pglite": ["./dist/browser/pglite.d.ts"],
+      "@gettersethya/mira/browser/sqlite-wasm": ["./dist/browser/sqlite-wasm.d.ts"],
+      "@gettersethya/mira-client": ["../client/dist/index.d.ts"],
+      "@/*": ["./tests/browser/e2e/fixture/src/*"]
+    }
+  },
+  "include": ["tests/browser/e2e"],
+  "exclude": ["node_modules", "dist"]
+}

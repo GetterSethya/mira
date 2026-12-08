@@ -1,35 +1,25 @@
 {
-  "name": "mira-example-browser",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/postbuild.ts",
-    "preview": "vite preview",
-    "serve": "node scripts/serve.ts",
-    "smoke": "node scripts/smoke.ts",
-    "eviction": "node scripts/eviction.ts",
-    "file-quota": "node scripts/file-quota.ts",
-    "verify:rebuild": "node scripts/verify-rebuild.ts",
-    "verify:presets": "node scripts/verify-presets.ts",
-    "verify:host": "node scripts/verify-host.ts",
-    "measure:host": "node scripts/measure-host.ts",
-    "multi-app": "node scripts/multi-app.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
-  },
-  "dependencies": {
-    "@effect/sql-sqlite-wasm": "4.0.0",
-    "@effect/wa-sqlite": "0.1.2",
-    "@gettersethya/mira": "workspace:*",
-    "@gettersethya/mira-client": "workspace:*",
-    "effect": "4.0.0"
-  },
-  "devDependencies": {
-    "@effect/sql-pglite": "4.0.0",
-    "@electric-sql/pglite": "~0.5.17",
-    "@types/node": "^25.9.1",
-    "playwright-core": "1.65.1",
-    "typescript": "^6.0.3",
-    "vite": "^6.0.0"
-  }
+    "name":  "mira-example-browser",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "vite",
+                    "build":  "vite build",
+                    "preview":  "vite preview",
+                    "typecheck":  "tsc --noEmit -p tsconfig.json"
+                },
+    "dependencies":  {
+                         "@effect/sql-sqlite-wasm":  "4.0.0",
+                         "@effect/wa-sqlite":  "0.1.2",
+                         "@gettersethya/mira":  "workspace:*",
+                         "@gettersethya/mira-client":  "workspace:*",
+                         "effect":  "4.0.0"
+                     },
+    "devDependencies":  {
+                            "@effect/sql-pglite":  "4.0.0",
+                            "@electric-sql/pglite":  "~0.5.17",
+                            "@types/node":  "^25.9.1",
+                            "typescript":  "^6.0.3",
+                            "vite":  "^6.0.0"
+                        }
 }

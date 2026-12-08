@@ -18,13 +18,11 @@ import {
   writeFileSync
 } from "node:fs"
 import { extname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib"
 
 import { computeBuildId } from "./build-id.ts"
+import { dist } from "./paths.ts"
 
-const packageRoot = fileURLToPath(new URL("..", import.meta.url))
-const dist = join(packageRoot, "dist")
 const assets = join(dist, "assets")
 
 const compressionExtensions = new Set([".css", ".html", ".js", ".mjs", ".svg", ".wasm", ".data"])

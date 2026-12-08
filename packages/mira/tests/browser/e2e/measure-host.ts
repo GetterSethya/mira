@@ -6,20 +6,18 @@
  * timeline.
  *
  * Run after the build:
- *   pnpm --filter mira-example-browser measure:host
+ *   pnpm --filter @gettersethya/mira test:browser:measure
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 
 import type { BrowserContext, CDPSession, Page } from "playwright-core"
 import { chromium } from "playwright-core"
 
 import { startStaticServer, type StaticRequestRecord } from "./serve.ts"
+import { measurements } from "./paths.ts"
 
-const appRoot = fileURLToPath(new URL("..", import.meta.url))
-const measurements = join(appRoot, "measurements")
 const READY_TIMEOUT_MS = 120_000
 const ASSETS = ["pglite.wasm", "pglite.data", "initdb.wasm"] as const
 

@@ -241,7 +241,7 @@ try {
   await click(page, "Delete last post and read it")
   await expectText(page, "#file-status", "404")
 
-  console.log(`PASS: browser example persisted "${title}" and its files across reload`)
+  console.log(`PASS: browser fixture persisted "${title}" and its files across reload`)
 } catch (error) {
   console.error("FAIL: browser example smoke", error)
   process.exitCode = 1

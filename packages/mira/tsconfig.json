@@ -37,6 +37,7 @@
   "exclude": [
     "node_modules",
     "dist",
+    "tests/browser/e2e",
     "src/browser",
     "src/platforms/browser.ts",
     "src/storage/browser.ts",

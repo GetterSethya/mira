@@ -29,8 +29,8 @@
   `pglite.data`, and `initdb.wasm` with `new URL(..., import.meta.url)` relative
   to its emitted chunk. Versioning comes from the deployment path, not from
   renamed files and not from an asset loader.
-- **A build is a physical directory.** The example is a Vite vanilla-TS app; a
-  postbuild runs after `vite build`. It emits a content-addressed id, moves
+- **A build is a physical directory.** The repo e2e fixture is a Vite app; its
+  harness runs a postbuild after `vite build`. It emits a content-addressed id, moves
   every subresource into `dist/v/<id>/`, and leaves only the entry document and
   `build-id.json` at the root. `/v/<id>/...` maps to that directory and is
   served with `cache-control: public, max-age=31536000, immutable`. The id is
@@ -61,9 +61,10 @@
 
 ## Spike and host evidence
 
-Windows, installed Chrome headless, emitted `apps/example-browser/dist/`.
-The size table is from the spike; the boot rows are from `measure:host` on the
-shipped host (the earlier spike measured 24.3-24.4 s cold on the same profile).
+Windows, installed Chrome headless, emitted
+`packages/mira/tests/browser/e2e/fixture/dist/`. The size table is from the
+spike; the boot rows are from the e2e host check on the shipped fixture (the
+earlier spike measured 24.3-24.4 s cold on the same profile).
 
 | Asset | Raw MiB | gzip MiB | brotli MiB |
 |---|---:|---:|---:|
@@ -75,9 +76,9 @@ shipped host (the earlier spike measured 24.3-24.4 s cold on the same profile).
 
 | Run | Cache | Ready | Server transfer |
 |---|---|---|---:|
-| Cold, fresh profile, 2 Mbps / 40 ms | disabled | 22.7-22.9 s | 4.53 MiB over 7 requests |
+| Cold, fresh profile, 2 Mbps / 40 ms | disabled | 22.7-23.1 s | 4.53 MiB over 7 requests |
 | Warm, same profile, new browser process | enabled | 2.5 s | 0 bytes, 0 asset requests |
-| Cold, fresh profile, unthrottled | disabled | 4.5 s | 4.53 MiB over 7 requests |
+| Cold, fresh profile, unthrottled | disabled | 4.5-4.8 s | 4.53 MiB over 7 requests |
 
 The 4.53 MiB is the whole page: three PGlite assets (4.22 MiB brotli) plus
 JavaScript chunks. The three assets account for 3 of the 7 requests. The boot
@@ -141,11 +142,11 @@ client rebuild, the example host reproduced the defect exactly:
   store can implement the same contract, but any intermediary must preserve
   `Vary: Accept-Encoding` and keep per-encoding variants, or immutable caching
   can serve the wrong encoding. This change ships only the Node example.
-- The example build ships source maps and excludes them from the build id; a
+- The fixture build ships source maps and excludes them from the build id; a
   map-only change can therefore reuse an id. Disable source maps in a production
   build.
 - Host headers, compression, the unknown-id 404, and 304 revalidation are covered
-  by the `verify:host` HTTP script and the measurement script, not by the
+  by the e2e `verify:host` HTTP script and the measurement script, not by the
   oracle gap check.
 - The example does not answer 406 when a client refuses identity and offers no
   supported encoding; it serves identity. That edge is a host recipe detail, not

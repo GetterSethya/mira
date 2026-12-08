@@ -3,7 +3,9 @@ import { existsSync, readFileSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, resolve as resolvePath, sep } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { pathToFileURL } from "node:url"
+
+import { dist } from "./paths.ts"
 
 const DEFAULT_PORT = 4173
 
@@ -140,7 +142,7 @@ export const startStaticServer = async (
   options: StaticServerOptions = {}
 ): Promise<StaticServerHandle> => {
   const port = options.port ?? DEFAULT_PORT
-  const root = resolvePath(options.root ?? fileURLToPath(new URL("../dist", import.meta.url)))
+  const root = resolvePath(options.root ?? dist)
   const buildId = readBuildId(root)
   const requests: Array<StaticRequestRecord> = []
 

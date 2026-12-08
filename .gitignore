@@ -38,3 +38,7 @@ packages/mira/tests/databases/.pglite-child-*/
 
 # Local host measurement runs
 apps/example-browser/measurements/
+
+# Browser e2e fixture build and local measurements
+packages/mira/tests/browser/e2e/fixture/dist/
+packages/mira/tests/browser/e2e/measurements/

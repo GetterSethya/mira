@@ -2,7 +2,7 @@
  * Browser-free check of the example host contract from #110: the revalidated
  * entry document, the immutable versioned assets, compression negotiation, the
  * unknown-id 404, and HEAD. Run after the build:
- *   pnpm --filter mira-example-browser verify:host
+ *   pnpm --filter @gettersethya/mira test:browser:host
  */
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"

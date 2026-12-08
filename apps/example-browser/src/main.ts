@@ -14,7 +14,7 @@ import {
 } from "@gettersethya/mira/browser/client"
 import { Option, Schema } from "effect"
 
-import { DEMO_DATABASE_NAME, resolveDatabaseName } from "./database-name.js"
+import { resolveDatabaseName } from "./database-name.js"
 
 // Vite emits each worker as its own chunk; `?worker&url` gives the emitted URL.
 const workerUrls = import.meta.glob<string>("./*worker.ts", {
@@ -122,17 +122,11 @@ const fileInput = byFileInput("file-input")
 const search = new URL(window.location.href).searchParams
 const dataMode = search.get("mode") === "memory" ? "memory" : "opfs"
 const preset = search.get("preset") === "pglite" ? "pglite" : "sqlite-wasm"
-const verifyMode = search.get("verify") === "1"
-const schemaParam = search.get("schema")
 const dbParam = search.get("db")
-const DB_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
 const APP_ID_PATTERN = /^[a-z0-9-]{1,32}$/
 const appIdParam = search.get("appId")
 const demoAppId =
   appIdParam !== null && APP_ID_PATTERN.test(appIdParam) ? appIdParam : "example-browser"
-const safeDbParam = dbParam !== null && DB_NAME_PATTERN.test(dbParam) ? dbParam : null
-const safeSchema =
-  schemaParam === "v1" || schemaParam === "v2" || schemaParam === "broken" ? schemaParam : "manual"
 
 const positiveInteger = (raw: string | null): number | undefined => {
   if (raw === null) return undefined
@@ -145,28 +139,6 @@ const filePreflightLimit =
   maxUploadBytes === undefined
     ? DEFAULT_BROWSER_MAX_FILE_BYTES
     : maxUploadBytes - DEFAULT_BROWSER_FILE_OVERHEAD_BYTES
-
-interface VerifyResponse {
-  readonly status: number
-  readonly body: string
-}
-
-interface VerifyHandle {
-  readonly ready: Promise<void>
-  request(path: string, init?: RequestInit): Promise<VerifyResponse>
-  dispose(): Promise<void>
-}
-
-declare global {
-  interface Window {
-    __miraVerify?: VerifyHandle
-    __miraPreset?: VerifyHandle
-    __miraDispose?: () => Promise<void>
-    __miraClearAttachment?: () => Promise<number>
-    __miraDatabaseVersion?: string
-    __miraBootTimeouts?: { readyTimeoutMs: number; disposeTimeoutMs: number }
-  }
-}
 
 /** The bearer token lives in memory only; the page never persists it. */
 let token: string | undefined
@@ -822,52 +794,24 @@ const boot = async () => {
         : "Mode: memory. Rows are lost on reload."
 
   // The client spawns the request worker and, for SQLite WASM, the database worker.
-  const presetMismatch = search.get("presetMismatch") === "pglite"
   // Vite emits each worker as its own chunk. The URL is relative to the
   // document, so the production host can rewrite the base to a versioned path.
   const requestWorkerUrl = new URL(
-    preset === "pglite" || presetMismatch
+    preset === "pglite"
       ? workerUrl("./pglite-request-worker.ts")
       : workerUrl("./request-worker.ts"),
     document.baseURI
   )
   if (dataMode === "memory") requestWorkerUrl.searchParams.set("mode", "memory")
-  if (verifyMode) {
-    requestWorkerUrl.searchParams.set("verify", "1")
-    if (schemaParam !== null) requestWorkerUrl.searchParams.set("schema", schemaParam)
-  }
-  if (search.get("failBoot") === "1") requestWorkerUrl.searchParams.set("failBoot", "1")
-  if (search.get("quotaFail") === "1") requestWorkerUrl.searchParams.set("quotaFail", "1")
 
-  // A verification boot must never open the demo database. A manual
-  // `?verify=1&schema=v2` without `db` gets its own file, a malformed name gets a
-  // safe verification file, and the default demo name is ignored when verification
-  // is on.
-  const verificationDb = verifyMode
-    ? safeDbParam === null || safeDbParam === DEMO_DATABASE_NAME
-      ? `verify-${safeSchema}`
-      : safeDbParam
-    : dbParam
-  const databaseName = resolveDatabaseName(verificationDb)
-  // PGlite derives its per-database lock from the database name, so only the
-  // SQLite verification boot needs an explicit lock name here.
-  const verificationLock =
-    verifyMode && verificationDb !== null && preset !== "pglite"
-      ? `mira-browser-db-${verificationDb}`
-      : undefined
+  const databaseName = resolveDatabaseName(dbParam)
   const sqliteWorkerUrl = new URL(workerUrl("./sqlite-worker.ts"), document.baseURI)
   if (dataMode === "opfs") sqliteWorkerUrl.searchParams.set("db", databaseName)
   const database =
     preset === "pglite"
-      ? browserPglite({
-          ...(dataMode === "memory" ? { mode: "memory" } : {}),
-          ...(verificationLock === undefined ? {} : { lockName: verificationLock })
-        })
+      ? browserPglite(dataMode === "memory" ? { mode: "memory" } : {})
       : dataMode === "opfs"
-        ? browserSqliteWasm({
-            workerUrl: sqliteWorkerUrl,
-            ...(verificationLock === undefined ? {} : { lockName: verificationLock })
-          })
+        ? browserSqliteWasm({ workerUrl: sqliteWorkerUrl })
         : undefined
 
   try {
@@ -876,18 +820,13 @@ const boot = async () => {
     const created = await createBrowserClient({
       appId: demoAppId,
       databaseName,
-      evictionDetection: verifyMode ? "off" : "on",
       requestWorkerUrl,
       ...(database === undefined ? {} : { database }),
       ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
       ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
     })
     client = created
-    window.__miraBootTimeouts = created.timeouts
     await created.ready
-    if (created.databaseVersion !== undefined) {
-      window.__miraDatabaseVersion = created.databaseVersion
-    }
     if (created.storageWarning !== undefined) showStorageWarning(created.storageWarning)
     else hideStorageWarning()
 
@@ -901,10 +840,8 @@ const boot = async () => {
           : "Ready (memory)."
     hideStorageState()
     setControlsEnabled(true)
-    if (!verifyMode) {
-      const items = await listPosts(true)
-      if (items !== undefined) restoreAttachment(items)
-    }
+    const items = await listPosts(true)
+    if (items !== undefined) restoreAttachment(items)
     performance.mark("mira-ready")
   } catch (error) {
     if (isBrowserEvictionDetectedError(error)) {
@@ -968,21 +905,6 @@ resetStorageButton.addEventListener("click", () => {
 })
 reloadStorageButton.addEventListener("click", reloadStorage)
 
-window.__miraDispose = async () => {
-  await client?.dispose()
-}
-
-if (search.get("patchTest") === "1") {
-  window.__miraClearAttachment = async () => {
-    if (lastPostId === undefined) throw new Error("No post with an attachment.")
-    const response = await apiFetch(`/api/collections/posts/${lastPostId}`, {
-      method: "PATCH",
-      body: encodeJson({ attachment: null })
-    })
-    return response.status
-  }
-}
-
 window.addEventListener("pagehide", () => {
   void client?.dispose()
 })
@@ -991,34 +913,6 @@ banner.textContent =
   "Local-first in-tab runtime. The origin is the trust boundary; do not load untrusted scripts here."
 
 const bootPromise = boot()
-
-if (verifyMode) {
-  window.__miraVerify = {
-    ready: bootPromise,
-    request: async (path, init) => {
-      await bootPromise
-      const response = await apiFetch(path, init, false)
-      return { status: response.status, body: await response.text() }
-    },
-    dispose: async () => {
-      await client?.dispose()
-    }
-  }
-}
-
-if (search.get("presetTest") === "1") {
-  window.__miraPreset = {
-    ready: bootPromise,
-    request: async (path, init) => {
-      await bootPromise
-      const response = await apiFetch(path, init, true)
-      return { status: response.status, body: await response.text() }
-    },
-    dispose: async () => {
-      await client?.dispose()
-    }
-  }
-}
 
 bootPromise.catch((error: unknown) => {
   showBootError(error)
