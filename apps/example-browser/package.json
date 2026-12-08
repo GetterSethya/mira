@@ -1,32 +1,32 @@
 {
-    "name": "mira-example-browser",
-    "private": true,
-    "type": "module",
-    "scripts": {
-        "dev": "vite",
-        "build": "vite build",
-        "preview": "vite preview",
-        "typecheck": "tsc --noEmit -p tsconfig.json"
-    },
-    "dependencies": {
-        "@effect/sql-sqlite-wasm": "4.0.0",
-        "@effect/wa-sqlite": "0.1.2",
-        "@gettersethya/mira": "workspace:*",
-        "@gettersethya/mira-client": "workspace:*",
-        "@gettersethya/mira-tanstack-adapter": "workspace:*",
-        "@tanstack/react-query": "5.0.0",
-        "effect": "4.0.0",
-        "react": "19.0.0",
-        "react-dom": "19.0.0"
-    },
-    "devDependencies": {
-        "@effect/sql-pglite": "4.0.0",
-        "@electric-sql/pglite": "~0.5.17",
-        "@types/node": "^25.9.1",
-        "@types/react": "19.0.0",
-        "@types/react-dom": "19.0.0",
-        "@vitejs/plugin-react": "4.3.4",
-        "typescript": "^6.0.3",
-        "vite": "^6.0.0"
-    }
+  "name": "mira-example-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@effect/sql-sqlite-wasm": "4.0.0",
+    "@effect/wa-sqlite": "0.1.2",
+    "@gettersethya/mira": "workspace:*",
+    "@gettersethya/mira-client": "workspace:*",
+    "@gettersethya/mira-tanstack-adapter": "workspace:*",
+    "@tanstack/react-query": "5.0.0",
+    "effect": "4.0.0",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@effect/sql-pglite": "4.0.0",
+    "@electric-sql/pglite": "~0.5.17",
+    "@types/node": "^25.9.1",
+    "@types/react": "19.0.0",
+    "@types/react-dom": "19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.0"
+  }
 }
