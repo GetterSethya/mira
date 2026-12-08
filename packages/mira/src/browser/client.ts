@@ -56,7 +56,12 @@ import {
   foreignDatabaseAppId,
   type BrowserBootRefusal
 } from "@/storage/eviction-policy.js"
-import { planBrowserDatabase, type BrowserDatabaseOptions } from "./database-plan.js"
+import {
+  planBrowserDatabase,
+  resolveBrowserBudget,
+  type BrowserDatabaseOptions,
+  type BrowserTimeouts
+} from "./database-plan.js"
 import { assertDatabaseName } from "@/storage/paths.js"
 
 export {
@@ -70,7 +75,17 @@ export {
 } from "./eviction-adapter.js"
 export { BrowserStorageQuotaError, isBrowserStorageQuotaError } from "./host.js"
 export { browserPglite, browserSqliteWasm } from "./database.js"
-export type { BrowserDatabaseOptions, BrowserMiraDatabase } from "./database-plan.js"
+export type {
+  BrowserDatabaseOptions,
+  BrowserMiraDatabase,
+  BrowserTimeouts,
+  BrowserTimeoutsOverrides
+} from "./database-plan.js"
+export {
+  browserBootBudget,
+  DEFAULT_BROWSER_TIMEOUTS,
+  resolveBrowserBudget
+} from "./database-plan.js"
 
 export interface BrowserClientConfig {
   readonly appId: string
@@ -94,9 +109,9 @@ export interface BrowserClientConfig {
   readonly requestWorkerUrl: string | URL
   /** Per-request timeout. Defaults to 30 seconds. */
   readonly requestTimeoutMs?: number
-  /** Boot timeout. Defaults to 20 seconds; PGlite may need more. */
+  /** Boot timeout. Defaults to 60 seconds when the descriptor names a PGlite kind, otherwise 20 seconds. */
   readonly readyTimeoutMs?: number
-  /** Dispose ack timeout. Defaults to 5 seconds; PGlite may need more. */
+  /** Dispose ack timeout. Defaults to 15 seconds for a PGlite kind, otherwise 5 seconds. */
   readonly disposeTimeoutMs?: number
   /** Allow a non-loopback hostname. Accident guard only, not a boundary. */
   readonly allowPublicOrigin?: boolean
@@ -126,6 +141,8 @@ export interface BrowserClient {
   readonly ready: Promise<void>
   /** Logical database label. Defaults to the app id. */
   readonly databaseName: string
+  /** The effective boot and dispose timeouts, after the plan and any override. */
+  readonly timeouts: BrowserTimeouts
   /** The runtime PostgreSQL version reported by the worker, when it has one. */
   readonly databaseVersion: string | undefined
   /**
@@ -202,8 +219,9 @@ const bootMessage = (
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
-const READY_TIMEOUT_MS = 20_000
-const DISPOSE_TIMEOUT_MS = 5_000
+
+/** The eviction probe reads local storage and store presence; it does not load PGlite. */
+const PROBE_TIMEOUT_MS = 20_000
 
 const decodeMessage = (data: unknown) => Effect.runPromise(decodeOutbound(data))
 
@@ -262,12 +280,14 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   const databaseName = config.databaseName ?? config.appId
   assertDatabaseName(databaseName)
   const detection = config.evictionDetection ?? "on"
-  const readyTimeoutMs = config.readyTimeoutMs ?? READY_TIMEOUT_MS
-  const disposeTimeoutMs = config.disposeTimeoutMs ?? DISPOSE_TIMEOUT_MS
   const plan =
     config.database === undefined
       ? undefined
       : planBrowserDatabase({ ...config.database, databaseName })
+  const { readyTimeoutMs, disposeTimeoutMs } = resolveBrowserBudget(plan, {
+    ...(config.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: config.readyTimeoutMs }),
+    ...(config.disposeTimeoutMs === undefined ? {} : { disposeTimeoutMs: config.disposeTimeoutMs })
+  })
   const adapter = plan?.eviction
 
   const lock = plan === undefined ? undefined : () => acquireDatabaseLock(plan.lockName)
@@ -585,10 +605,10 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
           new BrowserEvictionCheckError({
             appId: config.appId,
             databaseName,
-            message: `The storage probe did not settle within ${readyTimeoutMs} ms. Reload to retry.`
+            message: `The storage probe did not settle within ${PROBE_TIMEOUT_MS} ms. Reload to retry.`
           })
         )
-      }, readyTimeoutMs)
+      }, PROBE_TIMEOUT_MS)
     })
     try {
       presence = await Promise.race([
@@ -953,6 +973,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   const dispose = async () => {
     if (disposed) return
     disposed = true
+    let closedTimer: ReturnType<typeof setTimeout> | undefined
     if (!readySettled) {
       readySettled = true
       readyReject?.(new BrowserDisposedError({ message: "The browser client was disposed before it became ready." }))
@@ -966,10 +987,11 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
 
     const closed = new Promise<void>((resolve) => {
       closedResolve = resolve
-      setTimeout(resolve, disposeTimeoutMs)
+      closedTimer = setTimeout(resolve, disposeTimeoutMs)
     })
     requestWorker.postMessage({ type: "drain" })
     await closed
+    if (closedTimer !== undefined) clearTimeout(closedTimer)
 
     requestWorker.terminate()
     databaseWorker?.terminate()
@@ -987,6 +1009,7 @@ export const createBrowserClient = async (config: BrowserClientConfig): Promise<
   return {
     ready,
     databaseName,
+    timeouts: { readyTimeoutMs, disposeTimeoutMs },
     get databaseVersion() {
       return databaseVersion
     },

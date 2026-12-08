@@ -17,6 +17,18 @@ published by CI.
 
 ### Added
 
+- **PGlite asset delivery and first-boot budget (#110).** The browser database
+  plan now carries preset timeouts: PGlite gets 60 000 ms ready and 15 000 ms
+  dispose, every other kind keeps 20 000 / 5 000, and an explicit
+  `readyTimeoutMs` / `disposeTimeoutMs` still wins. `BrowserClient.timeouts`
+  reports the effective pair; `browserBootBudget`, `resolveBrowserBudget`, and
+  `DEFAULT_BROWSER_TIMEOUTS` are exported from the browser entries. The browser
+  example build precompresses compressible files over 1 KiB with brotli and
+  gzip, moves every subresource into a content-addressed `dist/v/<buildId>/`,
+  keeps the entry document at `/` on `no-cache` with an ETag, and gains
+  `verify:host` and `measure:host` scripts. The browser docs record the raw,
+  gzip, and brotli cost and the measured cold and warm boot.
+
 - **In-tab browser backend (#32).** `@gettersethya/mira/browser` runs a Mira
   app in a dedicated request worker with WASM SQLite in memory or OPFS, no
   network listener, and a `Fetch` handler built by the new
@@ -310,6 +322,13 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   change.
 
 ### Changed
+
+- **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
+  resolves the boot budget as the caller's override, then the preset plan, then
+  20 000 / 5 000. The example page drops its PGlite-only
+  `readyTimeoutMs: 60_000` / `disposeTimeoutMs: 15_000`. `BrowserDatabasePlan`
+  now requires `readyTimeoutMs` and `disposeTimeoutMs`; use
+  `planBrowserDatabase` or add both fields to a hand-built plan.
 
 - **Breaking: browser composition is builder-first (#39).** The browser app is now a real
   `Mira.builder().platform(BrowserPlatform).database(...).storage(browserStorage(...)).build()`;

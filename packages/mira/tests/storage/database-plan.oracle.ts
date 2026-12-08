@@ -1,14 +1,21 @@
 /**
  * This oracle owns the browser database plan: for every page descriptor, the
- * plan copies the kind, worker URL, init payload, lock name, and eviction
- * adapter exactly; for every PGlite config, the data directory is the documented
- * literal; and for every PGlite mode, the preset metadata names the same kind
- * and durability. It owns `src/browser/database-plan.ts` and the PGlite preset
- * metadata.
+ * plan copies the kind, worker URL, init payload, lock name, eviction adapter,
+ * and the preset boot budget; for every PGlite config, the data directory is the
+ * documented literal; for every PGlite mode, the preset metadata names the same
+ * kind and durability; and for every plan and override pair, the effective
+ * timeout is the override, then the plan, then the 20 s / 5 s fallback. It owns
+ * `src/browser/database-plan.ts` and the PGlite preset metadata.
  *
  * ```ts
  * planBrowserDatabase({ kind: "sqlite-wasm-opfs", workerUrl: "w.js", lockName: "l" })
  * // -> kind sqlite-wasm-opfs, workerUrl w.js, lockName l, no eviction
+ * planBrowserDatabase({ kind: "pglite-idb", lockName: "l" })
+ * // -> readyTimeoutMs 60000, disposeTimeoutMs 15000
+ * planBrowserDatabase({ kind: "sqlite-wasm-opfs", lockName: "l" })
+ * // -> readyTimeoutMs 20000, disposeTimeoutMs 5000
+ * resolveBrowserBudget(undefined, { readyTimeoutMs: 90000 })
+ * // -> readyTimeoutMs 90000, disposeTimeoutMs 5000
  * pgliteDataDir({ mode: "idb", name: "a.b" }) // -> "idb://a.b"
  * PgliteBrowserDatabase({ mode: "idb", name: "a.b" }).browser
  * // -> { durable: true, kind: "pglite-idb" }
@@ -19,7 +26,8 @@
  *
  * Limits: the page client, the request worker handshake, the SQLite OPFS
  * preset metadata, and the adapter's storage calls are unit, oracle, and Chrome
- * e2e limits.
+ * e2e limits. The client's use of the resolved budget to abort a wait is a unit
+ * limit; the oracle owns the pure resolution.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
 import fc from "fast-check"
@@ -27,9 +35,11 @@ import fc from "fast-check"
 import {
   BROWSER_DATABASE_KINDS,
   checkDatabaseBinding,
+  isDurableBrowserKind,
   planBrowserDatabase,
   pgliteBrowserMetadata,
   pgliteDataDir,
+  resolveBrowserBudget,
   type BrowserDatabaseKind,
   type BrowserDatabaseOptions
 } from "@/browser/database-plan.js"
@@ -758,6 +768,588 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "rejected" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    }
+  ]
+})
+
+/**
+ * The preset table is written here as literals, not derived from production:
+ * the two PGlite kinds need the engine's first-boot budget; every other kind,
+ * builtin or custom (including a custom kind whose name starts with "pglite"),
+ * keeps the worker default.
+ */
+const PRESET_TIMEOUTS: Readonly<
+  Record<string, { readonly readyTimeoutMs: number; readonly disposeTimeoutMs: number }>
+> = {
+  "pglite-idb": { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 },
+  "pglite-memory": { readyTimeoutMs: 60_000, disposeTimeoutMs: 15_000 },
+  "sqlite-wasm-memory": { readyTimeoutMs: 20_000, disposeTimeoutMs: 5_000 },
+  "sqlite-wasm-opfs": { readyTimeoutMs: 20_000, disposeTimeoutMs: 5_000 }
+}
+
+const DEFAULT_TIMEOUTS = { readyTimeoutMs: 20_000, disposeTimeoutMs: 5_000 }
+
+const presetTimeoutModel = (kind: BrowserDatabaseKind) => PRESET_TIMEOUTS[kind] ?? DEFAULT_TIMEOUTS
+
+interface BudgetHistory {
+  readonly kind: BrowserDatabaseKind
+}
+
+/**
+ * The four builtins plus three custom kinds, two of which start with "pglite"
+ * so an `startsWith("pglite")` rule cannot pass as the exact-kind table.
+ */
+const budgetKindArb = fc.oneof(
+  kindArb,
+  fc.constantFrom("custom-kind", "pglite-custom", "pglite-idb-v2")
+)
+
+const budgetArb: fc.Arbitrary<BudgetHistory> = fc.record({
+  kind: budgetKindArb
+})
+
+const budgetReach = (input: BudgetHistory) =>
+  input.kind === "pglite-idb"
+    ? "pglite-idb"
+    : input.kind === "pglite-memory"
+      ? "pglite-memory"
+      : input.kind === "sqlite-wasm-opfs"
+        ? "sqlite-opfs"
+        : input.kind === "sqlite-wasm-memory"
+          ? "sqlite-memory"
+          : input.kind === "custom-kind"
+            ? "custom"
+            : "custom-pglite-prefix"
+
+oracleProperty({
+  id: "browser-database/boot-budget",
+  law: {
+    statement:
+      "For every browser database kind, planBrowserDatabase gives PGlite 60 000 ms ready and " +
+      "15 000 ms dispose, and every other builtin or custom kind 20 000 ms ready and 5 000 ms dispose.",
+    authority: "docs/designs/browser-pglite-assets.md#decision.",
+    limits:
+      "The client's use of the budget to abort a worker-ready or storage-probe wait is a unit " +
+      "limit; the law owns the plan values."
+  },
+  owns: ["src/browser/database-plan.ts#planBrowserDatabase"],
+  histories: {
+    arbitrary: budgetArb,
+    runs: 25,
+    fixedSeeds: [20261208],
+    states: [
+      "pglite-idb",
+      "pglite-memory",
+      "sqlite-opfs",
+      "sqlite-memory",
+      "custom",
+      "custom-pglite-prefix"
+    ],
+    constructed: [
+      {
+        name: "pglite-idb",
+        enters: ["pglite-idb"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-idb" })
+      },
+      {
+        name: "pglite-memory",
+        enters: ["pglite-memory"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-memory" })
+      },
+      {
+        name: "sqlite-opfs",
+        enters: ["sqlite-opfs"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "sqlite-wasm-opfs" })
+      },
+      {
+        name: "sqlite-memory",
+        enters: ["sqlite-memory"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "sqlite-wasm-memory" })
+      },
+      {
+        name: "custom",
+        enters: ["custom"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "custom-kind" })
+      },
+      {
+        name: "custom-pglite-prefix",
+        enters: ["custom-pglite-prefix"],
+        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-custom" })
+      }
+    ]
+  },
+  model: (input) => ({ failure: "none", ...presetTimeoutModel(input.kind) }),
+  driver: (input, observe) => {
+    // An explicit lock keeps a generated pglite-idb kind from needing a name.
+    observe("reach", budgetReach(input))
+    let failure = "none"
+    let readyTimeoutMs: number | string = "unresolved"
+    let disposeTimeoutMs: number | string = "unresolved"
+    try {
+      const plan = planBrowserDatabase({ kind: input.kind, lockName: "lock" })
+      readyTimeoutMs = plan.readyTimeoutMs
+      disposeTimeoutMs = plan.disposeTimeoutMs
+    } catch (error) {
+      // A throw is an observation, so a mutant that dereferences or rejects is
+      // a violation, not an unjudged driver crash.
+      failure = error instanceof Error ? error.message : "non-error thrown"
+    }
+    observe("failure", failure)
+    observe("readyTimeoutMs", readyTimeoutMs)
+    observe("disposeTimeoutMs", disposeTimeoutMs)
+  },
+  check: (_input, trace, expected) => checkAll("L7", trace, expected),
+  calibrations: [
+    {
+      name: "pglite-kept-at-worker-default",
+      law: "L7",
+      history: { constructed: "pglite-idb" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 20_000 }
+            : entry
+        )
+    },
+    {
+      name: "other-raised-to-pglite-budget",
+      law: "L7",
+      history: { constructed: "sqlite-opfs" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "sqlite-memory-raised-to-pglite-budget",
+      law: "L7",
+      history: { constructed: "sqlite-memory" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "pglite-dispose-dropped",
+      law: "L7",
+      history: { constructed: "pglite-memory" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "disposeTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 5_000 }
+            : entry
+        )
+    },
+    {
+      name: "custom-kind-treated-as-pglite",
+      law: "L7",
+      history: { constructed: "custom" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "prefixed-custom-kind-treated-as-pglite",
+      law: "L7",
+      history: { constructed: "custom-pglite-prefix" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    }
+  ]
+})
+
+interface ResolutionHistory {
+  readonly plan: "none" | "present"
+  readonly planReady: number
+  readonly planDispose: number
+  readonly readyOverride: number | undefined
+  readonly disposeOverride: number | undefined
+}
+
+/** 0 is a legal instant timeout; `??` keeps it, `||` would not. */
+const overrideValueArb = fc.constantFrom(0, 1_000, 45_000, 90_000)
+
+/**
+ * L8 uses a synthetic plan, not a preset plan, so a preset-table regression
+ * fails L7 only. The two fields are the whole plan contract this law needs.
+ */
+const resolutionArb: fc.Arbitrary<ResolutionHistory> = fc.record({
+  plan: fc.constantFrom("none", "present"),
+  planReady: fc.constantFrom(1_000, 60_000),
+  planDispose: fc.constantFrom(5_000, 15_000),
+  readyOverride: fc.option(overrideValueArb, { nil: undefined }),
+  disposeOverride: fc.option(overrideValueArb, { nil: undefined })
+})
+
+const resolutionReach = (input: ResolutionHistory) =>
+  input.readyOverride !== undefined || input.disposeOverride !== undefined
+    ? "override"
+    : input.plan === "none"
+      ? "no-plan"
+      : "plan-present"
+
+const planFrom = (input: ResolutionHistory) =>
+  input.plan === "none"
+    ? undefined
+    : { readyTimeoutMs: input.planReady, disposeTimeoutMs: input.planDispose }
+
+/**
+ * The plan's own values are whatever that plan carries; the fallback is the
+ * documented 20 s / 5 s. An override wins one field at a time, so a ready-only
+ * override keeps the plan's dispose value, and 0 is a value, not an absence.
+ */
+const resolutionModel = (input: ResolutionHistory) => {
+  const plan = planFrom(input)
+  return {
+    failure: "none",
+    readyTimeoutMs: input.readyOverride ?? plan?.readyTimeoutMs ?? DEFAULT_TIMEOUTS.readyTimeoutMs,
+    disposeTimeoutMs:
+      input.disposeOverride ?? plan?.disposeTimeoutMs ?? DEFAULT_TIMEOUTS.disposeTimeoutMs
+  }
+}
+
+oracleProperty({
+  id: "browser-database/boot-budget-resolution",
+  law: {
+    statement:
+      "For every plan or no plan and every ready and dispose override, resolveBrowserBudget returns " +
+      "a timeout for each field without throwing: the override when given, otherwise the plan value " +
+      "when a plan exists, otherwise 20 000 ms ready and 5 000 ms dispose.",
+    authority: "docs/designs/browser-pglite-assets.md#decision.",
+    limits:
+      "The client that passes its config into the resolver, and the wait those values bound, are " +
+      "unit limits; the law owns the pure order."
+  },
+  owns: ["src/browser/database-plan.ts#resolveBrowserBudget"],
+  histories: {
+    arbitrary: resolutionArb,
+    runs: 25,
+    fixedSeeds: [20261208],
+    states: ["plan-present", "no-plan", "override"],
+    constructed: [
+      {
+        name: "plan-present",
+        enters: ["plan-present"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "present",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: undefined,
+          disposeOverride: undefined
+        })
+      },
+      {
+        name: "no-plan",
+        enters: ["no-plan"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "none",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: undefined,
+          disposeOverride: undefined
+        })
+      },
+      {
+        name: "override-ready",
+        enters: ["override"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "present",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: 90_000,
+          disposeOverride: undefined
+        })
+      },
+      {
+        name: "override-dispose",
+        enters: ["override"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "present",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: undefined,
+          disposeOverride: 1_000
+        })
+      },
+      {
+        name: "override-zero",
+        enters: ["override"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "present",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: 0,
+          disposeOverride: undefined
+        })
+      },
+      {
+        name: "no-plan-override",
+        enters: ["override"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "none",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: 45_000,
+          disposeOverride: undefined
+        })
+      },
+      {
+        name: "override-both",
+        enters: ["override"],
+        build: (base: ResolutionHistory): ResolutionHistory => ({
+          ...base,
+          plan: "present",
+          planReady: 60_000,
+          planDispose: 15_000,
+          readyOverride: 1_000,
+          disposeOverride: 45_000
+        })
+      }
+    ]
+  },
+  model: (input) => resolutionModel(input),
+  driver: (input, observe) => {
+    observe("reach", resolutionReach(input))
+    let failure = "none"
+    let readyTimeoutMs: number | string = "unresolved"
+    let disposeTimeoutMs: number | string = "unresolved"
+    try {
+      const budget = resolveBrowserBudget(planFrom(input), {
+        ...(input.readyOverride === undefined ? {} : { readyTimeoutMs: input.readyOverride }),
+        ...(input.disposeOverride === undefined ? {} : { disposeTimeoutMs: input.disposeOverride })
+      })
+      readyTimeoutMs = budget.readyTimeoutMs
+      disposeTimeoutMs = budget.disposeTimeoutMs
+    } catch (error) {
+      // A throw is an observation, so a mutant that dereferences a missing
+      // plan is a violation, not an unjudged crash.
+      failure = error instanceof Error ? error.message : "non-error thrown"
+    }
+    observe("failure", failure)
+    observe("readyTimeoutMs", readyTimeoutMs)
+    observe("disposeTimeoutMs", disposeTimeoutMs)
+  },
+  check: (_input, trace, expected) => checkAll("L8", trace, expected),
+  calibrations: [
+    {
+      name: "plan-ignored",
+      law: "L8",
+      history: { constructed: "plan-present" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 20_000 }
+            : entry
+        )
+    },
+    {
+      name: "ready-override-ignored",
+      law: "L8",
+      history: { constructed: "override-ready" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "dispose-override-ignored",
+      law: "L8",
+      history: { constructed: "override-dispose" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "disposeTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 15_000 }
+            : entry
+        )
+    },
+    {
+      name: "zero-override-dropped",
+      law: "L8",
+      history: { constructed: "override-zero" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "no-plan-override-ignored",
+      law: "L8",
+      history: { constructed: "no-plan-override" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 20_000 }
+            : entry
+        )
+    },
+    {
+      name: "both-overrides-swapped",
+      law: "L8",
+      history: { constructed: "override-both" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 45_000 }
+            : entry
+        )
+    },
+    {
+      name: "fallback-raised-to-pglite",
+      law: "L8",
+      history: { constructed: "no-plan" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "readyTimeoutMs"
+            ? { checkpoint: entry.checkpoint, value: 60_000 }
+            : entry
+        )
+    },
+    {
+      name: "resolver-throws",
+      law: "L8",
+      history: { constructed: "no-plan" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "failure"
+            ? { checkpoint: entry.checkpoint, value: "plan is not defined" }
+            : entry
+        )
+    }
+  ]
+})
+
+interface DurabilityHistory {
+  readonly kind: BrowserDatabaseKind | undefined
+}
+
+const durabilityArb: fc.Arbitrary<DurabilityHistory> = fc.record({
+  kind: fc.option(budgetKindArb, { nil: undefined })
+})
+
+const durabilityReach = (input: DurabilityHistory) => {
+  if (input.kind === undefined) return "undefined"
+  if (input.kind === "sqlite-wasm-opfs" || input.kind === "pglite-idb") return "durable"
+  return input.kind === "custom-kind" ? "custom" : "ephemeral"
+}
+
+oracleProperty({
+  id: "browser-database/durability",
+  law: {
+    statement:
+      "For every browser database kind or undefined, isDurableBrowserKind is true for " +
+      "sqlite-wasm-opfs and pglite-idb only, and false for every other builtin or custom kind.",
+    authority: "docs/designs/browser-pglite-assets.md#decision.",
+    limits: "The storage layer that consumes the flag is a unit limit."
+  },
+  owns: ["src/browser/database-plan.ts#isDurableBrowserKind"],
+  histories: {
+    arbitrary: durabilityArb,
+    runs: 25,
+    fixedSeeds: [20261208],
+    states: ["durable", "ephemeral", "custom", "undefined"],
+    constructed: [
+      {
+        name: "sqlite-opfs",
+        enters: ["durable"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({
+          ...base,
+          kind: "sqlite-wasm-opfs"
+        })
+      },
+      {
+        name: "pglite-idb",
+        enters: ["durable"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "pglite-idb" })
+      },
+      {
+        name: "sqlite-memory",
+        enters: ["ephemeral"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({
+          ...base,
+          kind: "sqlite-wasm-memory"
+        })
+      },
+      {
+        name: "pglite-memory",
+        enters: ["ephemeral"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({
+          ...base,
+          kind: "pglite-memory"
+        })
+      },
+      {
+        name: "custom",
+        enters: ["custom"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "custom-kind" })
+      },
+      {
+        name: "pglite-custom",
+        enters: ["ephemeral"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "pglite-custom" })
+      },
+      {
+        name: "undefined-kind",
+        enters: ["undefined"],
+        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: undefined })
+      }
+    ]
+  },
+  model: (input) => ({
+    durable: input.kind === "sqlite-wasm-opfs" || input.kind === "pglite-idb"
+  }),
+  driver: (input, observe) => {
+    observe("reach", durabilityReach(input))
+    observe("durable", isDurableBrowserKind(input.kind))
+  },
+  check: (_input, trace, expected) => checkAll("L9", trace, expected),
+  calibrations: [
+    {
+      name: "pglite-idb-ephemeral",
+      law: "L9",
+      history: { constructed: "pglite-idb" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "durable" ? { checkpoint: entry.checkpoint, value: false } : entry
+        )
+    },
+    {
+      name: "sqlite-memory-durable",
+      law: "L9",
+      history: { constructed: "sqlite-memory" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "durable" ? { checkpoint: entry.checkpoint, value: true } : entry
+        )
+    },
+    {
+      name: "undefined-kind-durable",
+      law: "L9",
+      history: { constructed: "undefined-kind" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "durable" ? { checkpoint: entry.checkpoint, value: true } : entry
         )
     }
   ]

@@ -40,12 +40,17 @@ node apps/example-browser/scripts/build.ts
 The build bundles `src/page.ts`, the SQLite request worker, the PGlite request
 worker, and the SQLite worker with esbuild, copies `index.html`, and copies
 `wa-sqlite.wasm` plus `pglite.wasm`, `pglite.data`, and `initdb.wasm` next to
-the emitted entries in `dist/`. The two request workers are separate entries, so
-a SQLite build does not load PGlite and a PGlite build does not load SQLite WASM.
+the emitted entries. The two request workers are separate entries, so a SQLite
+build does not load PGlite and a PGlite build does not load SQLite WASM.
 `wa-sqlite.mjs` resolves the WASM file with `new URL("wa-sqlite.wasm",
 import.meta.url)`, and PGlite resolves its assets relative to its chunk, so the
-assets have to live in `dist/` itself. A real host should compress and cache
-the PGlite assets with versioned URLs; the demo server is `no-store`.
+assets have to stay in the same directory as the chunk.
+
+After the guards pass, the build writes a `.br` and a `.gz` sibling for every
+compressible file over 1 KiB, computes a content-addressed id over the exact
+files that will be served, moves every subresource into `dist/v/<buildId>/`,
+rewrites `index.html` to load `./v/<buildId>/page.js`, and writes
+`dist/build-id.json`. The entry document and the manifest stay at the root.
 
 The example installs both adapters and engines because it demos both presets and
 copies their assets. A real app installs one adapter; its engine comes with it
@@ -58,8 +63,9 @@ pnpm --filter mira-example-browser serve
 ```
 
 This is a one-shot static server on `http://127.0.0.1:4173/` with no watch mode.
-It serves `.js`/`.mjs` as `text/javascript`, `.wasm` as `application/wasm`, and
-sends the strict CSP from the #32 S8 spike:
+It serves `.js`/`.mjs` as `text/javascript`, `.wasm` as `application/wasm`,
+`pglite.data` as `application/octet-stream`, and sends the strict CSP from the
+#32 S8 spike plus `X-Content-Type-Options: nosniff`:
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
@@ -67,7 +73,77 @@ worker-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; 
 ```
 
 Any other static server works if it sends the same MIME types and CSP and serves
-from `dist/`.
+from `dist/`. The two shapes are:
+
+- `/` is the revalidated entry document. It is served with `cache-control:
+  no-cache` and a strong ETag, and it loads `./v/<buildId>/page.js`. HTML is
+  never immutable, so a reload always has a path to a new build.
+- `/v/<buildId>/...` is the immutable build. Every file is served with
+  `cache-control: public, max-age=31536000, immutable`, the precompressed
+  `.br`/`.gz` sibling when `Accept-Encoding` allows it (q-values honored), and
+  `Vary: Accept-Encoding`. The id maps to the physical `dist/v/<buildId>/`
+  directory, so the id and the bytes cannot diverge for the files the id covers; source maps are excluded. The directory is the
+  authority: any build directory still on disk is served, and an id whose
+  directory is gone gets a 404; `/v/<buildId>` redirects to `/`.
+
+Deploy in order: upload the whole `v/<newBuildId>/` directory, verify it, then
+switch the entry document and `build-id.json`. Never write into a live build
+directory. The example build wipes `dist/`, so old ids disappear on a rebuild; a
+production host may retain the previous directory for at least one deploy window (typically one release) so in-flight
+pages keep working.
+
+`pnpm --filter mira-example-browser verify:host` checks this contract without a
+browser: entry revalidation and 304, immutable asset headers, brotli/gzip/q
+selection, the unknown-id 404, the `/v/<id>` redirect, and HEAD.
+
+## PGlite payload and preset timeouts
+
+The emitted PGlite payload is about 15 MiB raw:
+
+| File | Raw | gzip | brotli |
+|---|---:|---:|---:|
+| `pglite.wasm` | 8.7 MiB | 3.2 MiB | 2.8 MiB |
+| `pglite.data` | 6.0 MiB | 2.0 MiB | 1.3 MiB |
+| `initdb.wasm` | 0.3 MiB | 0.1 MiB | 0.1 MiB |
+| Total | 15.0 MiB | 5.3 MiB | 4.2 MiB |
+| `wa-sqlite.wasm` (not fetched by PGlite) | 0.57 MiB | 0.28 MiB | 0.26 MiB |
+
+`pglite.data` is fetched on every cold load. The browser database plan gives the
+PGlite presets `readyTimeoutMs` 60 000 and `disposeTimeoutMs` 15 000; every other
+builtin or custom kind keeps 20 000 and 5 000. `createBrowserClient` uses the
+plan value unless the caller passes `readyTimeoutMs` or `disposeTimeoutMs`, and
+`client.timeouts` reports the effective pair. The example page passes neither, so
+it exercises the preset path. A custom PGlite-backed preset must pass both
+overrides; the page entry exports `browserBootBudget`, `resolveBrowserBudget`,
+and `DEFAULT_BROWSER_TIMEOUTS` for that.
+
+Measure the real host on a 2 Mbps / 40 ms profile:
+
+```sh
+pnpm --filter mira-example-browser build
+pnpm --filter mira-example-browser measure:host
+```
+
+The script runs three Chrome passes: cold with the cache disabled, warm with the
+cache enabled in a new browser process on the same profile, and cold unthrottled.
+It counts bytes at the server because PGlite fetches its assets inside the
+request worker, and it fails unless the cold pass serves the three PGlite assets
+as brotli from the immutable route and the warm pass requests no versioned file.
+It writes `measurements/pglite-boot.md` (gitignored). Set `MIRA_MEASURE_MBPS` to
+change the download rate. Recorded runs (ranges):
+
+| Run | Cache | Ready | Total transfer | Asset requests |
+|---|---|---:|---:|---:|
+| Cold | disabled | 23.9-24.1 s | 4.73 MiB | 3 |
+| Warm | enabled | 2.6-2.7 s | 0 MiB | 0 |
+| Cold, unthrottled | disabled | 4.6-4.8 s | 4.73 MiB | 3 |
+
+The 4.73 MiB covers the whole page; the three PGlite assets are 4.22 MiB of it
+and 3 of the 13 cold requests. The warm pass still revalidates the entry
+document, which is a 304 and transfers no asset.
+
+CI runs `verify:host` and `verify:presets`; run `measure:host` locally (or in a
+release check) to record the numbers above.
 
 ## Database presets
 

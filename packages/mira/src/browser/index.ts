@@ -73,10 +73,18 @@ export type {
   BrowserDatabaseOptions,
   BrowserDatabasePlan,
   BrowserMiraDatabase,
+  BrowserTimeouts,
+  BrowserTimeoutsOverrides,
   BrowserWorkerInit,
   PgliteBrowserConfig
 } from "./database-plan.js"
-export { planBrowserDatabase, pgliteDataDir } from "./database-plan.js"
+export {
+  browserBootBudget,
+  DEFAULT_BROWSER_TIMEOUTS,
+  planBrowserDatabase,
+  pgliteDataDir,
+  resolveBrowserBudget
+} from "./database-plan.js"
 export type {
   BrowserEvictionAdapter,
   BrowserEvictionResetOptions,

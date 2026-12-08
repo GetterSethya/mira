@@ -35,3 +35,6 @@ packages/mira/tests/databases/.pglite-child-*/
 
 # Council review artifacts (not tracked)
 .council/
+
+# Local host measurement runs
+apps/example-browser/measurements/
