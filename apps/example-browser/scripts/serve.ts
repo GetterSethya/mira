@@ -131,7 +131,8 @@ const matchesEtag = (header: string | undefined, etag: string) => {
  *
  * There is no watch mode: the process serves the current `dist/` and exits when
  * the caller closes it or stops it. `/` is the revalidated entry document and
- * loads the current build from `./v/<buildId>/page.js`. `/v/<buildId>/...` maps
+ * loads the current build from `./v/<buildId>/assets/...` through its base tag.
+ * `/v/<buildId>/...` maps
  * to the physical `dist/v/<buildId>/` directory, so the id and the bytes cannot
  * diverge, and an unknown id answers 404 instead of mixing builds.
  */

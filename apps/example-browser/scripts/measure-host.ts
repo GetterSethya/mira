@@ -21,7 +21,14 @@ import { startStaticServer, type StaticRequestRecord } from "./serve.ts"
 const appRoot = fileURLToPath(new URL("..", import.meta.url))
 const measurements = join(appRoot, "measurements")
 const READY_TIMEOUT_MS = 120_000
-const ASSETS = ["pglite.wasm", "pglite.data", "initdb.wasm"]
+const ASSETS = ["pglite.wasm", "pglite.data", "initdb.wasm"] as const
+
+const matchesAsset = (path: string, name: (typeof ASSETS)[number]) =>
+  name === "pglite.wasm"
+    ? /\/pglite-[^/]+\.wasm$/.test(path)
+    : name === "pglite.data"
+      ? /\/pglite-[^/]+\.data$/.test(path)
+      : /\/initdb-[^/]+\.wasm$/.test(path)
 const MAX_COLD_BYTES = 6 * 1024 * 1024
 
 const mbpsValue = Number(process.env.MIRA_MEASURE_MBPS ?? "2")
@@ -83,7 +90,8 @@ const runPass = async (
   })
   const start = server.requests.length
   const started = Date.now()
-  // The root is the revalidated entry document; it points at ./v/<id>/page.js.
+  // The root is the revalidated entry document; its base points at
+  // ./v/<id>/assets, where Vite's hashed entry and workers live.
   await session.page.goto(`${server.url}?preset=pglite`, { waitUntil: "load" })
   try {
     await session.page.waitForFunction(
@@ -132,7 +140,7 @@ try {
 }
 
 const isAsset = (record: StaticRequestRecord) =>
-  ASSETS.some((name) => record.path.endsWith(`/${name}`))
+  ASSETS.some((name) => matchesAsset(record.path, name))
 const isVersionedAsset = (record: StaticRequestRecord) =>
   record.path.startsWith("/v/") && !record.path.endsWith(".map")
 
@@ -144,7 +152,7 @@ const summarize = (pass: Pass) => {
         [
           name,
           pass.served
-            .filter((record) => record.path.endsWith(`/${name}`))
+            .filter((record) => matchesAsset(record.path, name))
             .reduce((sum, record) => sum + record.bytes, 0)
         ] as const
     )
@@ -189,11 +197,11 @@ if (summary.cold.bytes > MAX_COLD_BYTES) {
 const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2)
 
 const table = [
-  "| Run | Cache | Network | Ready | Total transfer | Asset requests |",
-  "|---|---|---|---:|---:|---:|",
-  `| Cold | disabled | ${mbps} Mbps, 40 ms | ${summary.cold.readyMs} ms | ${mib(summary.cold.bytes)} MiB | ${summary.cold.assetRequests} |`,
-  `| Warm | enabled | ${mbps} Mbps, 40 ms | ${summary.warm.readyMs} ms | ${mib(summary.warm.bytes)} MiB | ${summary.warm.assetRequests} |`,
-  `| Cold | disabled | unthrottled | ${summary.coldFast.readyMs} ms | ${mib(summary.coldFast.bytes)} MiB | ${summary.coldFast.assetRequests} |`
+  "| Run | Cache | Network | Ready | Total transfer | Requests | Asset requests |",
+  "|---|---|---|---:|---:|---:|---:|",
+  `| Cold | disabled | ${mbps} Mbps, 40 ms | ${summary.cold.readyMs} ms | ${mib(summary.cold.bytes)} MiB | ${summary.cold.requests} | ${summary.cold.assetRequests} |`,
+  `| Warm | enabled | ${mbps} Mbps, 40 ms | ${summary.warm.readyMs} ms | ${mib(summary.warm.bytes)} MiB | ${summary.warm.requests} | ${summary.warm.assetRequests} |`,
+  `| Cold | disabled | unthrottled | ${summary.coldFast.readyMs} ms | ${mib(summary.coldFast.bytes)} MiB | ${summary.coldFast.requests} | ${summary.coldFast.assetRequests} |`
 ].join("\n")
 
 const report = [

@@ -1,3 +1,5 @@
+import "./style.css"
+
 import type { BrowserClient } from "@gettersethya/mira/browser/client"
 import {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
@@ -13,6 +15,19 @@ import {
 import { Option, Schema } from "effect"
 
 import { DEMO_DATABASE_NAME, resolveDatabaseName } from "./database-name.js"
+
+// Vite emits each worker as its own chunk; `?worker&url` gives the emitted URL.
+const workerUrls = import.meta.glob<string>("./*worker.ts", {
+  eager: true,
+  query: "?worker&url",
+  import: "default"
+})
+
+const workerUrl = (name: string) => {
+  const url = workerUrls[name]
+  if (url === undefined) throw new Error(`the ${name} worker was not emitted`)
+  return url
+}
 
 const PostSchema = Schema.Struct({
   id: Schema.String,
@@ -808,9 +823,13 @@ const boot = async () => {
 
   // The client spawns the request worker and, for SQLite WASM, the database worker.
   const presetMismatch = search.get("presetMismatch") === "pglite"
+  // Vite emits each worker as its own chunk. The URL is relative to the
+  // document, so the production host can rewrite the base to a versioned path.
   const requestWorkerUrl = new URL(
-    preset === "pglite" || presetMismatch ? "./pglite-request-worker.js" : "./request-worker.js",
-    import.meta.url
+    preset === "pglite" || presetMismatch
+      ? workerUrl("./pglite-request-worker.ts")
+      : workerUrl("./request-worker.ts"),
+    document.baseURI
   )
   if (dataMode === "memory") requestWorkerUrl.searchParams.set("mode", "memory")
   if (verifyMode) {
@@ -836,7 +855,7 @@ const boot = async () => {
     verifyMode && verificationDb !== null && preset !== "pglite"
       ? `mira-browser-db-${verificationDb}`
       : undefined
-  const sqliteWorkerUrl = new URL("./sqlite-worker.js", import.meta.url)
+  const sqliteWorkerUrl = new URL(workerUrl("./sqlite-worker.ts"), document.baseURI)
   if (dataMode === "opfs") sqliteWorkerUrl.searchParams.set("db", databaseName)
   const database =
     preset === "pglite"

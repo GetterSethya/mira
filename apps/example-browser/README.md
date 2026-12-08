@@ -23,6 +23,40 @@ The example defines two collections:
 - A secure context. Browsers treat `http://localhost`, `http://127.0.0.1`, and
   `http://[::1]` as secure. `file://` and a plain `http://` LAN host do not work.
 
+## Develop
+
+The example is a standard Vite vanilla-TS app, the same layout `npm create
+vite@latest` produces: `index.html` at the app root, `src/main.ts`,
+`src/style.css`, and `vite.config.ts`. Start the Vite dev server with:
+
+```sh
+pnpm --filter mira-example-browser dev
+```
+
+Each worker URL comes from Vite's `import.meta.glob` with the `?worker&url`
+query, so the page stays driver-free and the lint resolver never sees a virtual
+import:
+
+```ts
+const workerUrls = import.meta.glob<string>("./*worker.ts", {
+  eager: true,
+  query: "?worker&url",
+  import: "default"
+})
+
+const bridge = await createBrowserClient({
+  // ...
+  requestWorkerUrl: new URL(workerUrls["./pglite-request-worker.ts"], document.baseURI)
+})
+```
+
+Vite emits a separate chunk per worker, so a SQLite page never loads PGlite and
+a PGlite page never loads SQLite WASM. `worker.format: "es"` in
+`vite.config.ts` keeps the module workers.
+
+The dev server is for editing. Production is `build` plus `serve`, and that is
+the path the smoke, presets, and host checks exercise.
+
 ## Build
 
 From the repository root:
@@ -31,30 +65,23 @@ From the repository root:
 pnpm --filter mira-example-browser build
 ```
 
-or run the script directly:
+That runs `vite build` and then `scripts/postbuild.ts`. Vite emits
+`dist/index.html` and `dist/assets/*`, including the hashed
+`pglite-*.wasm`, `pglite-*.data`, `initdb-*.wasm`, and `wa-sqlite-*.wasm`
+files. Vite rewrites the packages' internal `new URL(..., import.meta.url)`
+references, so each asset stays next to the chunk that loads it; the example
+does not copy or rename them.
 
-```sh
-node apps/example-browser/scripts/build.ts
-```
+`scripts/postbuild.ts` then applies the #110 host recipe: it guards the entry
+bundle against database-driver leaks and Node builtins, compresses files over
+1 KiB, computes the content id over the served bytes, moves `assets` under
+`dist/v/<buildId>/`, adds `<base href="./v/<buildId>/">` to the entry document,
+and writes `dist/build-id.json`. The entry document and the manifest stay at the
+root.
 
-The build bundles `src/page.ts`, the SQLite request worker, the PGlite request
-worker, and the SQLite worker with esbuild, copies `index.html`, and copies
-`wa-sqlite.wasm` plus `pglite.wasm`, `pglite.data`, and `initdb.wasm` next to
-the emitted entries. The two request workers are separate entries, so a SQLite
-build does not load PGlite and a PGlite build does not load SQLite WASM.
-`wa-sqlite.mjs` resolves the WASM file with `new URL("wa-sqlite.wasm",
-import.meta.url)`, and PGlite resolves its assets relative to its chunk, so the
-assets have to stay in the same directory as the chunk.
-
-After the guards pass, the build writes a `.br` and a `.gz` sibling for every
-compressible file over 1 KiB, computes a content-addressed id over the exact
-files that will be served, moves every subresource into `dist/v/<buildId>/`,
-rewrites `index.html` to load `./v/<buildId>/page.js`, and writes
-`dist/build-id.json`. The entry document and the manifest stay at the root.
-
-The example installs both adapters and engines because it demos both presets and
-copies their assets. A real app installs one adapter; its engine comes with it
-(the SQLite engine is a peer of the adapter, the PGlite engine is a dependency).
+The example installs both adapters and engines because it demos both presets. A
+real app installs one adapter; its engine comes with it (the SQLite engine is a
+peer of the adapter, the PGlite engine is a dependency).
 
 ## Serve
 
@@ -76,7 +103,8 @@ Any other static server works if it sends the same MIME types and CSP and serves
 from `dist/`. The two shapes are:
 
 - `/` is the revalidated entry document. It is served with `cache-control:
-  no-cache` and a strong ETag, and it loads `./v/<buildId>/page.js`. HTML is
+  no-cache` and a strong ETag, and it loads the Vite entry from
+  `./v/<buildId>/assets/...` through `<base href="./v/<buildId>/">`. HTML is
   never immutable, so a reload always has a path to a new build.
 - `/v/<buildId>/...` is the immutable build. Every file is served with
   `cache-control: public, max-age=31536000, immutable`, the precompressed
@@ -95,6 +123,10 @@ pages keep working.
 `pnpm --filter mira-example-browser verify:host` checks this contract without a
 browser: entry revalidation and 304, immutable asset headers, brotli/gzip/q
 selection, the unknown-id 404, the `/v/<id>` redirect, and HEAD.
+
+`pnpm --filter mira-example-browser preview` serves the unversioned Vite output
+for a quick look. It does not apply the versioned host or the CSP; use `serve`
+for the production shape.
 
 ## PGlite payload and preset timeouts
 
@@ -132,14 +164,14 @@ as brotli from the immutable route and the warm pass requests no versioned file.
 It writes `measurements/pglite-boot.md` (gitignored). Set `MIRA_MEASURE_MBPS` to
 change the download rate. Recorded runs (ranges):
 
-| Run | Cache | Ready | Total transfer | Asset requests |
-|---|---|---:|---:|---:|
-| Cold | disabled | 23.9-24.1 s | 4.73 MiB | 3 |
-| Warm | enabled | 2.6-2.7 s | 0 MiB | 0 |
-| Cold, unthrottled | disabled | 4.6-4.8 s | 4.73 MiB | 3 |
+| Run | Cache | Ready | Total transfer | Requests | Asset requests |
+|---|---|---:|---:|---:|---:|
+| Cold | disabled | 22.7-22.9 s | 4.53 MiB | 7 | 3 |
+| Warm | enabled | 2.5 s | 0 MiB | 1 | 0 |
+| Cold, unthrottled | disabled | 4.5 s | 4.53 MiB | 7 | 3 |
 
-The 4.73 MiB covers the whole page; the three PGlite assets are 4.22 MiB of it
-and 3 of the 13 cold requests. The warm pass still revalidates the entry
+The 4.53 MiB covers the whole page; the three PGlite assets are 4.22 MiB of it
+and 3 of the 7 cold requests. The warm pass still revalidates the entry
 document, which is a 304 and transfers no asset.
 
 CI runs `verify:host` and `verify:presets`; run `measure:host` locally (or in a

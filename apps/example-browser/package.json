@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.ts",
+    "dev": "vite",
+    "build": "vite build && node scripts/postbuild.ts",
+    "preview": "vite preview",
     "serve": "node scripts/serve.ts",
     "smoke": "node scripts/smoke.ts",
     "eviction": "node scripts/eviction.ts",
@@ -26,8 +28,8 @@
     "@effect/sql-pglite": "4.0.0",
     "@electric-sql/pglite": "~0.5.17",
     "@types/node": "^25.9.1",
-    "esbuild": "^0.25.0",
     "playwright-core": "1.65.1",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^6.0.0"
   }
 }

@@ -29,18 +29,19 @@
   `pglite.data`, and `initdb.wasm` with `new URL(..., import.meta.url)` relative
   to its emitted chunk. Versioning comes from the deployment path, not from
   renamed files and not from an asset loader.
-- **A build is a physical directory.** The build emits a content-addressed id,
-  moves every subresource into `dist/v/<id>/`, and leaves only the entry
-  document and `build-id.json` at the root. `/v/<id>/...` maps to that
-  directory and is served with
-  `cache-control: public, max-age=31536000, immutable`. The id is computed
-  after compression, over the exact files that will be served (excluding the
-  entry document and source maps), so the URL and the bytes cannot diverge.
+- **A build is a physical directory.** The example is a Vite vanilla-TS app; a
+  postbuild runs after `vite build`. It emits a content-addressed id, moves
+  every subresource into `dist/v/<id>/`, and leaves only the entry document and
+  `build-id.json` at the root. `/v/<id>/...` maps to that directory and is
+  served with `cache-control: public, max-age=31536000, immutable`. The id is
+  computed after compression, over the exact files that will be served
+  (excluding the entry document and source maps), so the URL and the bytes
+  cannot diverge.
   Any directory under `v/` is served immutably; uploading the build is
   the deploy step's job.
 - **The entry document is never immutable.** `/` serves `dist/index.html` with
-  `no-cache` and a strong ETag, and the document loads `./v/<id>/page.js`. A
-  reload revalidates the document (usually 304) and then uses the immutable
+  `no-cache` and a strong ETag, and the document loads the Vite entry from
+  `./v/<id>/assets/...` through `<base href="./v/<id>/">`. A reload revalidates the document (usually 304) and then uses the immutable
   subresources. The build directory is the authority: any directory under `v/`
   is served, and an id whose directory is gone answers 404, so a returning
   user always has a revalidated path to the new id.
@@ -74,12 +75,12 @@ shipped host (the earlier spike measured 24.3-24.4 s cold on the same profile).
 
 | Run | Cache | Ready | Server transfer |
 |---|---|---|---:|
-| Cold, fresh profile, 2 Mbps / 40 ms | disabled | 23.9-24.1 s | 4.73 MiB over 13 requests |
-| Warm, same profile, new browser process | enabled | 2.6-2.7 s | 0 bytes, 0 asset requests |
-| Cold, fresh profile, unthrottled | disabled | 4.6-4.8 s | 4.73 MiB over 13 requests |
+| Cold, fresh profile, 2 Mbps / 40 ms | disabled | 22.7-22.9 s | 4.53 MiB over 7 requests |
+| Warm, same profile, new browser process | enabled | 2.5 s | 0 bytes, 0 asset requests |
+| Cold, fresh profile, unthrottled | disabled | 4.5 s | 4.53 MiB over 7 requests |
 
-The 4.73 MiB is the whole page: three PGlite assets (4.22 MiB brotli) plus
-JavaScript chunks. The three assets account for 3 of the 13 requests. The boot
+The 4.53 MiB is the whole page: three PGlite assets (4.22 MiB brotli) plus
+JavaScript chunks. The three assets account for 3 of the 7 requests. The boot
 rows are ranges across three runs on this machine. Asset bytes are counted at
 the server because PGlite fetches them inside the request worker, and worker
 resources do not appear in the page's

@@ -323,6 +323,13 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Browser example uses Vite.** `apps/example-browser` now follows the
+  `npm create vite@latest` vanilla-TS layout (`index.html`, `src/main.ts`,
+  `vite.config.ts`, `?worker&url`). A postbuild keeps the #110 versioned host,
+  compression, and guards; `scripts/build.ts` and the direct esbuild dependency
+  are removed. The dev server is for editing; `build` plus `serve` remain the
+  production path.
+
 - **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
   resolves the boot budget as the caller's override, then the preset plan, then
   20 000 / 5 000. The example page drops its PGlite-only
