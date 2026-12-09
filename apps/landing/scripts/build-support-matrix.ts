@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 const landingRoot = join(import.meta.dirname, "..")
 const repoRoot = join(landingRoot, "../..")
-const pagePath = join(landingRoot, "src/lib/docs/content/support-matrix.md")
+const pagePath = join(landingRoot, "src/lib/docs/content/reference/support-matrix.md")
 
 const matrixUrl = new URL("../src/lib/docs/support-matrix.ts", import.meta.url)
 const matrix = await import(matrixUrl.href)
@@ -65,18 +65,19 @@ const rendered = matrix.renderSupportMatrix()
 
 if (process.argv.includes("--check")) {
   if (!existsSync(pagePath)) {
-    console.error(`missing src/lib/docs/content/support-matrix.md; run pnpm --filter @gettersethya/mira-landing docs:matrix`)
+    console.error(`missing src/lib/docs/content/reference/support-matrix.md; run pnpm --filter @gettersethya/mira-landing docs:matrix`)
     process.exit(1)
   }
 
   const actual = readFileSync(pagePath, "utf8").replace(/\r\n/g, "\n")
   if (actual !== rendered) {
-    console.error("src/lib/docs/content/support-matrix.md is stale; run pnpm --filter @gettersethya/mira-landing docs:matrix")
+    console.error("src/lib/docs/content/reference/support-matrix.md is stale; run pnpm --filter @gettersethya/mira-landing docs:matrix")
     process.exit(1)
   }
 
   console.log(`support matrix ok: ${matrix.runtimes.length} runtimes, ${matrix.databases.length} databases`)
 } else {
+  mkdirSync(dirname(pagePath), { recursive: true })
   writeFileSync(pagePath, rendered)
   console.log(`support matrix written: ${matrix.runtimes.length} runtimes, ${matrix.databases.length} databases`)
 }

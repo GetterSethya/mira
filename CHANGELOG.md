@@ -327,6 +327,15 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Task-first docs tree.** The landing docs move from 16 flat pages to 38
+  nested pages in ten sections: Getting started, Core concepts, Runtime,
+  Database, Client SDK, Plugins, Hooks, Cron, Operations, and Reference. Each
+  section has an overview, URLs mirror the tree, and the sidebar is a
+  disclosure tree. Long pages split by task, exhaustive detail moves to a
+  reference page or a collapsed block, and every page is checked for its
+  template, links, anchors, and disqualifier. The old flat `/docs/<slug>/`
+  URLs are removed without redirects.
+
 - **Browser example uses Vite React.** `apps/example-browser` now follows the
   `npm create vite@latest` React layout (`index.html`, `src/main.tsx`,
   `src/App.tsx`, `vite.config.ts`, `?worker&url`) and keeps only the demo

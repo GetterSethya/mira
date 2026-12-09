@@ -6,7 +6,7 @@
 
 Collection definitions, filter DSL, and access rule builder for [Mira](https://github.com/gettersethya/mira). Shared between server and client — isomorphic, no runtime dependencies beyond `effect`.
 
-**Documentation:** https://gettersethya.github.io/mira/docs/collections/
+**Documentation:** https://gettersethya.github.io/mira/docs/core/collections/
 
 ## Installation
 

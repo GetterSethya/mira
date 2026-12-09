@@ -1,27 +1,25 @@
-export type DocsGroup = "Start" | "Basics" | "Guides" | "Reference";
+import { disqualifierAnchor } from "./disqualifiers.ts"
+
+export type DocsKind = "task" | "concept" | "reference" | "generated"
 
 export type DocsPage = {
-  readonly slug: string;
-  readonly title: string;
-  readonly group: DocsGroup;
-  readonly summary: string;
-  readonly contracts: ReadonlyArray<string>;
-  readonly sourceFolders: ReadonlyArray<string>;
-};
+  readonly path: string
+  readonly title: string
+  readonly kind: DocsKind
+  readonly summary: string
+  readonly contracts: ReadonlyArray<string>
+  readonly sourceFolders: ReadonlyArray<string>
+  readonly disqualifierAnchor?: string
+  readonly children?: ReadonlyArray<DocsPage>
+}
 
-export const docsGroups: ReadonlyArray<DocsGroup> = [
-  "Start",
-  "Basics",
-  "Guides",
-  "Reference"
-];
+type Pointers = {
+  readonly contracts: ReadonlyArray<string>
+  readonly sourceFolders: ReadonlyArray<string>
+}
 
-export const docsPages: ReadonlyArray<DocsPage> = [
-  {
-    slug: "getting-started",
-    title: "Getting started",
-    group: "Start",
-    summary: "Start a server from one file, create a post over HTTP, and read it back.",
+const source = {
+  gettingStarted: {
     contracts: [
       "packages/mira/EGM.md",
       "packages/collection/src/collection/EGM.md",
@@ -37,11 +35,7 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/storage"
     ]
   },
-  {
-    slug: "how-mira-works",
-    title: "How Mira works",
-    group: "Start",
-    summary: "Trace one request from a collection definition to a SQL row and back.",
+  howMiraWorks: {
     contracts: [
       "packages/collection/src/collection/EGM.md",
       "packages/mira/src/app/EGM.md",
@@ -63,22 +57,11 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/rule"
     ]
   },
-  {
-    slug: "collections",
-    title: "Collections and fields",
-    group: "Basics",
-    summary: "Define base, auth, and view collections and see the fields, indexes, and tables they generate.",
-    contracts: [
-      "packages/collection/EGM.md",
-      "packages/collection/src/collection/EGM.md"
-    ],
+  collections: {
+    contracts: ["packages/collection/EGM.md", "packages/collection/src/collection/EGM.md"],
     sourceFolders: ["packages/collection/src/collection"]
   },
-  {
-    slug: "rules",
-    title: "Access rules",
-    group: "Basics",
-    summary: "Attach per-action rules that decide which rows each caller can read or write.",
+  rules: {
     contracts: [
       "packages/collection/src/rule/EGM.md",
       "packages/mira/src/rule/EGM.md",
@@ -92,29 +75,28 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/collection-service"
     ]
   },
-  {
-    slug: "auth",
-    title: "Auth collections and sessions",
-    group: "Basics",
-    summary: "Add users who can register, log in, and carry a session across requests.",
+  auth: {
     contracts: [
       "packages/collection/src/collection/EGM.md",
       "packages/mira/src/collection-service/EGM.md",
       "packages/mira/src/http/EGM.md",
-      "packages/client/src/client/EGM.md"
+      "packages/client/src/client/EGM.md",
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/hooks/EGM.md"
     ],
     sourceFolders: [
       "packages/collection/src/collection",
       "packages/mira/src/collection-service",
       "packages/mira/src/http",
-      "packages/client/src/client"
+      "packages/client/src/client",
+      "packages/mira/src/auth",
+      "packages/mira/src/email",
+      "packages/mira/src/config",
+      "packages/mira/src/hooks"
     ]
   },
-  {
-    slug: "querying",
-    title: "Querying and pagination",
-    group: "Basics",
-    summary: "Filter, sort, select, expand, and page through records without skipping rows.",
+  querying: {
     contracts: [
       "packages/collection/src/filter/EGM.md",
       "packages/mira/src/repository/EGM.md",
@@ -130,38 +112,101 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/cache"
     ]
   },
-  {
-    slug: "client-sdk",
-    title: "Client SDK and TanStack",
-    group: "Guides",
-    summary: "Call your collections from TypeScript with typed handlers, files, and TanStack options.",
+  files: {
     contracts: [
-      "packages/client/src/client/EGM.md",
-      "packages/tanstack-adapter/src/EGM.md"
-    ],
-    sourceFolders: ["packages/client/src/client", "packages/tanstack-adapter/src"]
-  },
-  {
-    slug: "plugins",
-    title: "Plugins, hooks, and crons",
-    group: "Guides",
-    summary: "Add lifecycle and record hooks, admin collections, and scheduled jobs to a running app.",
-    contracts: [
-      "packages/mira/src/hooks/EGM.md",
+      "packages/collection/src/collection/EGM.md",
+      "packages/mira/src/http/EGM.md",
       "packages/mira/src/app/EGM.md",
-      "packages/mira/src/cron/EGM.md"
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/storage/EGM.md",
+      "packages/mira/src/thumbnail/EGM.md",
+      "packages/mira/src/platforms/EGM.md",
+      "packages/mira/src/browser/index.ts",
+      "packages/mira/src/http/bridge.ts",
+      "docs/designs/browser-runtime-scope.md"
     ],
     sourceFolders: [
-      "packages/mira/src/hooks",
+      "packages/collection/src/collection",
+      "packages/mira/src/http",
       "packages/mira/src/app",
-      "packages/mira/src/cron"
+      "packages/mira/src/config",
+      "packages/mira/src/storage",
+      "packages/mira/src/thumbnail",
+      "packages/mira/src/platforms",
+      "packages/mira/src/browser",
+      "packages/mira/src/databases"
     ]
   },
-  {
-    slug: "server",
-    title: "Server and operations",
-    group: "Guides",
-    summary: "Configure the builder, storage, migrations, telemetry, and the running process.",
+  runtime: {
+    contracts: [
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/platforms/EGM.md",
+      "packages/mira/src/databases/EGM.md",
+      "packages/mira/src/http/EGM.md",
+      "packages/mira/package.json",
+      ".github/workflows/ci.yml",
+      "packages/mira/src/index.ts",
+      "packages/mira/src/index.bun.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/platforms",
+      "packages/mira/src/databases",
+      "packages/mira/src/http"
+    ]
+  },
+  bun: {
+    contracts: [
+      "packages/mira/src/platforms/EGM.md",
+      "packages/mira/src/databases/EGM.md",
+      "packages/mira/src/app/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/platforms",
+      "packages/mira/src/databases",
+      "packages/mira/src/http"
+    ]
+  },
+  browser: {
+    contracts: [
+      "docs/designs/browser-runtime-scope.md",
+      "docs/designs/browser-in-tab-threat-model.md",
+      "packages/mira/src/browser/index.ts",
+      "packages/mira/src/databases/sqlite-wasm.ts",
+      "packages/mira/src/http/bridge.ts",
+      "packages/mira/src/platforms/browser.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/browser",
+      "packages/mira/src/databases",
+      "packages/mira/src/platforms",
+      "packages/mira/src/storage",
+      "packages/mira/src/http"
+    ]
+  },
+  database: {
+    contracts: [
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/databases/EGM.md",
+      "packages/mira/src/migrator/EGM.md",
+      "packages/mira/src/dialect/EGM.md",
+      "packages/mira/package.json",
+      ".github/workflows/ci.yml",
+      "packages/mira/src/index.ts",
+      "packages/mira/src/index.bun.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/databases",
+      "packages/mira/src/migrator",
+      "packages/mira/src/dialect"
+    ]
+  },
+  serverOnly: {
     contracts: [
       "packages/mira/src/app/EGM.md",
       "packages/mira/src/config/EGM.md",
@@ -183,52 +228,131 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/platforms"
     ]
   },
-  {
-    slug: "bun",
-    title: "Bun runtime",
-    group: "Guides",
-    summary: "Run the same app on Bun with native filesystem, HTTP, database presets, hashing, and images.",
+  migrations: {
     contracts: [
-      "packages/mira/src/platforms/EGM.md",
-      "packages/mira/src/databases/EGM.md",
-      "packages/mira/src/app/EGM.md"
-    ],
-    sourceFolders: [
-      "packages/mira/src/platforms",
-      "packages/mira/src/databases",
-      "packages/mira/src/http"
-    ]
-  },
-  {
-    slug: "browser",
-    title: "Browser runtime (in-tab backend)",
-    group: "Guides",
-    summary: "Run a Mira app in a dedicated worker inside one Chromium tab, with WASM SQLite in memory or OPFS.",
-    contracts: [
-      "docs/designs/browser-runtime-scope.md",
-      "docs/designs/browser-in-tab-threat-model.md",
-      "packages/mira/src/browser/index.ts",
-      "packages/mira/src/databases/sqlite-wasm.ts",
-      "packages/mira/src/http/bridge.ts",
-      "packages/mira/src/platforms/browser.ts"
-    ],
-    sourceFolders: [
-      "packages/mira/src/browser",
-      "packages/mira/src/databases",
-      "packages/mira/src/platforms",
-      "packages/mira/src/storage",
-      "packages/mira/src/http"
-    ]
-  },
-  {
-    slug: "email",
-    title: "Email and auth flows",
-    group: "Guides",
-    summary: "Turn on SMTP and the login alert, reset, verification, email-change, and OTP flows it powers.",
-    contracts: [
-      "packages/mira/src/http/EGM.md",
       "packages/mira/src/app/EGM.md",
       "packages/mira/src/config/EGM.md",
+      "packages/mira/src/databases/EGM.md",
+      "packages/mira/src/migrator/EGM.md",
+      "packages/mira/src/dialect/EGM.md",
+      "packages/collection/src/collection/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/databases",
+      "packages/mira/src/migrator",
+      "packages/mira/src/dialect",
+      "packages/collection/src/collection"
+    ]
+  },
+  client: {
+    contracts: ["packages/client/src/client/EGM.md", "packages/tanstack-adapter/src/EGM.md"],
+    sourceFolders: ["packages/client/src/client", "packages/tanstack-adapter/src"]
+  },
+  clientQueries: {
+    contracts: [
+      "packages/client/src/client/EGM.md",
+      "packages/collection/src/filter/EGM.md",
+      "packages/mira/src/collection-service/EGM.md",
+      "packages/mira/src/http/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/client/src/client",
+      "packages/collection/src/filter",
+      "packages/mira/src/collection-service",
+      "packages/mira/src/http"
+    ]
+  },
+  clientAuth: {
+    contracts: [
+      "packages/client/src/client/EGM.md",
+      "packages/collection/src/collection/EGM.md",
+      "packages/mira/src/http/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/client/src/client",
+      "packages/collection/src/collection",
+      "packages/mira/src/http"
+    ]
+  },
+  clientTanstack: {
+    contracts: ["packages/client/src/client/EGM.md", "packages/tanstack-adapter/src/EGM.md"],
+    sourceFolders: ["packages/client/src/client", "packages/tanstack-adapter/src"]
+  },
+  plugins: {
+    contracts: [
+      "packages/mira/src/hooks/EGM.md",
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/cron/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/hooks",
+      "packages/mira/src/app",
+      "packages/mira/src/cron"
+    ]
+  },
+  dashboard: {
+    contracts: ["packages/dashboard/src/EGM.md", "packages/dashboard/src/api/EGM.md"],
+    sourceFolders: ["packages/dashboard/src", "packages/dashboard/src/api"]
+  },
+  hooks: {
+    contracts: ["packages/mira/src/hooks/EGM.md", "packages/mira/src/app/EGM.md"],
+    sourceFolders: ["packages/mira/src/hooks", "packages/mira/src/app"]
+  },
+  cron: {
+    contracts: ["packages/mira/src/cron/EGM.md", "packages/mira/src/app/EGM.md"],
+    sourceFolders: ["packages/mira/src/cron", "packages/mira/src/app"]
+  },
+  operations: {
+    contracts: [
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/storage/EGM.md",
+      "packages/mira/src/email/index.ts",
+      "packages/dashboard/src/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/storage",
+      "packages/mira/src/email",
+      "packages/dashboard/src"
+    ]
+  },
+  configuration: {
+    contracts: [
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/http/EGM.md",
+      "packages/mira/src/telemetry/EGM.md",
+      "packages/mira/src/email/index.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/http",
+      "packages/mira/src/telemetry",
+      "packages/mira/src/email"
+    ]
+  },
+  storage: {
+    contracts: [
+      "packages/mira/src/storage/EGM.md",
+      "packages/mira/src/thumbnail/EGM.md",
+      "packages/mira/src/platforms/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/storage",
+      "packages/mira/src/thumbnail",
+      "packages/mira/src/platforms"
+    ]
+  },
+  email: {
+    contracts: [
+      "packages/mira/src/email/index.ts",
+      "packages/mira/src/auth/EGM.md",
+      "packages/mira/src/http/EGM.md",
       "packages/mira/src/hooks/EGM.md"
     ],
     sourceFolders: [
@@ -238,30 +362,44 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/mira/src/hooks"
     ]
   },
-  {
-    slug: "dashboard",
-    title: "Dashboard plugin",
-    group: "Guides",
-    summary: "Install the admin dashboard, register the first superadmin, and call its API.",
+  security: {
     contracts: [
-      "packages/dashboard/src/EGM.md",
-      "packages/dashboard/src/api/EGM.md"
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/config/EGM.md",
+      "packages/mira/src/http/EGM.md",
+      "packages/mira/src/email/index.ts",
+      "packages/dashboard/src/EGM.md"
     ],
-    sourceFolders: ["packages/dashboard/src", "packages/dashboard/src/api"]
+    sourceFolders: [
+      "packages/mira/src/app",
+      "packages/mira/src/config",
+      "packages/mira/src/http",
+      "packages/mira/src/email",
+      "packages/dashboard/src"
+    ]
   },
-  {
-    slug: "http-api",
-    title: "HTTP API and files",
-    group: "Reference",
-    summary: "Look up every generated route, status code, upload limit, and file rule.",
-    contracts: ["packages/mira/src/http/EGM.md"],
-    sourceFolders: ["packages/mira/src/http"]
+  reference: {
+    contracts: [
+      "typedoc.json",
+      "packages/collection/src/index.ts",
+      "packages/client/src/index.ts",
+      "packages/mira/src/index.ts"
+    ],
+    sourceFolders: ["packages/collection/src", "packages/client/src", "packages/mira/src"]
   },
-  {
-    slug: "support-matrix",
-    title: "Support matrix",
-    group: "Reference",
-    summary: "Compare runtimes and databases, their version floors, packages, and feature compatibility.",
+  httpApi: {
+    contracts: [
+      "packages/mira/src/http/EGM.md",
+      "packages/mira/src/collection-service/EGM.md",
+      "packages/mira/src/email/index.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/http",
+      "packages/mira/src/collection-service",
+      "packages/mira/src/email"
+    ]
+  },
+  supportMatrix: {
     contracts: [
       "packages/mira/package.json",
       ".github/workflows/ci.yml",
@@ -271,11 +409,7 @@ export const docsPages: ReadonlyArray<DocsPage> = [
     ],
     sourceFolders: ["packages/mira/src/databases", "packages/mira/src/platforms"]
   },
-  {
-    slug: "api",
-    title: "API reference",
-    group: "Reference",
-    summary: "Find the export, signature, and source location of any public symbol.",
+  api: {
     contracts: [
       "typedoc.json",
       "packages/collection/src/index.ts",
@@ -293,31 +427,393 @@ export const docsPages: ReadonlyArray<DocsPage> = [
       "packages/dashboard/src"
     ]
   }
-];
+} satisfies Record<string, Pointers>
 
-const slugs = docsPages.map((page) => page.slug);
-
-if (new Set(slugs).size !== slugs.length) {
-  throw new Error("Docs manifest has duplicate slugs");
+type DocsPageInput = Omit<DocsPage, "disqualifierAnchor" | "children"> & {
+  readonly children?: ReadonlyArray<DocsPageInput>
 }
 
-if (slugs.some((slug) => slug.trim() === "")) {
-  throw new Error("Docs manifest has an empty slug");
+function defineDocsPage(page: DocsPageInput): DocsPage {
+  const anchor = disqualifierAnchor(page.path)
+  const children = page.children?.map(defineDocsPage)
+
+  return {
+    ...page,
+    ...(anchor === undefined ? {} : { disqualifierAnchor: anchor }),
+    ...(children === undefined ? {} : { children })
+  }
 }
 
-export function getDocsPage(slug: string) {
-  return docsPages.find((page) => page.slug === slug);
+export const docsSections: ReadonlyArray<DocsPage> = [
+  defineDocsPage({
+    path: "getting-started",
+    title: "Getting started",
+    kind: "task",
+    summary:
+      "Install Mira, start a server from one file, and create and read your first record over HTTP.",
+    ...source.gettingStarted,
+    children: [
+      {
+        path: "getting-started/how-mira-works",
+        title: "How Mira works",
+        kind: "concept",
+        summary: "Trace one request from a collection definition to a SQL row and back.",
+        ...source.howMiraWorks
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "core",
+    title: "Core concepts",
+    kind: "concept",
+    summary:
+      "Meet the five concepts behind a Mira app and how collections, rules, auth, querying, and files connect.",
+    ...source.collections,
+    children: [
+      {
+        path: "core/collections",
+        title: "Collections and fields",
+        kind: "concept",
+        summary:
+          "Define base, auth, and view collections and see the fields, indexes, and tables they generate.",
+        ...source.collections
+      },
+      {
+        path: "core/rules",
+        title: "Access rules",
+        kind: "concept",
+        summary: "Attach per-action rules that decide which rows each caller can read or write.",
+        ...source.rules
+      },
+      {
+        path: "core/auth",
+        title: "Auth and sessions",
+        kind: "concept",
+        summary: "Add users who can register, log in, and carry a session across requests.",
+        ...source.auth
+      },
+      {
+        path: "core/querying",
+        title: "Querying and pagination",
+        kind: "concept",
+        summary:
+          "Filter, sort, select, expand, and page through records without skipping rows.",
+        ...source.querying
+      },
+      {
+        path: "core/files",
+        title: "Files and uploads",
+        kind: "concept",
+        summary:
+          "Define file fields, upload multipart bodies, and serve protected downloads from a storage backend.",
+        ...source.files
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "runtime",
+    title: "Runtime",
+    kind: "task",
+    summary: "Choose Node, Bun, or the browser, then start the default Node and SQLite app.",
+    ...source.runtime,
+    children: [
+      {
+        path: "runtime/bun",
+        title: "Bun",
+        kind: "task",
+        summary:
+          "Run the same app on Bun with native filesystem, HTTP, database presets, hashing, and images.",
+        ...source.bun
+      },
+      {
+        path: "runtime/browser",
+        title: "Browser",
+        kind: "concept",
+        summary:
+          "Run a Mira app in a dedicated worker inside one Chromium tab with WASM SQLite in memory or OPFS.",
+        ...source.browser,
+        children: [
+          {
+            path: "runtime/browser/setup",
+            title: "Browser setup",
+            kind: "task",
+            summary:
+              "Install the browser preset, build the worker and WASM assets, and host the app.",
+            ...source.browser
+          },
+          {
+            path: "runtime/browser/storage",
+            title: "Storage and eviction",
+            kind: "task",
+            summary: "Persist the database, upload files, and survive quotas, eviction, and a reset.",
+            ...source.browser
+          },
+          {
+            path: "runtime/browser/security",
+            title: "Browser security",
+            kind: "concept",
+            summary:
+              "Understand the same-origin trust boundary, the threat model, CSP, and isolation options.",
+            ...source.browser
+          }
+        ]
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "database",
+    title: "Database",
+    kind: "task",
+    summary: "Compare the supported databases and pick the preset that fits your deployment.",
+    ...source.database,
+    children: [
+      {
+        path: "database/sqlite-libsql",
+        title: "SQLite and libSQL",
+        kind: "task",
+        summary: "Use local SQLite, libSQL, Turso, or embedded replicas with one shared dialect.",
+        ...source.database
+      },
+      {
+        path: "database/postgresql",
+        title: "PostgreSQL",
+        kind: "task",
+        summary:
+          "Connect PostgreSQL, run migrations under an advisory lock, and deploy with confidence.",
+        ...source.serverOnly
+      },
+      {
+        path: "database/pglite",
+        title: "PGlite",
+        kind: "task",
+        summary:
+          "Run PostgreSQL in process with one writer, a data directory lock, and offline backup.",
+        ...source.serverOnly
+      },
+      {
+        path: "database/mysql",
+        title: "MySQL and MariaDB",
+        kind: "task",
+        summary:
+          "Connect MySQL 8.4 or MariaDB 11.4.6 with role-based grants and statement migrations.",
+        ...source.serverOnly
+      },
+      {
+        path: "database/migrations",
+        title: "Migrations",
+        kind: "task",
+        summary:
+          "Understand boot migration, destructive changes, dialect differences, and moving from SQLite.",
+        ...source.migrations
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "client-sdk",
+    title: "Client SDK",
+    kind: "task",
+    summary:
+      "Create a typed client, attach collections, and call handlers from the browser or the server.",
+    ...source.client,
+    children: [
+      {
+        path: "client-sdk/queries",
+        title: "Queries",
+        kind: "task",
+        summary:
+          "Read records with getList, getOne, getFirstOrNone, filters, and cursor pagination.",
+        ...source.clientQueries
+      },
+      {
+        path: "client-sdk/writes",
+        title: "Writes and files",
+        kind: "task",
+        summary: "Create, update, and delete records, handle errors, and send file fields.",
+        ...source.client
+      },
+      {
+        path: "client-sdk/auth",
+        title: "Auth",
+        kind: "task",
+        summary: "Register, log in, read the current user, and carry a session from the client.",
+        ...source.clientAuth
+      },
+      {
+        path: "client-sdk/tanstack",
+        title: "TanStack Query",
+        kind: "task",
+        summary:
+          "Wire Mira calls into TanStack Query keys, query options, mutations, and invalidation.",
+        ...source.clientTanstack
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "plugins",
+    title: "Plugins",
+    kind: "task",
+    summary: "Add routes, collections, hooks, and admin surfaces, then compose them as one plugin.",
+    ...source.plugins,
+    children: [
+      {
+        path: "plugins/dashboard",
+        title: "Dashboard",
+        kind: "task",
+        summary: "Install the admin dashboard, register the first superadmin, and call its API.",
+        ...source.dashboard
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "hooks",
+    title: "Hooks",
+    kind: "concept",
+    summary:
+      "React to record, list, view, and email lifecycle events with blocking and observer hooks.",
+    ...source.hooks
+  }),
+  defineDocsPage({
+    path: "cron",
+    title: "Cron",
+    kind: "concept",
+    summary: "Register scheduled jobs, persist their state, and observe runs and failures.",
+    ...source.cron
+  }),
+  defineDocsPage({
+    path: "operations",
+    title: "Operations",
+    kind: "task",
+    summary: "Configure storage, email, security, and the runtime for a production deployment.",
+    ...source.operations,
+    children: [
+      {
+        path: "operations/configuration",
+        title: "Configuration",
+        kind: "task",
+        summary:
+          "Set the builder, boot sequence, `_config`, port, CORS, migrations, rate limits, and telemetry.",
+        ...source.configuration
+      },
+      {
+        path: "operations/storage",
+        title: "Storage",
+        kind: "task",
+        summary: "Store uploads on local disk or S3-compatible storage and generate thumbnails.",
+        ...source.storage
+      },
+      {
+        path: "operations/email",
+        title: "Email",
+        kind: "task",
+        summary:
+          "Select an SMTP transport, opt in per auth collection, and customize the email flows.",
+        ...source.email
+      },
+      {
+        path: "operations/security",
+        title: "Security and deployment",
+        kind: "task",
+        summary:
+          "Harden JWT, CORS, admin access, single-role deployments, and the production checklist.",
+        ...source.security
+      }
+    ]
+  }),
+  defineDocsPage({
+    path: "reference",
+    title: "Reference",
+    kind: "concept",
+    summary: "Find the HTTP surface, the support matrix, and the generated API reference.",
+    ...source.reference,
+    children: [
+      {
+        path: "reference/http-api",
+        title: "HTTP API and files",
+        kind: "reference",
+        summary: "Look up every generated route, session header, upload rule, and status code.",
+        ...source.httpApi
+      },
+      {
+        path: "reference/support-matrix",
+        title: "Support matrix",
+        kind: "generated",
+        summary:
+          "Compare runtimes and databases, their version floors, packages, and feature compatibility.",
+        ...source.supportMatrix
+      },
+      {
+        path: "reference/api",
+        title: "API reference",
+        kind: "reference",
+        summary: "Find the export, signature, and source location of any public symbol.",
+        ...source.api
+      }
+    ]
+  })
+]
+
+function flatten(pages: ReadonlyArray<DocsPage>): Array<DocsPage> {
+  const flat: Array<DocsPage> = []
+
+  for (const page of pages) {
+    flat.push(page)
+    if (page.children !== undefined) flat.push(...flatten(page.children))
+  }
+
+  return flat
 }
 
-export function getPrevNext(slug: string) {
-  const index = docsPages.findIndex((page) => page.slug === slug);
+export const docsPages: ReadonlyArray<DocsPage> = flatten(docsSections)
+
+const paths = docsPages.map((page) => page.path)
+
+if (new Set(paths).size !== paths.length) {
+  throw new Error("Docs manifest has duplicate paths")
+}
+
+if (paths.some((path) => path.trim() === "")) {
+  throw new Error("Docs manifest has an empty path")
+}
+
+for (const page of docsPages) {
+  for (const child of page.children ?? []) {
+    if (!child.path.startsWith(`${page.path}/`)) {
+      throw new Error(`Docs child path ${child.path} does not start with ${page.path}/`)
+    }
+  }
+}
+
+export function getDocsPage(path: string) {
+  return docsPages.find((page) => page.path === path)
+}
+
+export function getPrevNext(path: string) {
+  const index = docsPages.findIndex((page) => page.path === path)
 
   if (index === -1) {
-    return { prev: null, next: null };
+    return { prev: null, next: null }
   }
 
   return {
     prev: index > 0 ? docsPages[index - 1] : null,
     next: index < docsPages.length - 1 ? docsPages[index + 1] : null
-  };
+  }
+}
+
+export function getBreadcrumbs(path: string) {
+  const segments = path.split("/")
+  const crumbs: Array<{ path: string; title: string }> = []
+
+  for (let index = 1; index < segments.length; index++) {
+    const ancestorPath = segments.slice(0, index).join("/")
+    const ancestor = getDocsPage(ancestorPath)
+    if (ancestor !== undefined) crumbs.push({ path: ancestor.path, title: ancestor.title })
+  }
+
+  return crumbs
+}
+
+export function getSectionTitle(path: string) {
+  const top = path.split("/")[0] ?? path
+  return getDocsPage(top)?.title ?? ""
 }

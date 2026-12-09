@@ -9,7 +9,7 @@ Framework-agnostic TanStack Query adapter for
 Wraps a collection client's methods with `queryOptions` and `mutationOptions`,
 with structured query keys for fine-grained cache invalidation.
 
-**Documentation:** https://gettersethya.github.io/mira/docs/client-sdk/
+**Documentation:** https://gettersethya.github.io/mira/docs/client-sdk/tanstack/
 
 The option objects are plain `{ queryKey, queryFn }` / `{ mutationFn }` shapes,
 so this package has **no runtime dependency on TanStack** — `useQuery` /

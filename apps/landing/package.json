@@ -11,7 +11,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:docs": "node scripts/check-docs.ts && node scripts/build-support-matrix.ts --check",
+    "check:docs": "node scripts/check-docs.ts && node scripts/check-docs-fixtures.ts && node scripts/build-support-matrix.ts --check",
     "docs:matrix": "node scripts/build-support-matrix.ts"
   },
   "devDependencies": {

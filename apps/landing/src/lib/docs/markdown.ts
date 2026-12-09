@@ -2,7 +2,9 @@ import MarkdownIt from "markdown-it"
 import anchor from "markdown-it-anchor"
 
 import { DOC_DARK_THEME, DOC_LIGHT_THEME, getHighlighter } from "$lib/highlight"
-import { slugify } from "./headings"
+import { detailsPlugin } from "./details.ts"
+import { slugify } from "./headings.ts"
+import { rewriteHref } from "./link-target.ts"
 
 const supportedLanguages = new Set([
   "ts",
@@ -150,7 +152,7 @@ function renderInstallBlock(code: string, highlighter: Awaited<ReturnType<typeof
 
 const rendererPromises = new Map<string, Promise<InstanceType<typeof MarkdownIt>>>()
 
-async function makeRenderer(anchorPrefix: string) {
+async function makeRenderer(anchorPrefix: string, depth: number | undefined) {
   const highlighter = await getHighlighter()
   const md = new MarkdownIt({
     html: false,
@@ -162,12 +164,24 @@ async function makeRenderer(anchorPrefix: string) {
     slugify: (value) => `${anchorPrefix}${slugify(value)}`
   })
 
+  md.use(detailsPlugin)
+
   // The TypeDoc site under /api/ is copied as a static asset, not a SvelteKit
   // route. Mark those links as external so the prerender crawler does not try
   // to resolve them.
   md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
-    const href = String(tokens[idx].attrGet("href") ?? "")
-    if (href.startsWith("../../api/")) tokens[idx].attrSet("rel", "external")
+    const token = tokens[idx]
+    const href = String(token.attrGet("href") ?? "")
+
+    if (href === "/api" || href.startsWith("/api/")) {
+      token.attrSet("rel", "external")
+    }
+
+    if (depth !== undefined) {
+      const rewritten = rewriteHref(href, depth)
+      if (rewritten !== href) token.attrSet("href", rewritten)
+    }
+
     return self.renderToken(tokens, idx, options)
   }
 
@@ -200,16 +214,20 @@ async function makeRenderer(anchorPrefix: string) {
   return md
 }
 
-function getRenderer(anchorPrefix: string) {
-  let renderer = rendererPromises.get(anchorPrefix)
+function getRenderer(anchorPrefix: string, depth: number | undefined) {
+  const key = `${anchorPrefix}|${depth ?? "none"}`
+  let renderer = rendererPromises.get(key)
   if (!renderer) {
-    renderer = makeRenderer(anchorPrefix)
-    rendererPromises.set(anchorPrefix, renderer)
+    renderer = makeRenderer(anchorPrefix, depth)
+    rendererPromises.set(key, renderer)
   }
   return renderer
 }
 
-export async function renderMarkdown(source: string, options?: { anchorPrefix?: string }) {
-  const md = await getRenderer(options?.anchorPrefix ?? "")
+export async function renderMarkdown(
+  source: string,
+  options?: { anchorPrefix?: string; depth?: number }
+) {
+  const md = await getRenderer(options?.anchorPrefix ?? "", options?.depth)
   return md.render(source)
 }
