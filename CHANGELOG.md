@@ -221,6 +221,10 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Fixed
 
+- **The landing page ships no favicon.** `apps/landing/src/app.html` declares a
+  transparent data-URL icon, so the browser stops requesting `/favicon.ico` and
+  replaces the icon cached from the earlier `favicon.svg`. There is no icon file
+  to serve.
 - **The browser bridge carries bytes in both directions.** `encodeRequest`,
   `decodeRequest`, `encodeResponse`, and `decodeResponse` always carry
   `Uint8Array` bodies after the 10 MiB check, so a `text/plain` body with
