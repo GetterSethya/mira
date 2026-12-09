@@ -1,21 +1,22 @@
-import { slugify, stripMarkdown } from "./headings"
-import { docsPages } from "./nav"
+import { resolveContentKey } from "./content-map.ts"
+import { headingIds, stripMarkdown } from "./headings.ts"
+import { docsPages, getSectionTitle } from "./nav.ts"
 
-const modules = import.meta.glob<string>("./content/*.md", {
+const modules = import.meta.glob<string>("./content/**/*.md", {
   query: "?raw",
   import: "default",
   eager: true
 })
 
-const contentBySlug = new Map(
-  Object.entries(modules).map(([file, source]) => {
-    const name = file.slice(file.lastIndexOf("/") + 1, -3)
-    return [name, source]
-  })
+const contentByFile = new Map(
+  Object.entries(modules).map(([file, source]) => [file.replace(/^\.\/content\//, ""), source])
 )
 
+const contentKeys = new Set(contentByFile.keys())
+
 export type DocsSearchEntry = {
-  readonly slug: string
+  readonly path: string
+  readonly section: string
   readonly pageTitle: string
   readonly title: string
   readonly context: string
@@ -28,10 +29,12 @@ export type DocsSearchEntry = {
 const searchIndex: Array<DocsSearchEntry> = []
 
 for (const [order, page] of docsPages.entries()) {
-  const source = contentBySlug.get(page.slug) ?? ""
+  const source = getContent(page.path) ?? ""
+  const section = getSectionTitle(page.path)
 
   searchIndex.push({
-    slug: page.slug,
+    path: page.path,
+    section,
     pageTitle: page.title,
     title: page.title,
     context: page.summary,
@@ -41,7 +44,8 @@ for (const [order, page] of docsPages.entries()) {
     order
   })
 
-  const lines = source.split("\n")
+  const headings = headingIds(source)
+  let headingIndex = 0
   let inFence = false
   let current: { id: string; text: string } | null = null
   let body: Array<string> = []
@@ -52,7 +56,8 @@ for (const [order, page] of docsPages.entries()) {
     if (stripMarkdown(text).length < 30) return
 
     searchIndex.push({
-      slug: page.slug,
+      path: page.path,
+      section,
       pageTitle: page.title,
       title: current?.text ?? page.title,
       context: page.title,
@@ -63,25 +68,19 @@ for (const [order, page] of docsPages.entries()) {
     })
   }
 
-  for (const line of lines) {
+  for (const line of source.split(/\r?\n/)) {
     if (/^\s*```/.test(line)) {
       inFence = !inFence
       body.push(line)
       continue
     }
 
-    if (!inFence) {
-      const heading = /^(##|###)\s+(.+?)\s*$/.exec(line)
-      if (heading) {
-        flush()
-        const text = heading[2]
-          .replace(/`([^`]+)`/g, "$1")
-          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-          .replace(/[*_]/g, "")
-          .trim()
-        current = { id: slugify(text), text }
-        continue
-      }
+    if (!inFence && /^(##|###)\s+/.test(line)) {
+      flush()
+      const heading = headings[headingIndex]
+      headingIndex++
+      current = heading === undefined ? null : { id: heading.id, text: heading.text }
+      continue
     }
 
     body.push(line)
@@ -90,23 +89,9 @@ for (const [order, page] of docsPages.entries()) {
   flush()
 }
 
-export function getContent(slug: string) {
-  return contentBySlug.get(slug)
-}
-
-export function assertContentParity() {
-  const manifestSlugs = new Set(docsPages.map((page) => page.slug))
-  const contentSlugs = new Set(contentBySlug.keys())
-
-  const missing = [...manifestSlugs].filter((slug) => !contentSlugs.has(slug))
-  const orphaned = [...contentSlugs].filter((slug) => !manifestSlugs.has(slug))
-
-  if (missing.length > 0 || orphaned.length > 0) {
-    const parts: Array<string> = []
-    if (missing.length > 0) parts.push(`missing content: ${missing.join(", ")}`)
-    if (orphaned.length > 0) parts.push(`unlisted content: ${orphaned.join(", ")}`)
-    throw new Error(`Docs manifest/content mismatch: ${parts.join("; ")}`)
-  }
+export function getContent(path: string) {
+  const key = resolveContentKey(path, contentKeys)
+  return key === null ? undefined : contentByFile.get(key)
 }
 
 function snippetFor(source: string, needle: string) {
@@ -147,7 +132,10 @@ export function searchDocs(query: string) {
       const context = snippetFor(entry.body, needle) ?? entry.context
       return { entry: { ...entry, context }, score }
     })
-    .sort((a, b) => a.score - b.score || a.entry.order - b.entry.order || a.entry.title.length - b.entry.title.length)
+    .sort(
+      (a, b) =>
+        a.score - b.score || a.entry.order - b.entry.order || a.entry.title.length - b.entry.title.length
+    )
     .slice(0, 10)
     .map(({ entry }) => entry)
 }

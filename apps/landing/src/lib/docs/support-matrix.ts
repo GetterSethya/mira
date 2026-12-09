@@ -442,7 +442,7 @@ Mira.builder()
   .database(PgliteDatabase({ dataDir: "./pglite-data" }))
 \`\`\`
 
-Omit \`dataDir\` or use \`"memory://"\` for an ephemeral database. The offline backup CLI is \`mira-pglite-backup\`; see [server](../server/) for backup, verify, restore, and journal recovery.
+Omit \`dataDir\` or use \`"memory://"\` for an ephemeral database. The offline backup CLI is \`mira-pglite-backup\`; see [PGlite](/docs/database/pglite/) for backup, verify, restore, and journal recovery.
 
 ### MySQL and MariaDB
 
@@ -479,11 +479,5 @@ ${bulletList(notSupported)}
 ## Where this comes from
 
 This page is generated from \`apps/landing/src/lib/docs/support-matrix.ts\`. The docs check compares the generated page with the data file, verifies that every listed package appears in \`packages/mira/package.json\`, that every supported preset has a source file, that every browser preset has an existing \`browserSourceFile\`, and that the version strings appear in the package manifest or \`.github/workflows/ci.yml\`. Run \`pnpm --filter @gettersethya/mira-landing docs:matrix\` after changing the data.
-
-## Next
-
-- [Server and operations](../server/): builder configuration, storage, migrations, telemetry, and backups.
-- [Bun runtime](../bun/): the Bun entry, native services, and per-backend Bun smokes.
-- [Getting started](../getting-started/): the one-file app this matrix configures.
 `
 }

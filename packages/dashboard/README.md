@@ -6,7 +6,7 @@
 
 Admin dashboard plugin for [Mira](https://github.com/gettersethya/mira). A SvelteKit SPA at `/_dashboard/` providing collection CRUD, log/span viewer, config display, superadmin management, cron job monitoring, and per-collection SDK/HTTP/type generation.
 
-**Documentation:** https://gettersethya.github.io/mira/docs/dashboard/
+**Documentation:** https://gettersethya.github.io/mira/docs/plugins/dashboard/
 
 ## Installation
 

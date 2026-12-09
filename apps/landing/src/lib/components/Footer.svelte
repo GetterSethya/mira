@@ -24,7 +24,7 @@
           <h3>Learn</h3>
           <a href={`${home}#quickstart`}>Quickstart</a>
           <a href={`${home}#faq`}>FAQ</a>
-          <a href={resolve('/docs/api/')}>API reference</a>
+          <a href={resolve('/docs/reference/api/')}>API reference</a>
           <a href="https://github.com/GetterSethya/mira" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </nav>
