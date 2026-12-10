@@ -13,101 +13,129 @@ const Articles = BaseCollection.define("articles", {
 
 `Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
 
-Four families cover the builders. Every entry gives the signature, what it stores, the options it adds, and one example; every builder also takes the [common options](#common-options) except `Field.seqId`.
+Four families cover the builders. Every builder also takes the [common options](#common-options) except `Field.seqId`, which ignores them. The index shows what each one stores; the entries below give the signature, the options, and one example.
 
-- **Strings**: [`text`](#fieldtextopts), [`literalText`](#fieldliteraltextliteral-opts), [`email`](#fieldemailopts), [`date`](#fielddateopts), [`file`](#fieldfileopts)
-- **Numbers**: [`number`](#fieldnumberopts), [`integer`](#fieldintegeropts)
-- **Scalars**: [`boolean`](#fieldbooleanopts), [`json`](#fieldjsonopts)
-- **Links and system**: [`relation`](#fieldrelationcollection-opts), [`seqId`](#fieldseqidopts)
+| Builder | Stores |
+|---|---|
+| [`Field.text`](#fieldtextopts) | `string` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of `literal` |
+| [`Field.email`](#fieldemailopts) | `string`, format validated |
+| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
+| [`Field.number`](#fieldnumberopts) | `number` |
+| [`Field.integer`](#fieldintegeropts) | `integer` |
+| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
+| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
 
-#### Strings
+### Strings
 
-### `Field.text(opts?)`
+#### `Field.text(opts?)`
 
-**Strings** · **Stores** a UTF-8 `string` · **Adds** `minLength`, `maxLength`
+::: field
+Stores: a UTF-8 `string`
+Adds: `minLength`, `maxLength`
+Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
+:::
 
-**Example** `title: Field.text({ minLength: 1, maxLength: 200 })`
+#### `Field.literalText(opts)`
 
-### `Field.literalText(literal, opts?)`
+::: field
+Stores: one of the `literal` values
+Adds: `literal` (required)
+Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
+:::
 
-**Strings** · **Stores** one of the `literal` values · **Adds** `literal` (required)
+#### `Field.email(opts?)`
 
-**Example** `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
+::: field
+Stores: a `string` whose format is validated on write
+Adds: `maxLength` (default 320)
+Example: `email: Field.email({ required: true })`
+:::
 
-### `Field.email(opts?)`
+#### `Field.date(opts?)`
 
-**Strings** · **Stores** a `string` whose format is validated on write · **Adds** `maxLength` (default 320)
+::: field
+Stores: the `string` you send, verbatim; the server does not parse it as a date
+Adds: `maxLength` (default 64)
+Example: `publishedAt: Field.date()`
+:::
 
-**Example** `email: Field.email({ required: true })`
+#### `Field.file(opts?)`
 
-### `Field.date(opts?)`
+::: field
+Stores: a generated storage key, `<uuid>.<extension>`; the bytes live in your storage backend
+Adds: `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
+Example: `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"] })`
+Note: Use `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` for `maxSize`; they resolve to plain byte numbers. `protected: true` requires a short-lived file token when the file is served. See [Files](/docs/core/files/) for the upload and serving rules.
+:::
 
-**Strings** · **Stores** the `string` you send, verbatim; the server does not parse it as a date · **Adds** `maxLength` (default 64)
+### Numbers
 
-**Example** `publishedAt: Field.date()`
+#### `Field.number(opts?)`
 
-### `Field.file(opts?)`
+::: field
+Stores: a floating-point `number`
+Adds: `min`, `max` (inclusive)
+Example: `rating: Field.number({ min: 0, max: 5 })`
+:::
 
-**Strings** · **Stores** a generated storage key, `<uuid>.<extension>`; the bytes live in your storage backend · **Adds** `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
+#### `Field.integer(opts?)`
 
-Use `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` for `maxSize`; they resolve to plain byte numbers. `protected: true` requires a short-lived file token when the file is served. See [Files](/docs/core/files/) for the upload and serving rules.
+::: field
+Stores: a whole `number`
+Adds: `min`, `max` (inclusive)
+Example: `views: Field.integer({ min: 0, default: 0 })`
+:::
 
-**Example** `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"] })`
+### Scalars
 
-#### Numbers
+#### `Field.boolean(opts?)`
 
-### `Field.number(opts?)`
+::: field
+Stores: `true` or `false`
+Adds: nothing; set `default` so new records start from a known value
+Example: `published: Field.boolean({ default: false })`
+:::
 
-**Numbers** · **Stores** a floating-point `number` · **Adds** `min`, `max` (inclusive)
+#### `Field.json(opts?)`
 
-**Example** `rating: Field.number({ min: 0, max: 5 })`
+::: field
+Stores: arbitrary JSON, serialized by the server
+Adds: nothing; a `default` is not serialized for this kind
+Example: `meta: Field.json({ required: false })`
+:::
 
-### `Field.integer(opts?)`
+### Links and system
 
-**Numbers** · **Stores** a whole `number` · **Adds** `min`, `max` (inclusive)
+#### `Field.relation(Collection, opts?)`
 
-**Example** `views: Field.integer({ min: 0, default: 0 })`
+::: field
+Stores: the target field's value, `id` by default
+Adds: `field` (any key on the target, plus `created` and `updated`), `maxLength` (default 320)
+Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
+Note: The first argument is another collection definition. The collection object is a compile-time phantom used to type `expand` results; only the collection name and target field survive into the schema. Expansion joins the target's `id` column, so use `id` when you need `expand`. See [Relations](/docs/core/collections/#relations) for the join rules.
+:::
 
-#### Scalars
+#### `Field.seqId(opts?)`
 
-### `Field.boolean(opts?)`
-
-**Scalars** · **Stores** `true` or `false` · **Adds** nothing; set `default` so new records start from a known value
-
-**Example** `published: Field.boolean({ default: false })`
-
-### `Field.json(opts?)`
-
-**Scalars** · **Stores** arbitrary JSON, serialized by the server · **Adds** nothing; a `default` is not serialized for this kind
-
-**Example** `meta: Field.json({ required: false })`
-
-#### Links and system
-
-### `Field.relation(Collection, opts?)`
-
-**Links and system** · **Stores** the target field's value, `id` by default · **Adds** `field` (any key on the target, plus `created` and `updated`), `maxLength` (default 320)
-
-The first argument is another collection definition. The collection object is a compile-time phantom used to type `expand` results; only the collection name and target field survive into the schema. Expansion joins the target's `id` column, so use `id` when you need `expand`. See [Relations](/docs/core/collections/#relations) for the join rules.
-
-**Example** `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
-
-### `Field.seqId(opts?)`
-
-**Links and system** · **Stores** an auto-incrementing `integer`, hidden from ordinary responses · **Adds** nothing; the options object is accepted, but a system column ignores it
-
-Base and auth collections receive `seqId` automatically, and TypeScript rejects declaring it there. This builder has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
-
-**Example** `seqId: Field.integer().view()`
+::: field
+Stores: an auto-incrementing `integer`, hidden from ordinary responses
+Adds: nothing; the options object is accepted and ignored
+Example: `seqId: Field.seqId()`
+Note: Base and auth collections receive `seqId` automatically, and TypeScript rejects declaring it there. This builder has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
+:::
 
 ## Common options
 
-These options apply to every builder except `Field.seqId`.
+These options apply to every builder. `Field.seqId` accepts the object, but a system column ignores it.
 
 | Option | Effect |
 |---|---|
 | `name` | Override the column name. |
-| `required` | Required unless `required: false` or a `default` is set. Do not combine `required: true` with a `default`; the pair is contradictory. |
+| `required` | Required unless `required: false` or a `default` is set. Treat `required: true` with a `default` as contradictory; the default makes the field optional. |
 | `default` | Written into the JSON Schema and applied when a create omits the field. Not serialized for `json` or `seqId`. |
 | `hidden` | Keeps the field out of non-admin responses and out of `select` at the type level. |
 | `unique` | Single-column unique index. |
@@ -157,6 +185,7 @@ Serialization adds the annotations for you. You never write `x-*` keys yourself.
 - `x-hidden`: stripped from non-admin responses (auth `password` and `seqId`).
 - `x-view-only`: a field produced by a view query rather than a physical column.
 - `x-kind`: per-field discriminator such as `"json"`, `"date"`, `"file"`, `"relation"`, `"literalText"`, `"seqId"`, `"password"`.
+- `format: "email"` on email fields; `Field.json` serializes `x-kind` without a `type`.
 - `x-literal`: allowed values for `literalText`.
 - `x-collection` / `x-field`: relation target and target field.
 - `x-maxSize` / `x-mimeTypes` / `x-protected`: file constraints.

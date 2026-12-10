@@ -827,14 +827,70 @@ html[data-theme='dark'] .docs-shell {
 }
 
 .prose h4 {
-  margin: 40px 0 2px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 12px;
+  margin: 36px 0 10px;
+  color: var(--ink);
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 96px;
+}
+
+.prose h3:has(+ h4) {
+  margin: 44px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.prose h4 code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.9em;
+  letter-spacing: -0.02em;
+}
+
+.docs-field {
+  margin: 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.docs-field__spec {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.docs-field__spec dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-field__spec dd {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.docs-field__example code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.docs-field__note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 .prose p,
@@ -883,8 +939,7 @@ html[data-theme='dark'] .docs-shell {
   padding: 0;
   background: none;
   color: inherit;
-  font-size: 0.86em;
-  letter-spacing: -0.02em;
+  font-size: 0.9em;
 }
 
 .code-block {

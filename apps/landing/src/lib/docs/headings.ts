@@ -38,7 +38,7 @@ export function headingIds(source: string): Array<DocsHeading> {
 
     if (inFence) continue
 
-    const match = /^(##|###)\s+(.+?)\s*$/.exec(line)
+    const match = /^(##|###|####)\s+(.+?)\s*$/.exec(line)
     if (!match) continue
 
     const text = plainHeadingText(match[2] ?? "")

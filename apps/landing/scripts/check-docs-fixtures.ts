@@ -11,6 +11,9 @@ const contentMap = await import(
   new URL("../src/lib/docs/content-map.ts", import.meta.url).href
 )
 const details = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
+const fieldPluginModule = await import(
+  new URL("../src/lib/docs/field-plugin.ts", import.meta.url).href
+)
 const glanceModule = await import(new URL("../src/lib/docs/glance.ts", import.meta.url).href)
 const fieldReferenceModule = await import(
   new URL("../src/lib/docs/field-reference.ts", import.meta.url).href
@@ -58,6 +61,7 @@ function renderer() {
   const md = new MarkdownIt({ html: false, linkify: true })
   md.use(anchor, { slugify })
   md.use(detailsPlugin)
+  md.use(fieldPluginModule.fieldPlugin)
   md.use(supportPlugin)
   return md
 }
@@ -159,6 +163,15 @@ assert(
   "the authored at a glance heading is replaced"
 )
 
+// Field block: aligned spec rows from a ::: field directive.
+const fieldHtml = renderer().render(
+  "::: field\nStores: a `string`\nAdds: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::"
+)
+assert(fieldHtml.includes('<div class="docs-field">'), "field block renders")
+assert(fieldHtml.includes("<dt>Stores</dt>"), "field stores row renders")
+assert(fieldHtml.includes("<code>string</code>"), "field value keeps inline markdown")
+assert(!fieldHtml.includes("::: field"), "field directive is consumed")
+
 // Field reference guard: builders and defaults are read from source and scoped per entry.
 const sampleField = [
   "export const Field = {",
@@ -179,11 +192,11 @@ assertEqual(fieldDefaults.get("date"), 64, "date maxLength default is read")
 assertEqual(fieldDefaults.get("email"), 320, "email maxLength default is read")
 
 const samplePage = [
-  "### `Field.text(opts?)`",
+  "#### `Field.text(opts?)`",
   "",
   "**Adds** `maxLength` (default 64)",
   "",
-  "### `Field.email(opts?)`",
+  "#### `Field.email(opts?)`",
   "",
   "**Adds** `maxLength` (default 320)"
 ].join("\n")

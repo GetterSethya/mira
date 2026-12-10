@@ -14,6 +14,9 @@ const detailsModule = await import(new URL("../src/lib/docs/details.ts", import.
 const fieldReferenceModule = await import(
   new URL("../src/lib/docs/field-reference.ts", import.meta.url).href
 )
+const fieldPluginModule = await import(
+  new URL("../src/lib/docs/field-plugin.ts", import.meta.url).href
+)
 
 const { docsPages } = navModule
 const { headingIds } = headingsModule
@@ -147,6 +150,11 @@ for (const [path, source] of sourcesByPath) {
   const unclosed = findUnclosedDetails(source)
   if (unclosed !== null) {
     errors.push(`${path}: unclosed or nested ::: details block at line ${unclosed + 1}`)
+  }
+
+  const unclosedField = fieldPluginModule.findUnclosedField(source)
+  if (unclosedField !== null) {
+    errors.push(`${path}: unclosed or nested ::: field block at line ${unclosedField + 1}`)
   }
 
   const heading = findHeadingInsideDetails(source)

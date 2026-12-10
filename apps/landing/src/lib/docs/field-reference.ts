@@ -30,7 +30,7 @@ export function fieldMaxLengthDefaults(source: string) {
 export function fieldEntrySections(page: string) {
   const sections = new Map<string, string>()
 
-  for (const part of page.split(/^### /m).slice(1)) {
+  for (const part of page.split(/^#### /m).slice(1)) {
     const heading = part.split("\n", 1)[0] ?? ""
     const builder = /Field\.(\w+)/.exec(heading)?.[1]
 
