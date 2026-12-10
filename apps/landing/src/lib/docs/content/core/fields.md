@@ -1,13 +1,13 @@
-A field is one value on a record. A `Field.*` builder describes that value once, and Mira serializes the description into the collection JSON Schema, which drives the column type, validation, defaults, and the response a caller sees. This page owns the builders, their options, the fields Mira adds for you, and the annotations each field emits.
+A field is one value on a record. A `Field.*` builder describes that value once, and Mira serializes it into the collection JSON Schema, which drives the column type, validation, defaults, and the response a caller sees.
 
 ## Builders and kinds
 
-Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect. The index shows what each one stores; the entries below give the signature, the options, and one example.
+Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect.
 
 | Builder | Stores |
 |---|---|
 | [`Field.text`](#fieldtextopts) | `string` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of `literal` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of a fixed set |
 | [`Field.email`](#fieldemailopts) | `string`, format validated |
 | [`Field.date`](#fielddateopts) | `string`, stored verbatim |
 | [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
@@ -42,7 +42,7 @@ Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 #### `Field.literalText(opts)`
 
 ::: field
-Stores: one of the `literal` values
+Stores: one of the `literal` values, a `string` in JSON
 Options: `literal` (required); the value type narrows to the union
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
@@ -96,7 +96,7 @@ Example: `views: Field.integer({ min: 0, default: 0 })`
 
 ::: field
 Stores: `true` or `false`
-Options: nothing; set `default` so new records start from a known value
+Options: `default`, and nothing beyond the common options; set it so new records start from a known value
 Example: `published: Field.boolean({ default: false })`
 :::
 
@@ -104,7 +104,7 @@ Example: `published: Field.boolean({ default: false })`
 
 ::: field
 Stores: arbitrary JSON, serialized by the server
-Options: nothing; a `default` is not serialized for this kind
+Options: `default`, and nothing beyond the common options; optional on create, but the database does not apply it
 Example: `meta: Field.json({ required: false })`
 :::
 
@@ -113,7 +113,7 @@ Example: `meta: Field.json({ required: false })`
 #### `Field.relation(Collection, opts?)`
 
 ::: field
-Stores: the target field's value, `id` by default
+Stores: the target field's value, `id` by default; a `string` in JSON
 Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
 Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relations](/docs/core/collections/#relations).
@@ -126,7 +126,6 @@ Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relat
 ::: field
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
 Options: nothing; base and auth collections inject the column, and a field map cannot declare it
-Example: `seqId: Field.integer().view()`
 Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
 :::
 
@@ -148,7 +147,7 @@ A default is written into the collection JSON Schema and becomes the column defa
 
 `Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value, and a default whose value does not match the field kind is ignored the same way. `Field.literalText` requires its default to be one of the `literal` values. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
 
-The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.integer` adds `int` and `minimum`/`maximum`; `Field.number` gets `type`, `required`, and `minimum`/`maximum`; `Field.email` gets `email`; `Field.literalText` gets `literal`; the rest get `type` and `required`. Return the message to show, or `undefined` to keep the built-in message.
+The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.email` gets `type`, `required`, `email`; `Field.number` gets `type`, `required`, `minimum`, `maximum`; `Field.integer` adds `int`; `Field.literalText` gets `type`, `required`, `literal`; the other builders get `type` and `required`. `Field.seqId` takes no `error` callback. Return the message to show, or `undefined` to keep the built-in message.
 
 A create or bulk-create response returns the fields you submitted, the declared defaults that are visible to the caller, `id`, `created`, and `updated`. It does not re-read the row, so a value changed by a trigger or an external writer appears on the next view or list.
 
