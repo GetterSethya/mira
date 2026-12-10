@@ -66,7 +66,7 @@
         <summary>On this page</summary>
         <ul>
           {#each tocHeadings as heading}
-            <li class:depth-3={heading.level === 3}>
+            <li class:depth-3={heading.level === 3} class:depth-4={heading.level === 4}>
               <a
                 href={`#${heading.id}`}
                 aria-current={activeId === heading.id ? 'location' : undefined}
@@ -104,7 +104,7 @@
       <p class="docs-toc-title">On this page</p>
       <ul>
         {#each tocHeadings as heading}
-          <li class:depth-3={heading.level === 3}>
+          <li class:depth-3={heading.level === 3} class:depth-4={heading.level === 4}>
             <a
               href={`#${heading.id}`}
               aria-current={activeId === heading.id ? 'location' : undefined}

@@ -2,7 +2,7 @@ A field is one value on a record. A `Field.*` builder describes that value once,
 
 ## Builders and kinds
 
-Five families cover the builders. Every builder also takes the [common options](#common-options) except `Field.seqId`. The index shows what each one stores; the entries below give the signature, the options, and one example.
+Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect. The index shows what each one stores; the entries below give the signature, the options, and one example.
 
 | Builder | Stores |
 |---|---|
@@ -35,7 +35,7 @@ const Articles = BaseCollection.define("articles", {
 
 ::: field
 Stores: a UTF-8 `string`
-Adds: `minLength`, `maxLength`
+Options: `minLength`, `maxLength`
 Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 :::
 
@@ -43,7 +43,7 @@ Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 
 ::: field
 Stores: one of the `literal` values
-Adds: `literal` (required); the value type narrows to the union
+Options: `literal` (required); the value type narrows to the union
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
 
@@ -51,15 +51,15 @@ Example: `status: Field.literalText({ literal: ["draft", "published"], default: 
 
 ::: field
 Stores: a `string` whose format is validated on write
-Adds: `maxLength` (default 320)
+Options: `maxLength` (default 320)
 Example: `email: Field.email({ required: true })`
 :::
 
 #### `Field.date(opts?)`
 
 ::: field
-Stores: the `string` you send, verbatim; the server does not parse it as a date
-Adds: `maxLength` (default 64)
+Stores: the ISO 8601 `string` you send, verbatim; the server does not parse it as a date
+Options: `maxLength` (default 64)
 Example: `publishedAt: Field.date()`
 :::
 
@@ -67,9 +67,9 @@ Example: `publishedAt: Field.date()`
 
 ::: field
 Stores: a generated storage key, `<uuid>.<extension>`; the bytes live in your storage backend
-Adds: `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
+Options: `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
 Example: `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"] })`
-Note: Use `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` for `maxSize`; they resolve to plain byte numbers. `protected: true` requires a short-lived file token when the file is served. See [Files](/docs/core/files/) for the upload and serving rules.
+Note: `Bytes.*` helpers resolve to byte numbers; `protected: true` serves the file through a short-lived token. See [Files](/docs/core/files/).
 :::
 
 ### Numbers
@@ -78,7 +78,7 @@ Note: Use `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` for `maxSize`; they re
 
 ::: field
 Stores: a floating-point `number`
-Adds: `min`, `max` (inclusive)
+Options: `min`, `max` (inclusive)
 Example: `rating: Field.number({ min: 0, max: 5 })`
 :::
 
@@ -86,7 +86,7 @@ Example: `rating: Field.number({ min: 0, max: 5 })`
 
 ::: field
 Stores: a whole `number`
-Adds: `min`, `max` (inclusive)
+Options: `min`, `max` (inclusive)
 Example: `views: Field.integer({ min: 0, default: 0 })`
 :::
 
@@ -96,7 +96,7 @@ Example: `views: Field.integer({ min: 0, default: 0 })`
 
 ::: field
 Stores: `true` or `false`
-Adds: nothing; set `default` so new records start from a known value
+Options: nothing; set `default` so new records start from a known value
 Example: `published: Field.boolean({ default: false })`
 :::
 
@@ -104,7 +104,7 @@ Example: `published: Field.boolean({ default: false })`
 
 ::: field
 Stores: arbitrary JSON, serialized by the server
-Adds: nothing; a `default` is not serialized for this kind
+Options: nothing; a `default` is not serialized for this kind
 Example: `meta: Field.json({ required: false })`
 :::
 
@@ -114,9 +114,9 @@ Example: `meta: Field.json({ required: false })`
 
 ::: field
 Stores: the target field's value, `id` by default
-Adds: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
+Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
-Note: The first argument is another collection definition. The collection object is a compile-time phantom used to type `expand` results; only the collection name and target field survive into the schema. Expansion joins the target's `id` column, so use `id` when you need `expand`. See [Relations](/docs/core/collections/#relations) for the join rules.
+Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relations](/docs/core/collections/#relations).
 :::
 
 ### System
@@ -125,9 +125,9 @@ Note: The first argument is another collection definition. The collection object
 
 ::: field
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Adds: nothing; the builder is system-managed
-Example: `seqId: Field.seqId()`
-Note: Base and auth collections receive `seqId` automatically, and TypeScript rejects declaring it there. This builder has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
+Options: nothing; base and auth collections inject the column, and a field map cannot declare it
+Example: `seqId: Field.integer().view()`
+Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
 :::
 
 ## Common options
@@ -148,7 +148,7 @@ A default is written into the collection JSON Schema and becomes the column defa
 
 `Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value, and a default whose value does not match the field kind is ignored the same way. `Field.literalText` requires its default to be one of the `literal` values. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
 
-The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.integer` adds `int` and `minimum`/`maximum`; `Field.number` gets `minimum`/`maximum`; `Field.email` gets `email`; `Field.literalText` gets `literal`; the rest get `type` and `required`. Return the message to show, or `undefined` to keep the built-in message.
+The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.integer` adds `int` and `minimum`/`maximum`; `Field.number` gets `type`, `required`, and `minimum`/`maximum`; `Field.email` gets `email`; `Field.literalText` gets `literal`; the rest get `type` and `required`. Return the message to show, or `undefined` to keep the built-in message.
 
 A create or bulk-create response returns the fields you submitted, the declared defaults that are visible to the caller, `id`, `created`, and `updated`. It does not re-read the row, so a value changed by a trigger or an external writer appears on the next view or list.
 

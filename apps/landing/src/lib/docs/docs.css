@@ -669,6 +669,10 @@ html[data-theme='dark'] .docs-shell {
   padding-left: 12px;
 }
 
+.docs-toc li.depth-4 a {
+  padding-left: 24px;
+}
+
 .docs-toc-mobile {
   display: none;
   position: sticky;
@@ -719,6 +723,10 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-toc-mobile li.depth-3 a {
   padding-left: 12px;
+}
+
+.docs-toc-mobile li.depth-4 a {
+  padding-left: 24px;
 }
 
 .docs-index {
@@ -827,9 +835,9 @@ html[data-theme='dark'] .docs-shell {
 }
 
 .prose h4 {
-  margin: 36px 0 10px;
+  margin: 32px 0 10px;
   color: var(--ink);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.01em;
@@ -840,10 +848,7 @@ html[data-theme='dark'] .docs-shell {
   margin: 44px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-}
-
-.prose h3 + h4 {
-  margin-top: 18px;
+  font-size: 21px;
 }
 
 .prose h4 code {
@@ -862,9 +867,21 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-field__spec {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 8px 14px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
   margin: 0;
+}
+
+.docs-field__spec dd code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.92em;
+}
+
+.docs-field__spec dd.docs-field__note {
+  color: var(--ink);
+  font-size: 14px;
 }
 
 .docs-field__spec dt {
@@ -889,24 +906,9 @@ html[data-theme='dark'] .docs-shell {
   overflow-wrap: break-word;
 }
 
-.docs-field__note {
-  margin: 12px 0 0 78px;
-  color: var(--ink);
-  font-size: 14px;
-}
-
 @media (max-width: 640px) {
   .docs-field__spec {
-    grid-template-columns: 1fr;
-    gap: 2px;
-  }
-
-  .docs-field__spec dt {
-    margin-top: 8px;
-  }
-
-  .docs-field__note {
-    margin-left: 0;
+    gap: 8px 12px;
   }
 }
 
@@ -1189,7 +1191,7 @@ html[data-theme='dark'] .code-block pre.shiki span {
 
   .prose table:has(a[href^="#field"]) td a {
     display: inline-block;
-    padding: 8px 0;
+    padding: 12px 0;
   }
 }
 

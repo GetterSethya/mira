@@ -165,7 +165,7 @@ assert(
 
 // Field block: aligned spec rows from a ::: field directive.
 const fieldHtml = renderer().render(
-  "::: field\nStores: a `string`\nAdds: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::"
+  "::: field\nStores: a `string`\nOptions: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::"
 )
 assert(fieldHtml.includes('<div class="docs-field">'), "field block renders")
 assert(fieldHtml.includes("<dt>Stores</dt>"), "field stores row renders")
