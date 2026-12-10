@@ -73,4 +73,4 @@ There is no built-in SQLite-to-PostgreSQL data migration. Move the rows with a d
 - [SQLite and libSQL](/docs/database/sqlite-libsql/): the table-rebuild dialect and its pragmas.
 - [PostgreSQL](/docs/database/postgresql/): the advisory lock, the cursor rule, and the deploy job.
 - [MySQL and MariaDB](/docs/database/mysql/): statement migrations, roles, and grants.
-- [Collections](/docs/core/collections/): defaults, required fields, and indexes that shape a plan.
+- [Fields](/docs/core/fields/): defaults, required fields, and indexes that shape a plan.
