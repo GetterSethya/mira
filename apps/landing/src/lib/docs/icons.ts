@@ -38,16 +38,34 @@ function luminance(hex: string) {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
-function readableOn(hex: string) {
-  return luminance(hex) > 0.36 ? "#0a0a0a" : "#ffffff"
+function contrastRatio(first: string, second: string) {
+  const one = luminance(first)
+  const two = luminance(second)
+  const high = Math.max(one, two)
+  const low = Math.min(one, two)
+  return (high + 0.05) / (low + 0.05)
+}
+
+function keycapFor(color: string) {
+  const dark = "101014"
+  const light = "f4f4f5"
+  return contrastRatio(color, dark) >= contrastRatio(color, light) ? dark : light
 }
 
 export function brandHex(brand: BrandName) {
   return brandColor(brand)
 }
 
+export function brandKeycap(brand: BrandName) {
+  return keycapFor(brandColor(brand))
+}
+
+export function brandIconColor(brand: BrandName) {
+  return brandColor(brand)
+}
+
 export function brandForeground(brand: BrandName) {
-  return readableOn(brandColor(brand))
+  return brandColor(brand)
 }
 
 export function runtimeBrand(name: string): BrandName {
@@ -114,9 +132,9 @@ export function renderBrandBadge(
       ? ""
       : `<span class="docs-brand__badge">${renderBrandBadge(options.badge, { size: "mini" })}</span>`
 
-  return `<span class="docs-brand docs-brand--${size}" style="--brand:#${brandColor(
+  return `<span class="docs-brand docs-brand--${size}" style="--brand-keycap:#${brandKeycap(
     brand
-  )};--brand-fg:${readableOn(brandColor(brand))}" aria-hidden="true" title="${
+  )};--brand-icon:#${brandColor(brand)}" aria-hidden="true" title="${
     icon.title
   }"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${icon.path}"/></svg>${child}</span>`
 }

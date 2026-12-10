@@ -12,7 +12,7 @@
     type SiComponentType
   } from '@icons-pack/svelte-simple-icons';
 
-  import { brandForeground, brandHex, type BrandName } from './icons.ts';
+  import { brandIconColor, brandKeycap, type BrandName } from './icons.ts';
 
   let { name }: { name: BrandName } = $props();
 
@@ -33,8 +33,8 @@
 
 <span
   class="docs-title-icon"
-  style={`--brand:#${brandHex(name)};--brand-fg:${brandForeground(name)}`}
+  style={`--brand-keycap:#${brandKeycap(name)};--brand-icon:#${brandIconColor(name)}`}
   aria-hidden="true"
 >
-  <Icon size={24} color={brandForeground(name)} />
+  <Icon size={24} color={`#${brandIconColor(name)}`} />
 </span>
