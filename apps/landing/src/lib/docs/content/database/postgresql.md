@@ -21,10 +21,6 @@ The URL is `Redacted` and is not logged. The driver parses `connect_timeout`, `a
 
 The preset runs `SELECT 1` at boot, so a malformed URL, bad password, refused TLS handshake, or unreachable host fails before the app serves.
 
-## Support
-
-::: support database-postgresql
-:::
 
 ## Schema notes
 
@@ -67,6 +63,11 @@ await Effect.runPromise(migrate)
 `buildServiceLayer()` already includes `MigratorLive`, so the job resolves only the `Migrator` tag. `app.collections` is the final served set: app, plugin, and admin collections with rules applied. The flag disables collection migrations only. The internal stores and shared telemetry still run their idempotent bootstrap DDL on every boot, and the stores serialize their own boot through the dialect's advisory lock.
 
 PostgreSQL does not scan `pg_catalog` for untracked objects. An untracked view that depends on a dropped column makes `DROP COLUMN` or `ALTER COLUMN TYPE` fail at the statement, and the transaction rolls back with the existing table and view intact. A desired view whose name already exists outside Mira fails `CREATE VIEW`, because PostgreSQL has no `CREATE VIEW IF NOT EXISTS`. Track the view in Mira, or remove or rename it before migrating.
+
+## Support
+
+::: support database-postgresql
+:::
 
 ## Continue
 

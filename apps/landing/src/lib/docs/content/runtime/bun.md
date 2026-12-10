@@ -74,10 +74,6 @@ Telemetry is driver-neutral on Bun: keep a dedicated telemetry database with `Bu
 
 The tested set is Bun 1.4.2 with `effect@4.0.0` and the 4.0.0 platform and SQL packages, `@libsql/client` 0.18.0, and `@electric-sql/pglite` 0.5.17. The supported floor is 1.3.14, declared in `engines.bun`.
 
-## Support
-
-::: support runtime-bun
-:::
 
 ## Moving between runtimes
 
@@ -88,6 +84,11 @@ The migration direction matters for passwords:
 - **Bidirectional portability** needs `BunPortablePlatform` instead of `BunPlatform`. It keeps every other native Bun layer but hashes new passwords with the shared scrypt implementation, so both runtimes can verify them, and it does not rehash legacy rows.
 
 Database files themselves move with the preset: the SQLite dialect and SQL are the same on both runtimes, and a Node-written `scrypt$...` row verifies on Bun because password hashing lives in the app layer, not the database.
+
+## Support
+
+::: support runtime-bun
+:::
 
 ## Continue
 

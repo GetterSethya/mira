@@ -45,6 +45,7 @@ The driver shares one access-handle pool per origin, so only one SQLite OPFS dat
 
 Schema changes use the same migrator and the SQLite table-rebuild path. [Browser storage](/docs/runtime/browser/storage/) owns the rebuild, the autoincrement high-water mark, and the destructive gate.
 
+
 ## Support
 
 ::: support database-sqlite-wasm

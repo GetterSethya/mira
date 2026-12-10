@@ -47,14 +47,15 @@ Console telemetry is the default. To keep logs and spans across reloads, opt in 
 
 Chromium-only support is a documented limit, not a claim of cross-browser parity. Also not available in this slice: S3-compatible storage (`BrowserStorage` is OPFS-backed, or an in-memory tree in memory mode), thumbnails (the browser platform supplies the no-op thumbnail service, so original bytes are returned), SMTP and email-driven auth, the dashboard SPA and admin HTTP routes including `/api/_schema` and `/api/_telemetry/*`, and crons. One tab owns each database through its Web Lock and one tab owns each app id.
 
-## Support
-
-::: support runtime-browser
-:::
 
 ## Security model
 
 The in-tab backend is a local-first runtime: the device user owns the data and the origin is the trust boundary. It is not a multi-tenant server, and it does not defend the user from code running in the same origin. Show a persistent banner that says so, and do not load untrusted scripts: this slice is for local-first apps, docs playgrounds, and test harnesses. The full threat model, CSP, and isolation options are on the [Browser security](/docs/runtime/browser/security/) page.
+
+## Support
+
+::: support runtime-browser
+:::
 
 ## Continue
 

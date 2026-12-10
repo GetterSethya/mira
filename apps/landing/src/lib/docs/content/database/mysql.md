@@ -28,10 +28,6 @@ The URL is `Redacted` and is not logged. The preset parses the standard `mysql:/
 
 The preset validates the URL and `maxConnections` synchronously and runs a readiness probe that logs the engine version and database at boot, never credentials.
 
-## Support
-
-::: support database-mysql
-:::
 
 ## Schema notes
 
@@ -73,6 +69,11 @@ MySQL commits DDL implicitly, so migrations use the statement model. `Migrator.m
 `plan` and `status` check `information_schema` instead of bootstrapping tables, so a dry run does not mutate the database. Both fail with `MigrationBusyError` while another migration holds the lock.
 
 `migrateAtStartup: false` skips collection migrations only. The internal stores still run idempotent DDL at boot, so the runtime role needs `CREATE`, `ALTER`, and `INDEX` on the app database. The bootstrap sets a five-second metadata-lock timeout on its connection. The [migrations page](/docs/database/migrations/) owns the destructive gate and the shared step order.
+
+## Support
+
+::: support database-mysql
+:::
 
 ## Continue
 
