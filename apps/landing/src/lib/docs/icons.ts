@@ -19,6 +19,14 @@ export type BrandName =
 
 const brands: Record<BrandName, BrandData> = brandData
 
+const displayHex: Partial<Record<BrandName, string>> = {
+  bun: "FBF0DF"
+}
+
+function brandColor(brand: BrandName) {
+  return displayHex[brand] ?? brands[brand].hex
+}
+
 function channel(value: number) {
   return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
 }
@@ -35,11 +43,11 @@ function readableOn(hex: string) {
 }
 
 export function brandHex(brand: BrandName) {
-  return brands[brand].hex
+  return brandColor(brand)
 }
 
 export function brandForeground(brand: BrandName) {
-  return readableOn(brands[brand].hex)
+  return readableOn(brandColor(brand))
 }
 
 export function runtimeBrand(name: string): BrandName {
@@ -85,6 +93,13 @@ export function renderBrandMark(brand: BrandName, className = "docs-brand-mark")
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${icon.path}"/></svg>`
 }
 
+export function renderBrandMarkColored(brand: BrandName, className = "docs-brand-mark") {
+  const icon = brands[brand]
+  return `<svg class="${className} docs-brand-mark--brand" viewBox="0 0 24 24" aria-hidden="true" style="color:#${brandColor(
+    brand
+  )}"><path fill="currentColor" d="${icon.path}"/></svg>`
+}
+
 export function renderBrandBadge(
   brand: BrandName,
   options: {
@@ -99,11 +114,11 @@ export function renderBrandBadge(
       ? ""
       : `<span class="docs-brand__badge">${renderBrandBadge(options.badge, { size: "mini" })}</span>`
 
-  return `<span class="docs-brand docs-brand--${size}" style="--brand:#${icon.hex};--brand-fg:${readableOn(
-    icon.hex
-  )}" aria-hidden="true" title="${icon.title}"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${
-    icon.path
-  }"/></svg>${child}</span>`
+  return `<span class="docs-brand docs-brand--${size}" style="--brand:#${brandColor(
+    brand
+  )};--brand-fg:${readableOn(brandColor(brand))}" aria-hidden="true" title="${
+    icon.title
+  }"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${icon.path}"/></svg>${child}</span>`
 }
 
 export function renderPageBrand(path: string, size: "hero" | "alert" = "alert") {

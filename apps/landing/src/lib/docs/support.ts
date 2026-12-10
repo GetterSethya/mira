@@ -1,7 +1,7 @@
 import {
   databaseBrand,
   renderBrandBadge,
-  renderBrandMark,
+  renderBrandMarkColored,
   runtimeBrand,
   type BrandName
 } from "./icons.ts"
@@ -275,7 +275,7 @@ function engineBadge(name: string, size: "pair" | "runtime" | "mini" = "mini") {
 
 function engineName(name: string) {
   const brand = databaseBrand(name)
-  return `<span class="docs-compat__engine"><span class="docs-compat__engine-mark">${renderBrandMark(
+  return `<span class="docs-compat__engine"><span class="docs-compat__engine-mark">${renderBrandMarkColored(
     brand.brand
   )}</span><span>${formatInline(name)}</span></span>`
 }
@@ -410,7 +410,7 @@ function renderRail(view: SupportView) {
             (chip) =>
               `<li class="docs-compat__slot" data-status="${statusSlug(chip.status)}"${
                 chip.name === row.current ? ' data-current="true" aria-current="true"' : ""
-              }><span class="docs-compat__slot-mark">${renderBrandMark(
+              }><span class="docs-compat__slot-mark">${renderBrandMarkColored(
                 runtimeBrand(chip.name)
               )}</span><span class="docs-compat__slot-name">${escapeHtml(
                 chip.name

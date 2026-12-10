@@ -1270,6 +1270,12 @@ html[data-theme='dark'] .docs-alert {
   fill: currentColor;
 }
 
+.docs-brand-mark--brand {
+  stroke: color-mix(in srgb, var(--ink) 45%, transparent);
+  stroke-width: 1;
+  paint-order: stroke fill;
+}
+
 .docs-compat {
   margin: 20px 0 36px;
   color: var(--ink);
