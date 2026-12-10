@@ -7,16 +7,27 @@ Five families cover the builders. Every builder also takes the [common options](
 | Builder | Stores | Options |
 |---|---|---|
 | [`Field.text`](#fieldtextopts) | `string` | `minLength`, `maxLength` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of a fixed set | `literal` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of the `literal` values | `literal` |
 | [`Field.email`](#fieldemailopts) | `string`, format validated | `maxLength` |
 | [`Field.date`](#fielddateopts) | `string`, stored verbatim | `maxLength` |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected` |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected`, `maxLength` |
 | [`Field.number`](#fieldnumberopts) | `number` | `min`, `max` |
 | [`Field.integer`](#fieldintegeropts) | whole number (`integer`) | `min`, `max` |
 | [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
 | [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field` |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` |
 | [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
+
+```ts
+const Articles = BaseCollection.define("articles", {
+  title: Field.text({ maxLength: 200 }),
+  status: Field.literalText({ literal: ["draft", "published"] }),
+  views: Field.integer({ min: 0, default: 0 }),
+  author: Field.relation(Users),
+})
+```
+
+`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
 
 ### Strings
 
@@ -36,7 +47,7 @@ Example: `status: Field.literalText({ literal: ["draft", "published"], default: 
 ::: field Field.email(opts?)
 Stores: a `string` whose format is validated on write
 Options: `maxLength` (default 320)
-Example: `email: Field.email({ required: true })`
+Example: `email: Field.email({ maxLength: 320 })`
 :::
 
 ::: field Field.date(opts?)
@@ -53,17 +64,6 @@ Note: `Bytes.*` helpers resolve to byte numbers; `protected: true` serves the fi
 :::
 :::
 
-```ts
-const Articles = BaseCollection.define("articles", {
-  title: Field.text({ maxLength: 200 }),
-  status: Field.literalText({ literal: ["draft", "published"] }),
-  views: Field.integer({ min: 0, default: 0 }),
-  author: Field.relation(Users),
-})
-```
-
-`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
-
 ### Numbers
 
 ::: fields
@@ -74,7 +74,7 @@ Example: `rating: Field.number({ min: 0, max: 5 })`
 :::
 
 ::: field Field.integer(opts?)
-Stores: a whole `number`
+Stores: a whole number (`integer`)
 Options: `min`, `max` (inclusive)
 Example: `views: Field.integer({ min: 0, default: 0 })`
 :::

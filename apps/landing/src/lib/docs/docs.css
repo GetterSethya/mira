@@ -849,7 +849,7 @@ html[data-theme='dark'] .docs-shell {
   margin: 48px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 24px;
+  font-size: 20px;
 }
 
 .docs-field-grid {
@@ -868,6 +868,8 @@ html[data-theme='dark'] .docs-shell {
 }
 
 .docs-field {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 18px;
   border: 1px solid var(--border);
@@ -885,7 +887,7 @@ html[data-theme='dark'] .docs-shell {
   scroll-margin-top: 96px;
 }
 
-.docs-field h4 code {
+.prose .docs-field h4 code {
   padding: 0;
   background: none;
   color: inherit;
@@ -915,9 +917,23 @@ html[data-theme='dark'] .docs-shell {
   font-size: 0.94em;
 }
 
-.docs-field__spec dd.docs-field__note {
+.docs-field__note {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.docs-field__note span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-field__note p {
+  margin: 0;
   color: var(--ink);
   font-size: 14px;
+  line-height: 1.5;
 }
 
 .docs-field__spec dt {
@@ -929,6 +945,7 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-field__spec dd {
   margin: 0;
+  max-width: 62ch;
   color: var(--ink);
   font-size: 14px;
   line-height: 1.5;
@@ -937,7 +954,13 @@ html[data-theme='dark'] .docs-shell {
 .docs-field__example {
   display: grid;
   gap: 4px;
-  margin-top: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.docs-field__example code {
+  max-width: 62ch;
 }
 
 .docs-field__example span {
