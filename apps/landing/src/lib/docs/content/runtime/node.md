@@ -50,7 +50,7 @@ The package root is the Node entry point. It also resolves the Bun entry under B
 
 ## Database presets
 
-The Node entry exports the SQLite, libSQL, PostgreSQL, PGlite, and MySQL presets. See [SQLite and libSQL](/docs/database/sqlite-libsql/), [PostgreSQL](/docs/database/postgresql/), [PGlite](/docs/database/pglite/), and [MySQL](/docs/database/mysql/) for the shared preset options.
+The Node entry exports the SQLite, libSQL, PostgreSQL, PGlite, and MySQL presets. See [SQLite](/docs/database/sqlite/), [libSQL and Turso](/docs/database/libsql/), [PostgreSQL](/docs/database/postgresql/), [PGlite](/docs/database/pglite/), and [MySQL](/docs/database/mysql/) for the shared preset options.
 
 - **SQLite.** `SqliteDatabase({ filename })` pairs the `@effect/sql-sqlite-node` client with `sqliteDialect`, so migrations, `_config`, `_auth_challenges`, `_revoked_tokens`, and `_rate_limits` use the same SQL as the other SQLite presets. The file is created on demand when the layer is built, WAL is enabled explicitly as the connection opens, and `":memory:"` selects an ephemeral test database. Omit `synchronous` to keep the driver default (`FULL`); `NORMAL` stays durable across process crashes but can lose recent transactions on power loss, and `OFF` is unsafe for production. Treat a file-backed database as single-process in the default local deployment: one app process owns the named file, so run one instance per file and move to a server database when several instances must share one database.
 - **libSQL.** `LibsqlDatabase` and its alias `TursoDatabase` work on Node. Local files apply WAL, `busy_timeout=5000`, `foreign_keys=OFF`, and an optional `synchronous` mode; remote libSQL skips writable pragmas because sqld rejects them.
