@@ -868,6 +868,14 @@ html[data-theme='dark'] .docs-shell {
   font-size: 0.9em;
 }
 
+.prose h3 code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.86em;
+  letter-spacing: -0.02em;
+}
+
 .code-block {
   margin: 22px 0;
   border: 1px solid var(--docs-code-line);
@@ -1032,6 +1040,12 @@ html[data-theme='dark'] .code-block pre.shiki span {
   min-width: 560px;
   border-collapse: collapse;
   font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .prose table {
+    min-width: 0;
+  }
 }
 
 .prose th,
