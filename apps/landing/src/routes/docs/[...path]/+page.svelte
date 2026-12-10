@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import DocsPageIcon from '$lib/docs/DocsPageIcon.svelte';
 
   let { data } = $props();
 
@@ -53,7 +54,12 @@
       </nav>
     {/if}
 
-    <h1>{data.page.title}</h1>
+    <div class="docs-title">
+      {#if data.icon}
+        <DocsPageIcon name={data.icon} />
+      {/if}
+      <h1>{data.page.title}</h1>
+    </div>
     <p class="docs-summary">{data.page.summary}</p>
 
     {#if showToc}

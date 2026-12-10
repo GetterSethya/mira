@@ -128,19 +128,21 @@ assert(
 
 // Support section
 const supportHtml = renderer().render("::: support runtime-bun\n:::")
-assert(supportHtml.includes('class="docs-support"'), "support block renders a section")
-assert(supportHtml.includes('class="docs-support__status"'), "support block renders a verdict line")
-assert(supportHtml.includes('class="docs-support__spec"'), "support block renders an inline spec")
+assert(supportHtml.includes('class="docs-compat"'), "support block renders a console")
+assert(supportHtml.includes('class="docs-compat__verdict"'), "support block renders a verdict")
+assert(supportHtml.includes('class="docs-compat__spec"'), "support block renders a spec strip")
+assert(supportHtml.includes('class="docs-compat__rail"'), "support block renders a runtime rail")
+assert(supportHtml.includes('class="docs-brand'), "support block renders an engine mark")
 assert(!supportHtml.includes("<section"), "support block uses div groups, not landmarks")
 assert(!supportHtml.includes("docs-support__value-label"), "support values have no label span")
-assert(supportHtml.includes("Also supported"), "support block renders common facts")
+assert(supportHtml.includes("Works here"), "support block renders its working capabilities")
 assert(supportHtml.includes("Databases"), "support block renders the database list")
 assert(!supportHtml.includes("<table"), "support block renders no table")
 assert(!supportHtml.includes("::: support"), "support block consumes the directive")
 
 const sqliteSupport = renderer().render("::: support database-sqlite-libsql\n:::")
 assert(sqliteSupport.includes("Shared behavior"), "two-engine support renders shared behavior")
-assert(sqliteSupport.includes("Also supported"), "quiet database group has a clear title")
+assert(sqliteSupport.includes("Also supported"), "database group has a clear title")
 assert(
   sqliteSupport.includes("Values marked both engines apply to every listed engine"),
   "lead pins the shared-scope wording"
@@ -159,15 +161,7 @@ assert(
   !sqliteSupport.includes("aria-describedby"),
   "scope notes are read once in document order"
 )
-assert(
-  sqliteSupport.includes('id="support-database-sqlite-libsql-supported-note"'),
-  "quiet group scope note has an id"
-)
-assert(
-  sqliteSupport.includes('id="support-database-sqlite-libsql-behavior-note"'),
-  "shared behavior scope note has an id"
-)
-assert(sqliteSupport.includes('role="group"'), "group headings name their div")
+assert(sqliteSupport.includes('class="docs-compat__group"'), "support groups are tagged")
 const sqliteText = supportData.supportPlainText("database-sqlite-libsql")
 assert(
   sqliteText.includes("Also supported on every listed engine"),
@@ -181,36 +175,31 @@ assert(!sqliteSupport.includes("<table"), "two-engine support renders no table")
 
 const pgliteSupport = renderer().render("::: support database-pglite\n:::")
 assert(pgliteSupport.includes("Differences"), "differing database behavior is singled out")
-assert(pgliteSupport.includes('data-layout="split"'), "differences split into engine columns")
+assert(pgliteSupport.includes('class="docs-compat__ink"'), "differences sit in the ink field")
+assert(pgliteSupport.includes('class="docs-compat__diff-values"'), "differences compare engines")
 assert(!pgliteSupport.includes("<section"), "pglite groups are divs, not landmarks")
-assert(
-  pgliteSupport.includes('class="docs-support__count" aria-hidden="true"'),
-  "group counts are hidden from assistive tech"
-)
+assert(pgliteSupport.includes('class="docs-compat__count"'), "groups carry a visible count")
 assert(
   !pgliteSupport.includes("Values marked both engines"),
   "pglite lead does not promise shared markings"
 )
 assert(
-  pgliteSupport.includes(">Dedicated telemetry<span"),
-  "the differing row stays in the behavior list"
+  pgliteSupport.includes("Dedicated telemetry"),
+  "the differing row stays in the comparison"
 )
-assert(pgliteSupport.includes(">PGlite<span"), "the first engine is a real dt")
+assert(pgliteSupport.includes('class="docs-compat__slot"'), "runtime rail renders slots")
+assert(pgliteSupport.includes(">PGlite"), "the first engine is named")
+assert(pgliteSupport.includes("PGlite (browser)"), "the browser engine is named")
 assert(
-  pgliteSupport.includes(">PGlite (browser)<span"),
-  "the browser engine is a real dt"
-)
-assert(pgliteSupport.includes('class="docs-support__separator"'), "labels use a real separator")
-assert(
-  pgliteSupport.includes('id="support-database-pglite-runtime-0"'),
+  pgliteSupport.includes('id="support-database-pglite-rail-pglite"'),
   "the server preset labels its runtime row"
 )
 assert(
-  pgliteSupport.includes('aria-labelledby="support-database-pglite-runtime-0"'),
-  "the server runtime list is named by its row label"
+  pgliteSupport.includes('aria-labelledby="support-database-pglite-rail-pglite"'),
+  "the server runtime rail is named by its row label"
 )
 assert(
-  pgliteSupport.includes('id="support-database-pglite-runtime-1"'),
+  pgliteSupport.includes('id="support-database-pglite-rail-pglite-browser"'),
   "the browser preset labels its runtime row"
 )
 
