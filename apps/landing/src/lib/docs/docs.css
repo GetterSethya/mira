@@ -118,6 +118,7 @@ html[data-theme='dark'] .docs-shell {
 .docs-list-item:focus-visible,
 .docs-index-page:focus-visible,
 .docs-nav-toggle:focus-visible,
+.prose a:focus-visible,
 .docs-details summary:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
@@ -705,7 +706,7 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-toc-mobile a {
   display: block;
-  padding: 4px 0;
+  padding: 10px 0;
   color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
@@ -854,8 +855,13 @@ html[data-theme='dark'] .docs-shell {
 .docs-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 16px;
   margin: 18px 0 0;
+}
+
+.docs-field-grid > .docs-field:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .docs-field-grid:has(> .docs-field:only-child) {
@@ -916,13 +922,14 @@ html[data-theme='dark'] .docs-shell {
 .docs-field__spec dt {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
 .docs-field__spec dd {
   margin: 0;
   color: var(--ink);
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -935,9 +942,14 @@ html[data-theme='dark'] .docs-shell {
   overflow-wrap: normal;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 560px) {
   .docs-field__spec {
-    gap: 8px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .docs-field__spec dt {
+    margin-top: 8px;
   }
 }
 
@@ -1216,6 +1228,11 @@ html[data-theme='dark'] .code-block pre.shiki span {
     padding-bottom: 10px;
     color: var(--muted);
     font-size: 13px;
+  }
+
+  .prose table:has(a[href^="#field"]) td:last-child::before {
+    content: "Stores: ";
+    color: var(--muted);
   }
 
   .prose table:has(a[href^="#field"]) td a {
