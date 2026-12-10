@@ -125,7 +125,7 @@ Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relat
 
 ::: field
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Options: nothing; base and auth collections inject the column, and a field map cannot declare it
+Options: `BaseFieldOptions` are accepted but inert; base and auth collections inject the column, and a field map cannot declare it
 Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
 :::
 
@@ -145,7 +145,7 @@ These options apply to every builder. `Field.seqId` is system-managed, so most h
 
 A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create or bulk-create omits the field, and the response contains the value because the server writes it into the inserted row. An explicit value or `null` is not replaced. A hidden field's default is written but stripped from non-admin responses, and a value that a trigger or an external writer changes after insert appears only on a later view. A default does not rewrite existing rows. Adding or changing only a default on an existing collection is a non-destructive migration. See [Migrations](/docs/database/migrations/) for how definition changes reach a live database.
 
-`Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value, and a default whose value does not match the field kind is ignored the same way. `Field.literalText` requires its default to be one of the `literal` values. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
+`Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value, and a default whose value does not match the field kind still makes the field optional, but no default is written. `Field.literalText` requires its default to be one of the `literal` values. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
 
 The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.email` gets `type`, `required`, `email`; `Field.number` gets `type`, `required`, `minimum`, `maximum`; `Field.integer` adds `int`; `Field.literalText` gets `type`, `required`, `literal`; the other builders get `type` and `required`. `Field.seqId` takes no `error` callback. Return the message to show, or `undefined` to keep the built-in message.
 
@@ -190,9 +190,8 @@ Serialization adds the annotations for you. You never write `x-*` keys yourself.
 - `x-literal`: allowed values for `literalText`.
 - `x-collection` / `x-field`: relation target and target field.
 - `x-maxSize` / `x-mimeTypes` / `x-protected`: file constraints.
-- `x-indexes`: normalized unique and non-unique indexes on the collection. `unique` and `indexed` never appear as property flags.
 
-Collection-level annotations (`x-collection-kind`, `x-auth`, `x-view-query`, and `x-rules`) are covered on [Collections](/docs/core/collections/#the-generated-table).
+Collection-level annotations (`x-collection-kind`, `x-auth`, `x-view-query`, `x-rules`, and `x-indexes`) are covered on [Collections](/docs/core/collections/#the-generated-table).
 
 ## Continue
 
