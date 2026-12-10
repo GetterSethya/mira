@@ -11,7 +11,13 @@ const contentMap = await import(
   new URL("../src/lib/docs/content-map.ts", import.meta.url).href
 )
 const details = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
+const fieldPluginModule = await import(
+  new URL("../src/lib/docs/field-plugin.ts", import.meta.url).href
+)
 const glanceModule = await import(new URL("../src/lib/docs/glance.ts", import.meta.url).href)
+const fieldReferenceModule = await import(
+  new URL("../src/lib/docs/field-reference.ts", import.meta.url).href
+)
 const headingsModule = await import(new URL("../src/lib/docs/headings.ts", import.meta.url).href)
 const linkTarget = await import(new URL("../src/lib/docs/link-target.ts", import.meta.url).href)
 const supportModule = await import(
@@ -31,6 +37,12 @@ const {
 const { contentKeyToPath, findContentOverlap, resolveContentKey } = contentMap
 const { detailsPlugin, findUnclosedDetails } = details
 const { renderGlance } = glanceModule
+const {
+  fieldBuilders,
+  fieldEntrySections,
+  fieldMaxLengthDefaults,
+  fieldReferenceErrors
+} = fieldReferenceModule
 const { supportPlugin } = supportModule
 const { headingIds, getHeadings, slugify } = headingsModule
 const { depthForPath, rewriteHref } = linkTarget
@@ -49,6 +61,7 @@ function renderer() {
   const md = new MarkdownIt({ html: false, linkify: true })
   md.use(anchor, { slugify })
   md.use(detailsPlugin)
+  md.use(fieldPluginModule.fieldPlugin)
   md.use(supportPlugin)
   return md
 }
@@ -148,6 +161,64 @@ assert(
 assert(
   !glanceOut.includes('<h2 id="at-a-glance">At a glance</h2>'),
   "the authored at a glance heading is replaced"
+)
+
+// Field block: aligned spec rows from a ::: field directive.
+const fieldHtml = renderer().render(
+  "::: field\nStores: a `string`\nOptions: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::"
+)
+assert(fieldHtml.includes('<div class="docs-field">'), "field block renders")
+assert(fieldHtml.includes("<dt>Stores</dt>"), "field stores row renders")
+assert(fieldHtml.includes("<code>string</code>"), "field value keeps inline markdown")
+assert(!fieldHtml.includes("::: field"), "field directive is consumed")
+
+// Field reference guard: builders and defaults are read from source and scoped per entry.
+const sampleField = [
+  "export const Field = {",
+  '  text: (opts) => makeField("text", opts),',
+  '  seqId: (opts) => ({ kind: "seqId" }),',
+  "}"
+].join("\n")
+assertEqual(fieldBuilders(sampleField).join(","), "text,seqId", "field builders are read")
+
+const sampleSerialize = [
+  'case "date":',
+  "  return { maxLength: field.maxLength ?? 64 }",
+  'case "email":',
+  "  return { maxLength: field.maxLength ?? 320 }"
+].join("\n")
+const fieldDefaults = fieldMaxLengthDefaults(sampleSerialize)
+assertEqual(fieldDefaults.get("date"), 64, "date maxLength default is read")
+assertEqual(fieldDefaults.get("email"), 320, "email maxLength default is read")
+
+const samplePage = [
+  "#### `Field.text(opts?)`",
+  "",
+  "**Adds** `maxLength` (default 64)",
+  "",
+  "#### `Field.email(opts?)`",
+  "",
+  "**Adds** `maxLength` (default 320)"
+].join("\n")
+assertEqual(
+  fieldEntrySections(samplePage).size,
+  2,
+  "field entry sections are keyed by builder"
+)
+assertEqual(
+  fieldReferenceErrors(["text", "email"], new Map([["text", 64]]), samplePage).length,
+  0,
+  "documented builders pass the guard"
+)
+assertEqual(
+  fieldReferenceErrors(["text", "missing"], new Map(), samplePage).length,
+  1,
+  "a missing builder entry fails the guard"
+)
+assertEqual(
+  fieldReferenceErrors(["text"], new Map([["text", 320]]), samplePage).length,
+  1,
+  "a stale maxLength default fails the guard"
 )
 
 // Support section

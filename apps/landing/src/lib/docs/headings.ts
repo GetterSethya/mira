@@ -38,7 +38,7 @@ export function headingIds(source: string): Array<DocsHeading> {
 
     if (inFence) continue
 
-    const match = /^(##|###)\s+(.+?)\s*$/.exec(line)
+    const match = /^(##|###|####)\s+(.+?)\s*$/.exec(line)
     if (!match) continue
 
     const text = plainHeadingText(match[2] ?? "")
@@ -67,7 +67,7 @@ export const extractHeadings = headingIds
 
 export function getHeadings(html: string): Array<DocsHeading> {
   const headings: Array<DocsHeading> = []
-  const pattern = /<h([23])\b([^>]*)>([\s\S]*?)<\/h\1>/g
+  const pattern = /<h([234])\b([^>]*)>([\s\S]*?)<\/h\1>/g
 
   for (const match of html.matchAll(pattern)) {
     const attributes = match[2] ?? ""

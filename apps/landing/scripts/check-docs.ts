@@ -11,6 +11,12 @@ const disqualifiersModule = await import(
 )
 const rulesModule = await import(new URL("../src/lib/docs/check-rules.ts", import.meta.url).href)
 const detailsModule = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
+const fieldReferenceModule = await import(
+  new URL("../src/lib/docs/field-reference.ts", import.meta.url).href
+)
+const fieldPluginModule = await import(
+  new URL("../src/lib/docs/field-plugin.ts", import.meta.url).href
+)
 
 const { docsPages } = navModule
 const { headingIds } = headingsModule
@@ -146,6 +152,11 @@ for (const [path, source] of sourcesByPath) {
     errors.push(`${path}: unclosed or nested ::: details block at line ${unclosed + 1}`)
   }
 
+  const unclosedField = fieldPluginModule.findUnclosedField(source)
+  if (unclosedField !== null) {
+    errors.push(`${path}: unclosed or nested ::: field block at line ${unclosedField + 1}`)
+  }
+
   const heading = findHeadingInsideDetails(source)
   if (heading !== null) {
     errors.push(`${path}: heading inside a ::: details block at line ${heading + 1}`)
@@ -266,6 +277,32 @@ for (const [path, source] of sourcesByPath) {
     if (source.includes(literal) && !allowedIn.includes(path)) {
       errors.push(`${path}: banned literal "${literal}"`)
     }
+  }
+}
+
+// The Fields reference must document every builder and its serialized defaults.
+const fieldsReference = sourcesByPath.get("core/fields")
+if (fieldsReference !== undefined) {
+  const fieldSource = readFileSync(
+    join(repoRoot, "packages/collection/src/collection/field.ts"),
+    "utf8"
+  )
+  const serializeSource = readFileSync(
+    join(repoRoot, "packages/collection/src/collection/serialize.ts"),
+    "utf8"
+  )
+  const builders = fieldReferenceModule.fieldBuilders(fieldSource)
+
+  if (builders.length === 0) {
+    errors.push("core/fields: could not read the Field builders from field.ts")
+  }
+
+  for (const error of fieldReferenceModule.fieldReferenceErrors(
+    builders,
+    fieldReferenceModule.fieldMaxLengthDefaults(serializeSource),
+    fieldsReference
+  )) {
+    errors.push(error)
   }
 }
 

@@ -669,6 +669,10 @@ html[data-theme='dark'] .docs-shell {
   padding-left: 12px;
 }
 
+.docs-toc li.depth-4 a {
+  padding-left: 24px;
+}
+
 .docs-toc-mobile {
   display: none;
   position: sticky;
@@ -719,6 +723,10 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-toc-mobile li.depth-3 a {
   padding-left: 12px;
+}
+
+.docs-toc-mobile li.depth-4 a {
+  padding-left: 24px;
 }
 
 .docs-index {
@@ -826,6 +834,86 @@ html[data-theme='dark'] .docs-shell {
   scroll-margin-top: 96px;
 }
 
+.prose h4 {
+  margin: 32px 0 10px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 96px;
+}
+
+.prose h3:has(+ h4) {
+  margin: 44px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 22px;
+}
+
+.prose h3 + h4 {
+  margin-top: 14px;
+}
+
+.prose h4 code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 1em;
+  letter-spacing: -0.02em;
+}
+
+.docs-field {
+  margin: 0 0 12px;
+}
+
+.docs-field__spec {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.docs-field__spec dd code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.92em;
+}
+
+.docs-field__spec dd.docs-field__note {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.docs-field__spec dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-field__spec dd {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.docs-field__example code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 640px) {
+  .docs-field__spec {
+    gap: 8px 12px;
+  }
+}
+
 .prose p,
 .prose ul,
 .prose ol {
@@ -865,6 +953,13 @@ html[data-theme='dark'] .docs-shell {
   background: var(--docs-inline-bg);
   color: var(--docs-inline-fg);
   font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.prose h3 code {
+  padding: 0;
+  background: none;
+  color: inherit;
   font-size: 0.9em;
 }
 
@@ -1034,10 +1129,17 @@ html[data-theme='dark'] .code-block pre.shiki span {
   font-size: 14px;
 }
 
+@media (max-width: 640px) {
+  .prose table {
+    min-width: 0;
+  }
+}
+
 .prose th,
 .prose td {
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
@@ -1048,9 +1150,51 @@ html[data-theme='dark'] .code-block pre.shiki span {
 }
 
 .prose th {
-  background: var(--surface);
+  background: transparent;
+  border-bottom-color: var(--border-strong);
   color: var(--ink);
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .prose table:has(a[href^="#field"]) {
+    display: block;
+  }
+
+  .prose table:has(a[href^="#field"]) thead {
+    display: none;
+  }
+
+  .prose table:has(a[href^="#field"]) tbody,
+  .prose table:has(a[href^="#field"]) tr,
+  .prose table:has(a[href^="#field"]) td {
+    display: block;
+    width: 100%;
+  }
+
+  .prose table:has(a[href^="#field"]) tr {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .prose table:has(a[href^="#field"]) td {
+    border: 0;
+    padding: 0 0 0 2px;
+  }
+
+  .prose table:has(a[href^="#field"]) td:first-child {
+    padding-top: 10px;
+  }
+
+  .prose table:has(a[href^="#field"]) td:last-child {
+    padding-bottom: 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .prose table:has(a[href^="#field"]) td a {
+    display: inline-block;
+    padding: 12px 0;
+  }
 }
 
 .docs-sources {
