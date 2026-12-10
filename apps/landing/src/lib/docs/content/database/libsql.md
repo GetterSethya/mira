@@ -43,7 +43,7 @@ Mira does not call `sync()` itself and does not claim read-your-writes across a 
 
 ## Local pragmas and invalid combinations
 
-A local `file:` or `":memory:"` libSQL database applies WAL, `busy_timeout=5000`, `foreign_keys=OFF`, and an optional `synchronous` mode with the same `FULL`, `NORMAL`, and `OFF` meanings as the SQLite presets. Those explicit busy-timeout and foreign-key values are libSQL-only; the shared dialect facts, including table rebuilds and the support behavior, are documented once on [SQLite](/docs/database/sqlite/#pragmas-and-limits/).
+A local `file:` or `":memory:"` libSQL database applies WAL, `busy_timeout=5000`, `foreign_keys=OFF`, and an optional `synchronous` mode with the same `FULL`, `NORMAL`, and `OFF` meanings as the SQLite presets. Those explicit busy-timeout and foreign-key values are libSQL-only; the shared dialect facts, including table rebuilds and the support behavior, are documented once on [SQLite](/docs/database/sqlite/#pragmas-and-limits).
 
 Invalid combinations fail at construction:
 
