@@ -4,30 +4,19 @@ A field is one value on a record. A `Field.*` builder describes that value once,
 
 Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect.
 
-| Builder | Stores |
-|---|---|
-| [`Field.text`](#fieldtextopts) | `string` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of a fixed set |
-| [`Field.email`](#fieldemailopts) | `string`, format validated |
-| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
-| [`Field.number`](#fieldnumberopts) | `number` |
-| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) |
-| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
-| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
-| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
-
-```ts
-const Articles = BaseCollection.define("articles", {
-  title: Field.text({ maxLength: 200 }),
-  status: Field.literalText({ literal: ["draft", "published"] }),
-  views: Field.integer({ min: 0, default: 0 }),
-  author: Field.relation(Users),
-})
-```
-
-`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
+| Builder | Stores | Options |
+|---|---|---|
+| [`Field.text`](#fieldtextopts) | `string` | `minLength`, `maxLength` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of a fixed set | `literal` |
+| [`Field.email`](#fieldemailopts) | `string`, format validated | `maxLength` |
+| [`Field.date`](#fielddateopts) | `string`, stored verbatim | `maxLength` |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected` |
+| [`Field.number`](#fieldnumberopts) | `number` | `min`, `max` |
+| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) | `min`, `max` |
+| [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
+| [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field` |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
 
 ### Strings
 
@@ -40,7 +29,7 @@ Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 
 ::: field Field.literalText(opts)
 Stores: one of the `literal` values, a `string` in JSON
-Options: `literal` (required); the value type narrows to the union
+Options: `literal` (required); the value type narrows, and a `default` must be one of the values
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
 
@@ -63,6 +52,17 @@ Example: `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"]
 Note: `Bytes.*` helpers resolve to byte numbers; `protected: true` serves the file through a short-lived token. See [Files](/docs/core/files/).
 :::
 :::
+
+```ts
+const Articles = BaseCollection.define("articles", {
+  title: Field.text({ maxLength: 200 }),
+  status: Field.literalText({ literal: ["draft", "published"] }),
+  views: Field.integer({ min: 0, default: 0 }),
+  author: Field.relation(Users),
+})
+```
+
+`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
 
 ### Numbers
 
@@ -91,7 +91,7 @@ Example: `published: Field.boolean({ default: false })`
 
 ::: field Field.json(opts?)
 Stores: arbitrary JSON, serialized by the server
-Options: `default`, and nothing beyond the common options; optional on create, but the database does not apply it
+Options: `default`; a `default` makes the field optional on create, but no default is written or applied
 Example: `meta: Field.json({ required: false })`
 :::
 :::
@@ -103,7 +103,7 @@ Example: `meta: Field.json({ required: false })`
 Stores: the target field's value, `id` by default; a `string` in JSON
 Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
-Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relations](/docs/core/collections/#relations).
+Note: `expand` joins on the target's `id`, so a relation to another field does not return an expanded record. See [Relations](/docs/core/collections/#relations).
 :::
 :::
 
@@ -112,8 +112,9 @@ Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relat
 ::: fields
 ::: field Field.seqId(opts?)
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Options: `BaseFieldOptions` are accepted but inert; base and auth collections inject the column, and a field map cannot declare it
-Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
+Options: none; no common option applies, and `error` is not accepted
+Example: `seqId: Field.integer().view()`
+Note: The example is the view mapping. `Field.seqId()` itself has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
 :::
 :::
 
@@ -158,7 +159,7 @@ Base and auth collections gain `id`, `seqId`, `created`, and `updated`. All four
 
 Every system field also carries `x-system: true`. `x-generated` is what excludes a property from the generated input schemas and triggers the rejection of a payload that sets it, so the server does not rely on a hardcoded name list. `x-hidden: true` marks a property that is stripped from non-admin responses, such as auth `password` and the injected `seqId`.
 
-View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
+Auth collections add `email`, `password`, and `emailVerified`. View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
 
 ## View fields
 

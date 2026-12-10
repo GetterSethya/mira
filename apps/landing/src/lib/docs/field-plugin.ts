@@ -134,14 +134,27 @@ export function fieldsPlugin(md: InstanceType<typeof MarkdownIt>) {
         body.push(lineText(state, index))
       }
 
+      const rows = parseFieldRows(body)
+      const examples = rows.filter((row) => row.label === "Example")
+      const specs = rows.filter((row) => row.label !== "Example")
+
+      const exampleHtml = examples
+        .map(
+          (row) =>
+            `<div class="docs-field__example"><span>${md.utils.escapeHtml(
+              row.label
+            )}</span><code>${md.renderInline(row.value)}</code></div>`
+        )
+        .join("")
+
       const token = state.push("field", "article", 0)
       token.block = true
       token.content = `<article class="docs-field"><h4 id="${md.utils.escapeHtml(
         slugify(signature)
       )}"><code>${md.utils.escapeHtml(signature)}</code></h4>${renderSpec(
         md,
-        parseFieldRows(body)
-      )}</article>`
+        specs
+      )}${exampleHtml}</article>`
       token.map = [startLine, nextLine + 1]
 
       state.line = nextLine + 1

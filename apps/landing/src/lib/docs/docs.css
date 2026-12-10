@@ -706,7 +706,7 @@ html[data-theme='dark'] .docs-shell {
 
 .docs-toc-mobile a {
   display: block;
-  padding: 10px 0;
+  padding: 12px 0;
   color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
@@ -849,13 +849,12 @@ html[data-theme='dark'] .docs-shell {
   margin: 48px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .docs-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
   gap: 16px;
   margin: 18px 0 0;
 }
@@ -879,7 +878,7 @@ html[data-theme='dark'] .docs-shell {
 .docs-field h4 {
   margin: 0 0 14px;
   color: var(--ink);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.01em;
@@ -907,11 +906,13 @@ html[data-theme='dark'] .docs-shell {
   margin: 0;
 }
 
-.docs-field__spec dd code {
+.prose .docs-field__spec dd code,
+.prose .docs-field__example code,
+.prose table:has(a[href^="#field"]) td:nth-child(2) code {
   padding: 0;
   background: none;
   color: var(--ink);
-  font-size: 0.92em;
+  font-size: 0.94em;
 }
 
 .docs-field__spec dd.docs-field__note {
@@ -922,7 +923,7 @@ html[data-theme='dark'] .docs-shell {
 .docs-field__spec dt {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -933,13 +934,26 @@ html[data-theme='dark'] .docs-shell {
   line-height: 1.5;
 }
 
-.docs-field__example code {
-  padding: 0;
-  background: none;
-  color: var(--ink);
+.docs-field__example {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.docs-field__example span {
+  color: var(--muted);
   font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-field__example code {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
   white-space: pre-wrap;
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
 }
 
 @media (max-width: 560px) {
@@ -1230,8 +1244,13 @@ html[data-theme='dark'] .code-block pre.shiki span {
     font-size: 13px;
   }
 
-  .prose table:has(a[href^="#field"]) td:last-child::before {
+  .prose table:has(a[href^="#field"]) td:nth-child(2)::before {
     content: "Stores: ";
+    color: var(--muted);
+  }
+
+  .prose table:has(a[href^="#field"]) td:nth-child(3)::before {
+    content: "Options: ";
     color: var(--muted);
   }
 
