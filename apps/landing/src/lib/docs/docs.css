@@ -1466,12 +1466,6 @@ html[data-theme='dark'] .docs-alert {
   gap: 8px;
 }
 
-.docs-compat__engine-mark {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-}
-
 .docs-compat__rail {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -275,9 +275,10 @@ function engineBadge(name: string, size: "pair" | "runtime" | "mini" = "mini") {
 
 function engineName(name: string) {
   const brand = databaseBrand(name)
-  return `<span class="docs-compat__engine"><span class="docs-compat__engine-mark">${renderBrandMarkColored(
-    brand.brand
-  )}</span><span>${formatInline(name)}</span></span>`
+  return `<span class="docs-compat__engine">${renderBrandBadge(brand.brand, {
+    size: "mini",
+    ...(brand.badge === undefined ? {} : { badge: brand.badge })
+  })}<span>${formatInline(name)}</span></span>`
 }
 
 function renderSpecValue(values: ReadonlyArray<SupportValue>) {
