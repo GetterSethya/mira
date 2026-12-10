@@ -1128,10 +1128,10 @@ html[data-theme='dark'] .code-block pre.shiki span {
   width: 44px;
   height: 44px;
   border-radius: 11px;
-  outline: 1px solid color-mix(in srgb, var(--brand-fg) 24%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--brand-icon) 28%, transparent);
   outline-offset: -1px;
-  background: var(--brand);
-  color: var(--brand-fg);
+  background: var(--brand-keycap);
+  color: var(--brand-icon);
 }
 
 .docs-title-icon svg {
@@ -1202,9 +1202,9 @@ html[data-theme='dark'] .docs-alert {
   flex: none;
   align-items: center;
   justify-content: center;
-  background: var(--brand);
-  color: var(--brand-fg);
-  outline: 1px solid color-mix(in srgb, var(--brand-fg) 24%, transparent);
+  background: var(--brand-keycap);
+  color: var(--brand-icon);
+  outline: 1px solid color-mix(in srgb, var(--brand-icon) 28%, transparent);
   outline-offset: -1px;
 }
 

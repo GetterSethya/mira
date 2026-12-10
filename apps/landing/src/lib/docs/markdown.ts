@@ -222,7 +222,7 @@ export async function renderMarkdown(
   const alert = `<section class="docs-alert" aria-labelledby="at-a-glance"><span class="docs-alert__icon">${renderBrandBadge(
     options?.glanceIcon ?? "readme",
     { size: "alert" }
-  )}</span><div class="docs-alert__body"><h2 class="docs-alert__title" id="at-a-glance" tabindex="-1">At a glance</h2>${list}</div></section>`
+  )}</span><div class="docs-alert__body"><h2 class="sr-only" id="at-a-glance">At a glance</h2>${list}</div></section>`
 
   return html.replace(glance[0], alert)
 }
