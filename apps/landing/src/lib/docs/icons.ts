@@ -4,6 +4,7 @@ type BrandData = {
   readonly title: string
   readonly hex: string
   readonly path: string
+  readonly viewBox?: string
 }
 
 export type BrandName =
@@ -13,6 +14,7 @@ export type BrandName =
   | "sqlite"
   | "turso"
   | "postgres"
+  | "pglite"
   | "mysql"
   | "mariadb"
   | "readme"
@@ -43,11 +45,13 @@ function readableOn(hex: string) {
 }
 
 export function brandTileColor(brand: BrandName) {
-  return brand === "bun" ? "14151A" : brandColor(brand)
+  return brand === "bun" || brand === "pglite" ? "14151A" : brandColor(brand)
 }
 
 export function brandGlyphColor(brand: BrandName) {
-  return brand === "bun" ? "FBF0DF" : readableOn(brandColor(brand))
+  if (brand === "bun") return "FBF0DF"
+  if (brand === "pglite") return brandColor(brand)
+  return readableOn(brandColor(brand))
 }
 
 export function runtimeBrand(name: string): BrandName {
@@ -61,8 +65,8 @@ export function databaseBrand(name: string): { readonly brand: BrandName; readon
   if (name === "SQLite WASM") return { brand: "sqlite", badge: "chrome" }
   if (name === "libSQL / Turso") return { brand: "turso" }
   if (name === "PostgreSQL") return { brand: "postgres" }
-  if (name === "PGlite") return { brand: "postgres" }
-  if (name === "PGlite (browser)") return { brand: "postgres", badge: "chrome" }
+  if (name === "PGlite") return { brand: "pglite" }
+  if (name === "PGlite (browser)") return { brand: "pglite", badge: "chrome" }
   if (name === "MySQL 8.4+") return { brand: "mysql" }
   if (name === "MariaDB") return { brand: "mariadb" }
   return { brand: "postgres" }
@@ -73,7 +77,7 @@ export function pageBrand(path: string): BrandName {
   if (path.startsWith("runtime/browser")) return "chrome"
   if (path.startsWith("database/sqlite")) return "sqlite"
   if (path.startsWith("database/postgresql")) return "postgres"
-  if (path.startsWith("database/pglite")) return "postgres"
+  if (path.startsWith("database/pglite")) return "pglite"
   if (path.startsWith("database/mysql")) return "mysql"
   return "readme"
 }
@@ -83,7 +87,7 @@ export function pageHeadingIcon(path: string): BrandName | undefined {
   if (path.startsWith("runtime/browser")) return "chrome"
   if (path.startsWith("database/sqlite")) return "sqlite"
   if (path.startsWith("database/postgresql")) return "postgres"
-  if (path.startsWith("database/pglite")) return "postgres"
+  if (path.startsWith("database/pglite")) return "pglite"
   if (path.startsWith("database/mysql")) return "mysql"
   return undefined
 }
@@ -106,7 +110,9 @@ export function renderBrandBadge(
     brand
   )};--brand-glyph:#${brandGlyphColor(brand)}" aria-hidden="true" title="${
     icon.title
-  }"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${icon.path}"/></svg>${child}</span>`
+  }"><svg viewBox="${icon.viewBox ?? "0 0 24 24"}"><path fill="currentColor" d="${
+    icon.path
+  }"/></svg>${child}</span>`
 }
 
 export function renderPageBrand(path: string, size: "hero" | "alert" = "alert") {
