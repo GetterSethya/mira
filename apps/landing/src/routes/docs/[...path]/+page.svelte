@@ -60,7 +60,6 @@
       {/if}
       <h1>{data.page.title}</h1>
     </div>
-    <p class="docs-summary">{data.page.summary}</p>
 
     {#if showToc}
       <details class="docs-toc-mobile">
