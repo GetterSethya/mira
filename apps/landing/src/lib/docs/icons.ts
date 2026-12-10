@@ -88,18 +88,6 @@ export function pageHeadingIcon(path: string): BrandName | undefined {
   return undefined
 }
 
-export function renderBrandMark(brand: BrandName, className = "docs-brand-mark") {
-  const icon = brands[brand]
-  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${icon.path}"/></svg>`
-}
-
-export function renderBrandMarkColored(brand: BrandName, className = "docs-brand-mark") {
-  const icon = brands[brand]
-  return `<svg class="${className} docs-brand-mark--brand" viewBox="0 0 24 24" aria-hidden="true" style="color:#${brandColor(
-    brand
-  )}"><path fill="currentColor" d="${icon.path}"/></svg>`
-}
-
 export function renderBrandBadge(
   brand: BrandName,
   options: {
