@@ -2,7 +2,7 @@ Give a collection a file field, send the bytes with a multipart create or update
 
 ## At a glance
 
-- Browser apps work differently: a browser file field rejects HTML, SVG, and script MIME types, and the browser app file budget is 32 MiB. [Details](#browser-differences)
+- Browser apps work differently: a browser file field rejects HTML, SVG, and script MIME types, and the browser app file budget is 32 MiB. [Browser differences](#browser-differences)
 
 ## File fields
 

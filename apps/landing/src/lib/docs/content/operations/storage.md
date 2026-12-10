@@ -2,7 +2,7 @@ Store uploaded files on local disk for development, or in an S3-compatible bucke
 
 ## At a glance
 
-- Local disk is the default for development, and an S3 bucket must already exist before you select S3-compatible storage. [Details](#s3-compatible-storage)
+- Local disk is the default for development, and an S3 bucket must already exist before you select S3-compatible storage. [S3-compatible storage](#s3-compatible-storage)
 - The builder call is the source of truth. Setting `use_s3` in `_config` does not swap the backend.
 
 ## Local disk

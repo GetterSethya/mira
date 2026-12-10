@@ -2,7 +2,7 @@ Treat the browser origin as the trust boundary for a local-first in-tab backend.
 
 ## At a glance
 
-- The page, the request worker (and the SQLite worker in OPFS mode), the database, and the JWT signing secret share one origin, with the secret in the `_config` table next to the data. [Details](#security-model)
+- The page, the request worker (and the SQLite worker in OPFS mode), the database, and the JWT signing secret share one origin, with the secret in the `_config` table next to the data. [Security model](#security-model)
 - A bearer token in page memory and a password before submit are both visible to XSS, and there is no `HttpOnly` protection.
 
 ## Security model

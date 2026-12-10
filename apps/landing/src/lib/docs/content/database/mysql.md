@@ -2,7 +2,7 @@ MySQL 8.4+ and MariaDB 11.4.6+ run on the same `MysqlDatabase` preset on Node an
 
 ## At a glance
 
-- Requires MySQL 8.4+ or MariaDB 11.4.6+. A single-role deployment needs the union of the runtime and migration grants. [Details](#roles-and-grants)
+- Requires MySQL 8.4+ or MariaDB 11.4.6+. A single-role deployment needs the union of the runtime and migration grants. [Roles and grants](#roles-and-grants)
 - MySQL 8.0 through 8.3 and MariaDB before 11.4.6 fail at boot.
 - DDL commits implicitly, so a failed plan can leave partial schema for the next boot.
 

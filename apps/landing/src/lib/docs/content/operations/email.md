@@ -2,7 +2,7 @@ Send auth email through one optional SMTP transport selected in the builder. The
 
 ## At a glance
 
-- SMTP is selected in code with `.email(SmtpEmail(...))`, and without a transport the email endpoints return `503 email_not_configured`. [Details](#select-the-transport)
+- SMTP is selected in code with `.email(SmtpEmail(...))`, and without a transport the email endpoints return `503 email_not_configured`. [Select the transport](#select-the-transport)
 - Every per-collection email option defaults to off. Turn on only the flows your auth collection needs.
 - If a send fails, request endpoints still return their generic `202` shape. A `202` means the request was accepted, not that mail was delivered.
 

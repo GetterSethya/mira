@@ -91,7 +91,7 @@ function perEngine(
 
   const firstValue = read(first)
   if (rows.every((row) => read(row) === firstValue)) {
-    return [{ label: "All engines", value: firstValue }]
+    return [{ label: rows.length === 2 ? "Both engines" : "All engines", value: firstValue }]
   }
 
   return rows.map((row) => ({ label: row.name, value: read(row) }))
@@ -220,6 +220,10 @@ function formatInline(value: string) {
     .join("")
 }
 
+function labelText(value: string) {
+  return `${formatInline(value)}<span class="docs-support__separator" aria-hidden="true">:</span>`
+}
+
 function statusSlug(status: SupportLevel) {
   if (status === "Supported") return "supported"
   if (status === "Limited") return "limited"
@@ -238,13 +242,28 @@ function glyph(status: SupportLevel) {
   return '<svg class="docs-support__glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>'
 }
 
-function renderValue(value: SupportValue) {
-  const label =
-    value.label === ""
-      ? ""
-      : `<span class="docs-support__value-label">${escapeHtml(value.label)}</span> `
+function renderValues(
+  values: ReadonlyArray<SupportValue>,
+  layout: "stack" | "split" = "stack"
+) {
+  if (values.length === 0) return ""
 
-  return `<dd>${label}${formatInline(value.value)}</dd>`
+  const first = values[0]
+  if (first === undefined) return ""
+
+  if (values.length === 1) {
+    if (first.label === "") return formatInline(first.value)
+    return `${formatInline(first.value)} <span class="docs-support__scope">(${escapeHtml(
+      first.label.toLowerCase()
+    )})</span>`
+  }
+
+  return `<dl class="docs-support__values" data-layout="${layout}">${values
+    .map(
+      (value) =>
+        `<div><dt>${labelText(value.label)}</dt><dd>${formatInline(value.value)}</dd></div>`
+    )
+    .join("")}</dl>`
 }
 
 function countText(count: number, singular: string, plural: string) {
@@ -253,7 +272,9 @@ function countText(count: number, singular: string, plural: string) {
 
 function groupHead(id: string, slug: string, title: string, count: string) {
   const countHtml =
-    count === "" ? "" : `<span class="docs-support__count">${escapeHtml(count)}</span>`
+    count === ""
+      ? ""
+      : `<span class="docs-support__count" aria-hidden="true">${escapeHtml(count)}</span>`
 
   return `<div class="docs-support__group-head"><h3 class="docs-support__group-title" id="support-${id}-${slug}" data-toc="skip">${title}</h3>${countHtml}</div>`
 }
@@ -263,24 +284,29 @@ function renderRows(
   slug: string,
   title: string,
   rows: ReadonlyArray<SupportRow>,
+  count: string,
+  layout: "stack" | "split" = "stack",
   note = ""
 ) {
   const noteId = note === "" ? "" : `support-${id}-${slug}-note`
   const noteHtml =
     note === "" ? "" : `<p class="docs-support__note" id="${noteId}">${escapeHtml(note)}</p>`
-  const describedBy = noteId === "" ? "" : ` aria-describedby="${noteId}"`
+  const headingId = `support-${id}-${slug}`
 
-  return `<section class="docs-support__group" aria-labelledby="support-${id}-${slug}"${describedBy}>
-    ${groupHead(id, slug, title, "")}${noteHtml}
-    <dl class="docs-support__rows"${describedBy}>${rows
+  return `<div class="docs-support__group" role="group" aria-labelledby="${headingId}"${
+    layout === "split" ? ' data-emphasis="differences"' : ""
+  }>
+    ${groupHead(id, slug, title, count)}${noteHtml}
+    <dl class="docs-support__rows">${rows
       .map(
         (row) =>
-          `<div class="docs-support__row"><dt>${formatInline(row.label)}</dt>${row.values
-            .map(renderValue)
-            .join("")}</div>`
+          `<div class="docs-support__row"><dt>${labelText(row.label)}</dt><dd>${renderValues(
+            row.values,
+            layout
+          )}</dd></div>`
       )
       .join("")}</dl>
-  </section>`
+  </div>`
 }
 
 function renderNames(
@@ -295,38 +321,62 @@ function renderNames(
   const noteId = note === "" ? "" : `support-${id}-${slug}-note`
   const noteHtml =
     note === "" ? "" : `<p class="docs-support__note" id="${noteId}">${escapeHtml(note)}</p>`
-  const describedBy = noteId === "" ? "" : ` aria-describedby="${noteId}"`
+  const headingId = `support-${id}-${slug}`
 
-  return `<section class="docs-support__group" data-tone="${quiet ? "quiet" : "normal"}" aria-labelledby="support-${id}-${slug}"${describedBy}>
+  return `<div class="docs-support__group" role="group" aria-labelledby="${headingId}" data-tone="${
+    quiet ? "quiet" : "normal"
+  }">
     ${groupHead(id, slug, title, count)}${noteHtml}
-    <ul class="docs-support__names" role="list" aria-label="${escapeHtml(count)}"${describedBy}>${names
+    <ul class="docs-support__names" role="list">${names
       .map((name) => `<li>${formatInline(name)}</li>`)
       .join("")}</ul>
-  </section>`
+  </div>`
 }
 
-function renderSpec(rows: ReadonlyArray<SupportRow>) {
-  return `<dl class="docs-support__spec">${rows
+function renderSpec(
+  id: string,
+  rows: ReadonlyArray<SupportRow>,
+  sharedRuntimes: ReadonlyArray<RuntimeChip>,
+  runtimeRows: ReadonlyArray<{
+    readonly label: string
+    readonly runtimes: ReadonlyArray<RuntimeChip>
+  }>
+) {
+  const shared =
+    sharedRuntimes.length === 0
+      ? ""
+      : `<div class="docs-support__spec-row"><dt>${labelText(
+          "Runs on"
+        )}</dt><dd>${renderRuntimeList(sharedRuntimes)}</dd></div>`
+
+  const runtimes =
+    runtimeRows.length === 0
+      ? ""
+      : `<div class="docs-support__spec-row" data-multi="true"><dt>${labelText(
+          "Runs on"
+        )}</dt><dd><dl class="docs-support__values" data-layout="stack">${runtimeRows
+          .map((row, index) => {
+            const rowLabelId = `support-${id}-runtime-${index}`
+            return `<div><dt id="${rowLabelId}">${labelText(row.label)}</dt><dd>${renderRuntimeList(
+              row.runtimes,
+              rowLabelId
+            )}</dd></div>`
+          })
+          .join("")}</dl></dd></div>`
+
+  return `<dl class="docs-support__spec">${shared}${runtimes}${rows
     .map(
       (row) =>
-        `<div class="docs-support__spec-row"><dt>${formatInline(row.label)}</dt>${row.values
-          .map(renderValue)
-          .join("")}</div>`
+        `<div class="docs-support__spec-row"${
+          row.values.length > 1 ? ' data-multi="true"' : ""
+        }><dt>${labelText(row.label)}</dt><dd>${renderValues(row.values)}</dd></div>`
     )
     .join("")}</dl>`
 }
 
-function renderRuntimeList(
-  runtimes: ReadonlyArray<RuntimeChip>,
-  label: string,
-  labelledBy = ""
-) {
+function renderRuntimeList(runtimes: ReadonlyArray<RuntimeChip>, labelledBy = "") {
   const labelAttr =
-    label !== ""
-      ? ` aria-label="${escapeHtml(label)}"`
-      : labelledBy !== ""
-        ? ` aria-labelledby="${escapeHtml(labelledBy)}"`
-        : ""
+    labelledBy === "" ? "" : ` aria-labelledby="${escapeHtml(labelledBy)}"`
 
   return `<ul class="docs-support__runtimes" role="list"${labelAttr}>${runtimes
     .map(
@@ -338,51 +388,57 @@ function renderRuntimeList(
     .join("")}</ul>`
 }
 
-function renderRuntimes(runtimes: ReadonlyArray<RuntimeChip>) {
-  return runtimes.length === 0 ? "" : renderRuntimeList(runtimes, "Runtimes")
-}
-
-function renderRuntimeRows(
-  id: string,
-  rows: ReadonlyArray<{
-    readonly label: string
-    readonly runtimes: ReadonlyArray<RuntimeChip>
-  }>
-) {
-  return `<section class="docs-support__group" aria-labelledby="support-${id}-runtimes">
-    ${groupHead(id, "runtimes", "Runtimes", "")}
-    <dl class="docs-support__rows">${rows
-      .map((row, index) => {
-        const labelId = `support-${id}-runtime-${index}`
-        return `<div class="docs-support__row"><dt id="${labelId}">${escapeHtml(
-          row.label
-        )}</dt><dd>${renderRuntimeList(row.runtimes, "", labelId)}</dd></div>`
-      })
-      .join("")}</dl>
-  </section>`
-}
-
 export function renderSupportBlock(id: string) {
   const view = supportView(id)
   const status = statusSlug(view.status)
   const groups: Array<string> = []
+  const scope = view.engines.length === 2 ? "both engines" : "all engines"
+  const hasSharedSpec = view.spec.some((row) =>
+    row.values.some((value) => value.label === "Both engines" || value.label === "All engines")
+  )
+  const sharedNote = hasSharedSpec
+    ? ` Values marked ${scope} apply to every listed engine.`
+    : ""
   const lead =
     view.kind === "database" && view.engines.length > 1
       ? `<p class="sr-only">Comparing ${view.engines
           .map((engine) => escapeHtml(engine))
-          .join(" and ")}. Values marked All engines apply to every listed engine.</p>`
+          .join(" and ")}.${sharedNote}</p>`
       : ""
 
-  if (view.runtimeRows.length > 0) {
-    groups.push(renderRuntimeRows(id, view.runtimeRows))
-  }
+  const statusLine = `<p class="docs-support__status" data-status="${status}">${glyph(
+    view.status
+  )}<span>${escapeHtml(view.status)}</span></p>
+  ${renderSpec(
+    id,
+    view.spec,
+    view.kind === "database" ? view.runtimes : [],
+    view.runtimeRows
+  )}`
 
   if (view.differences.length > 0) {
-    groups.push(renderRows(id, "differences", "Differences", view.differences))
+    groups.push(
+      renderRows(
+        id,
+        "differences",
+        "Differences",
+        view.differences,
+        countText(view.differences.length, "difference", "differences"),
+        "split"
+      )
+    )
   }
 
   if (view.limits.length > 0) {
-    groups.push(renderRows(id, "limits", "With limits", view.limits))
+    groups.push(
+      renderRows(
+        id,
+        "limits",
+        "With limits",
+        view.limits,
+        countText(view.limits.length, "limit", "limits")
+      )
+    )
   }
 
   if (view.unavailable.length > 0) {
@@ -429,6 +485,8 @@ export function renderSupportBlock(id: string) {
         "behavior",
         view.engines.length > 1 ? "Shared behavior" : "Behavior",
         view.behavior,
+        countText(view.behavior.length, "behavior", "behaviors"),
+        "stack",
         view.engines.length > 1 ? "These rows apply to every listed engine." : ""
       )
     )
@@ -450,13 +508,7 @@ export function renderSupportBlock(id: string) {
 
   return `<div class="docs-support" data-kind="${view.kind}" data-status="${status}">
     ${lead}
-    <div class="docs-support__head">
-      <p class="docs-support__status" data-status="${status}">${glyph(view.status)}<span>${escapeHtml(
-        view.status
-      )}</span></p>
-      ${renderRuntimes(view.runtimes)}
-      ${renderSpec(view.spec)}
-    </div>
+    ${statusLine}
     ${groups.join("")}
   </div>`
 }

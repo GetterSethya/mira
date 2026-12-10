@@ -2,7 +2,7 @@ Run SQLite as WebAssembly in the browser. The in-tab backend persists rows in OP
 
 ## At a glance
 
-- Browser only. Node and Bun are not supported. [Details](#support)
+- Browser only. Node and Bun are not supported. [Support details](#support)
 - One SQLite OPFS database can be open per origin, behind an origin-wide lock.
 - Rows persist in OPFS, or are lost on reload in memory mode; there is no export or import path.
 

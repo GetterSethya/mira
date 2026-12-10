@@ -2,7 +2,7 @@ Run the same Mira builder on Bun with native filesystem, HTTP, SQLite, hashing, 
 
 ## At a glance
 
-- Requires Bun 1.3.14 or newer, tested on 1.4.2, because `Bun.Image` backs the native thumbnail path. [Details](#moving-between-runtimes)
+- Requires Bun 1.3.14 or newer, tested on 1.4.2, because `Bun.Image` backs the native thumbnail path. [Moving between runtimes](#moving-between-runtimes)
 - Bun writes Argon2id passwords by default, so a Bun to Node move needs care before you switch.
 
 ## Quick start

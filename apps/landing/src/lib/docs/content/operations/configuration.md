@@ -2,7 +2,7 @@ Configure a Mira server from the builder and the seeded `_config` table. There i
 
 ## At a glance
 
-- Changes to `_config` apply after a restart, and the builder is the source of truth for storage and email. [Details](#config)
+- Changes to `_config` apply after a restart, and the builder is the source of truth for storage and email. [Configuration](#config)
 - `AppConfig` seeds `_config` on first boot, then reads it on every start. Existing rows win.
 - The dashboard can update `app_name`, `application_url`, `port`, and `log_retention_days`. It cannot change `jwt_secret`.
 
