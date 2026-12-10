@@ -37,7 +37,7 @@ The stored key is `<uuid>.<extension>`, or `.bin` when the type has no extension
 
 The multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB overhead plus the sum of each file field's max)`, with each file field defaulting to 8 MiB. At most 64 parts, non-file parts cap at 64 KiB, and a JSON body over 32 MiB is rejected before it is read. Over the budget or too many parts returns `413`; a bad field or a file over its own limit returns `422`.
 
-Choose the backend with `.storage(...)`: `LocalFileStorage({ directory: "./uploads" })` for disk, or `S3CompatibleStorage` for S3, MinIO, RustFS, or R2. Keys are opaque, and local storage confines them to its root. The [Storage](/docs/operations/storage/) page covers both backends.
+Choose the backend with `.storage(...)`: `LocalFileStorage({ directory: "./uploads" })` for disk, or `S3CompatibleStorage` for S3, MinIO, RustFS, or R2. Keys are opaque, and local storage confines them to its root. The [Storage](/docs/storage/) page covers both backends.
 
 ## Protected reads
 
@@ -54,7 +54,7 @@ curl -X POST http://localhost:8080/api/files/token \
 
 The response is `{ token, expiresAt }`. The token lasts five minutes, carries the collection in `filecol`, and still runs the record's `view` rule. Pass it as `?token=`: a missing, invalid, or cross-collection token returns `403`, and so does a collection without a view rule.
 
-Add `?thumb=200x200t` for a resized variant. Specs are `WxH`, `WxHt` for cover, `WxHb` for contain, and `WxHf` for fill; results cache at `_thumbs/<filename>/<spec>` and a resize failure serves the original. The [HTTP API](/docs/reference/http-api/) lists the route, and [Storage](/docs/operations/storage/) covers thumbnail support.
+Add `?thumb=200x200t` for a resized variant. Specs are `WxH`, `WxHt` for cover, `WxHb` for contain, and `WxHf` for fill; results cache at `_thumbs/<filename>/<spec>` and a resize failure serves the original. The [HTTP API](/docs/reference/http-api/) lists the route, and [Storage](/docs/storage/#thumbnails) covers thumbnail support.
 
 ## Browser differences
 
@@ -68,7 +68,7 @@ Render untrusted bytes on the page: an allowed image goes in an image element, t
 
 ## Continue
 
-- [Storage](/docs/operations/storage/): local disk, S3-compatible storage, and thumbnails.
+- [Storage](/docs/storage/): local disk, S3-compatible storage, and thumbnails.
 - [Writes and files](/docs/client-sdk/writes/): the client calls that upload and fetch.
 - [HTTP API](/docs/reference/http-api/): routes, upload limits, and status codes.
 - [Browser storage](/docs/runtime/browser/storage/): OPFS files, quotas, and eviction.
