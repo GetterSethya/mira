@@ -6,6 +6,8 @@
   import GitHubLink from '$lib/components/GitHubLink.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import DocsSearch from '$lib/docs/DocsSearch.svelte';
+  import DocsPageIcon from '$lib/docs/DocsPageIcon.svelte';
+  import { pageHeadingIcon } from '$lib/docs/icons';
   import { docsSections } from '$lib/docs/nav';
   import type { DocsPage } from '$lib/docs/nav';
 
@@ -114,6 +116,7 @@
 {#snippet navItems(pages: ReadonlyArray<DocsPage>, depth: number)}
   <ul class="docs-nav-list" class:nested={depth > 0}>
     {#each pages as item}
+      {@const brand = pageHeadingIcon(item.path)}
       <li class="docs-nav-item">
         <div class="docs-nav-row">
           <a
@@ -122,6 +125,9 @@
             class:active-section={depth === 0 && item.path === activeSection}
             onclick={close}
           >
+            {#if brand}
+              <DocsPageIcon name={brand} variant="nav" />
+            {/if}
             {item.title}
           </a>
           {#if item.children}

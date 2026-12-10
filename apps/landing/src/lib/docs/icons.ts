@@ -72,18 +72,9 @@ export function databaseBrand(name: string): { readonly brand: BrandName; readon
   return { brand: "postgres" }
 }
 
-export function pageBrand(path: string): BrandName {
-  if (path.startsWith("runtime/bun")) return "bun"
-  if (path.startsWith("runtime/browser")) return "chrome"
-  if (path.startsWith("database/libsql")) return "turso"
-  if (path.startsWith("database/sqlite")) return "sqlite"
-  if (path.startsWith("database/postgresql")) return "postgres"
-  if (path.startsWith("database/pglite")) return "pglite"
-  if (path.startsWith("database/mysql")) return "mysql"
-  return "readme"
-}
-
-export function pageHeadingIcon(path: string): BrandName | undefined {
+function brandForPath(path: string): BrandName | undefined {
+  if (path === "runtime" || path === "runtime/node") return "node"
+  if (path === "database") return "sqlite"
   if (path.startsWith("runtime/bun")) return "bun"
   if (path.startsWith("runtime/browser")) return "chrome"
   if (path.startsWith("database/libsql")) return "turso"
@@ -92,6 +83,14 @@ export function pageHeadingIcon(path: string): BrandName | undefined {
   if (path.startsWith("database/pglite")) return "pglite"
   if (path.startsWith("database/mysql")) return "mysql"
   return undefined
+}
+
+export function pageBrand(path: string): BrandName {
+  return brandForPath(path) ?? "readme"
+}
+
+export function pageHeadingIcon(path: string): BrandName | undefined {
+  return brandForPath(path)
 }
 
 export function renderBrandBadge(
