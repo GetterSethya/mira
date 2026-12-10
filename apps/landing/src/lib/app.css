@@ -33,6 +33,7 @@
 
   --accent-hover: #262626;
   --success: #15803d;
+  --warning: #b45309;
   --danger: #b91c1c;
 
   --font-mono:
@@ -106,6 +107,7 @@ html[data-theme="dark"] {
 
   --accent-hover: #e4e4e7;
   --success: #4ade80;
+  --warning: #fbbf24;
   --danger: #f87171;
 }
 

@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit"
 
 import { getContent } from "$lib/docs/content"
+import { pageBrand, pageHeadingIcon } from "$lib/docs/icons"
 import { depthForPath } from "$lib/docs/link-target"
 import { getHeadings, renderMarkdown } from "$lib/docs/markdown"
 import { docsPages, getBreadcrumbs, getDocsPage, getPrevNext } from "$lib/docs/nav"
@@ -21,9 +22,20 @@ export async function load({ params }) {
   const source = getContent(path)
   if (!source) throw error(404, "Not found")
 
-  const html = await renderMarkdown(source, { depth: depthForPath(path) })
+  const html = await renderMarkdown(source, {
+    depth: depthForPath(path),
+    glanceIcon: pageBrand(path)
+  })
   const headings = getHeadings(html)
   const { prev, next } = getPrevNext(path)
 
-  return { page, html, headings, prev, next, breadcrumbs: getBreadcrumbs(path) }
+  return {
+    page,
+    html,
+    headings,
+    prev,
+    next,
+    breadcrumbs: getBreadcrumbs(path),
+    icon: pageHeadingIcon(path)
+  }
 }
