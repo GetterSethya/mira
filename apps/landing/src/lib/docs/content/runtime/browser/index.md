@@ -47,6 +47,26 @@ Console telemetry is the default. To keep logs and spans across reloads, opt in 
 
 Chromium-only support is a documented limit, not a claim of cross-browser parity. Also not available in this slice: S3-compatible storage (`BrowserStorage` is OPFS-backed, or an in-memory tree in memory mode), thumbnails (the browser platform supplies the no-op thumbnail service, so original bytes are returned), SMTP and email-driven auth, the dashboard SPA and admin HTTP routes including `/api/_schema` and `/api/_telemetry/*`, and crons. One tab owns each database through its Web Lock and one tab owns each app id.
 
+## Support
+
+The browser is a limited runtime: the client SDK is supported, and the server surface is not. The table records what the in-tab backend provides.
+
+<!-- docs:matrix:start runtime-browser -->
+| Fact | Browser |
+| --- | --- |
+| Status | Limited |
+| Version | Chromium 121+, tested on 158 |
+| HTTP server | Not supported |
+| Storage | OPFS files, limited |
+| Thumbnails | Not supported |
+| SMTP email | Not supported |
+| Dashboard plugin | Not supported |
+| Auth flows and sessions | Bearer auth in-tab, no cookie sessions |
+| SQL database presets | SQLite WASM, PGlite (browser) |
+| Client SDK | Supported |
+| Persisted telemetry | Opt-in (OPFS/IndexedDB) |
+<!-- docs:matrix:end runtime-browser -->
+
 ## Security model
 
 The in-tab backend is a local-first runtime: the device user owns the data and the origin is the trust boundary. It is not a multi-tenant server, and it does not defend the user from code running in the same origin. Show a persistent banner that says so, and do not load untrusted scripts: this slice is for local-first apps, docs playgrounds, and test harnesses. The full threat model, CSP, and isolation options are on the [Browser security](/docs/runtime/browser/security/) page.

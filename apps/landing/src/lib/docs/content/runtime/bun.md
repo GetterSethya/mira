@@ -32,7 +32,7 @@ Mira.builder()
 
 Run it with `bun run src/index.ts`. `BunPlatform.runMain` hands the effect to `BunRuntime.runMain`, so `serve()` uses Bun signal and shutdown handling. `BunPlatform` checks `Bun.version` when the layer builds and fails with a clear error on older runtimes.
 
-## Import paths
+### Import paths
 
 | Import | Runtime |
 |---|---|
@@ -73,6 +73,27 @@ The Bun entry exports the same preset names as Node. See [SQLite and libSQL](/do
 Telemetry is driver-neutral on Bun: keep a dedicated telemetry database with `BunSqliteDatabase` (WAL, `synchronous=NORMAL`, `busy_timeout=5000`) or use shared storage when a second connection is impossible. Console telemetry is the default and has no SQLite dependency. Add `logCleanupCronDef` to `.crons([...])` to retain persisted logs and spans.
 
 The tested set is Bun 1.4.2 with `effect@4.0.0` and the 4.0.0 platform and SQL packages, `@libsql/client` 0.18.0, and `@electric-sql/pglite` 0.5.17. The supported floor is 1.3.14, declared in `engines.bun`.
+
+## Support
+
+Bun is a supported server runtime. The table records the floor, the tested set, and the capabilities `BunPlatform` provides.
+
+<!-- docs:matrix:start runtime-bun -->
+| Fact | Bun |
+| --- | --- |
+| Status | Supported |
+| Version | 1.3.14+, tested on 1.4.2 |
+| HTTP server | Supported |
+| Storage | Local and S3 |
+| Thumbnails | Supported |
+| SMTP email | Supported |
+| Dashboard plugin | Supported |
+| Auth flows and sessions | Supported |
+| SQL database presets | Supported |
+| Client SDK | Supported |
+| Persisted telemetry | Supported |
+| Databases | SQLite, libSQL / Turso, PostgreSQL, PGlite, MySQL 8.4+, MariaDB |
+<!-- docs:matrix:end runtime-bun -->
 
 ## Moving between runtimes
 

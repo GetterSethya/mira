@@ -15,6 +15,7 @@ export const disqualifiers: ReadonlyArray<DocsDisqualifier> = [
   { path: "runtime/browser/storage", anchor: "quotas-and-eviction" },
   { path: "runtime/browser/security", anchor: "security-model" },
   { path: "database", anchor: "choose-a-database" },
+  { path: "database/sqlite-wasm", anchor: "support" },
   { path: "database/pglite", anchor: "limits" },
   { path: "database/mysql", anchor: "roles-and-grants" },
   { path: "database/migrations", anchor: "destructive-work" },

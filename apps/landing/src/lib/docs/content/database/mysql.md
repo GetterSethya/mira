@@ -28,11 +28,31 @@ The URL is `Redacted` and is not logged. The preset parses the standard `mysql:/
 
 The preset validates the URL and `maxConnections` synchronously and runs a readiness probe that logs the engine version and database at boot, never credentials.
 
+## Support
+
+<!-- docs:matrix:start database-mysql -->
+| Fact | MySQL 8.4+ | MariaDB |
+| --- | --- | --- |
+| Status | Supported | Supported |
+| Node | Supported | Supported |
+| Bun | Supported | Supported |
+| Browser | Not supported | Not supported |
+| Tested | 8.4.13 tested; 8.4+ supported | 11.4.13 tested; 11.4.6+ supported |
+| Install | Bundled | Bundled |
+| Migrations at boot | Supported, statement model | Supported, statement model |
+| Shared telemetry | Supported | Supported |
+| Dedicated telemetry | Supported, separate database | Supported, separate database |
+| SQL rate-limit store | Supported, row-locked | Supported, row-locked |
+| Cursor `seqId` type | number, string above 2^53 | number, string above 2^53 |
+| Booleans | `0`/`1` | `0`/`1` |
+| Delete result | `affectedRows` | `affectedRows` |
+<!-- docs:matrix:end database-mysql -->
+
 ## Schema notes
 
 MySQL stores `seqId` as `BIGINT AUTO_INCREMENT`, booleans as `tinyint(1)`, `Field.number()` as `DOUBLE`, and timestamps as text. Keyed text is `VARCHAR(n)` with the binary `utf8mb4_0900_bin` collation. A `seqId` above 2^53 comes back as a decimal string; pass it back unchanged as a cursor.
 
-Deletes report the driver's `affectedRows`, not a `RETURNING` row, on both engines. Table, column, view, and index-field names over 64 code points fail preflight; generated index names are truncated with an FNV-1a suffix. Rate-limit buckets over 512 code points are rejected.
+Table, column, view, and index-field names over 64 code points fail preflight; generated index names are truncated with an FNV-1a suffix. Rate-limit buckets over 512 code points are rejected.
 
 ## Roles and grants
 
