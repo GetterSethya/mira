@@ -30,18 +30,13 @@ The Node entry point is the package root with `NodePlatform`. On Bun you swap th
 
 Node and Bun support SQLite, libSQL and Turso, PostgreSQL 15+, PGlite on PostgreSQL 18.7, MySQL 8.4+, and MariaDB 11.4.6+. The browser supports only the SQLite WASM presets (OPFS or memory) and the browser PGlite presets (IndexedDB or memory). PostgreSQL, MySQL and MariaDB drivers need a raw TCP and TLS socket, and the libSQL web client is remote-only, so none of them run in a tab. A browser database is origin-local and is not promised to open in Node or Bun, and there is no export or import path. See [Databases](/docs/database/) for the preset pages. Deno is not supported: there is no platform adapter, entry point, or CI job (#31).
 
-## Node quick start
+## Start on Node
 
-```install
-pnpm add @gettersethya/mira effect@4.0.0
-```
-
-Four builder steps are required before `build()` exists: `platform`, `database`, `storage`, and `collections`. Email, rate limits, rules bindings, crons, telemetry, CORS, and migration options are optional steps on the same builder.
-
-Auto-migration runs while the layer graph initializes, so the plan completes before the server binds. `serve()` accepts an optional `port` and `maxPortAttempts` (default 10). On a busy port it retries upward and reports the bound port to `AppConfig`, keeping `applicationUrl` accurate. There is no config file: `AppConfig` seeds a `_config` table on first boot, existing rows win, and the `jwt_secret` row is 48 random bytes as hex, persisted so tokens survive restarts.
+Node is the default server path, so start there unless you want a native Bun service or an in-tab app. The [Node runtime](/docs/runtime/node/) page owns the install, the builder shape, the SQLite preset, and what the Node platform provides.
 
 ## Continue
 
+- [Node runtime](/docs/runtime/node/): the default entry point, the Node SQLite preset, and password behavior when you move between runtimes.
 - [Bun runtime](/docs/runtime/bun/): the Bun entry point, native services, and password behavior when you move between runtimes.
 - [Browser runtime](/docs/runtime/browser/): how the in-tab backend works and what it cannot do.
 - [Databases](/docs/database/): SQLite and libSQL, PostgreSQL, PGlite, and MySQL presets for Node and Bun.
