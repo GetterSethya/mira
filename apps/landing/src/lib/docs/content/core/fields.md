@@ -16,7 +16,7 @@ Five families cover the builders. Every builder also takes the [common options](
 | [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
 | [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
 | [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` (320) |
-| [`Field.seqId`](#fieldseqid) | `integer`, monotonic | none |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
 
 ```ts
 const Articles = BaseCollection.define("articles", {
@@ -110,9 +110,9 @@ Note: `expand` joins on the target's `id`, so a relation to another field does n
 ### System
 
 ::: fields
-::: field Field.seqId()
+::: field Field.seqId(opts?)
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Options: none; no common option applies, and `error` is not accepted
+Options: `name` and `hidden` still apply; the other common options are ignored, and `error` is not accepted
 Example: `seqId: Field.integer().view()`
 Note: The example is the view mapping. `Field.seqId()` itself has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
 :::
@@ -159,7 +159,7 @@ Base and auth collections gain `id`, `seqId`, `created`, and `updated`. All four
 
 Every system field also carries `x-system: true`. `x-generated` is what excludes a property from the generated input schemas and triggers the rejection of a payload that sets it, so the server does not rely on a hardcoded name list. `x-hidden: true` marks a property that is stripped from non-admin responses, such as auth `password` and the injected `seqId`.
 
-Auth collections add `email`, `password`, and `emailVerified`. View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
+Auth collections add `email`, `password`, and `emailVerified`; those carry `x-system` but not `x-generated`, and `emailVerified` serializes `default: false`. View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
 
 ## View fields
 
