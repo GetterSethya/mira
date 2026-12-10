@@ -2,7 +2,7 @@ Run the same Mira builder on Bun with native filesystem, HTTP, SQLite, hashing, 
 
 ## At a glance
 
-- Requires Bun 1.3.14 or newer, tested on 1.4.2, because `Bun.Image` backs the native thumbnail path. [Details](#moving-between-runtimes)
+- Requires Bun 1.3.14 or newer, tested on 1.4.2, because `Bun.Image` backs the native thumbnail path. [Moving between runtimes](#moving-between-runtimes)
 - Bun writes Argon2id passwords by default, so a Bun to Node move needs care before you switch.
 
 ## Quick start
@@ -76,24 +76,8 @@ The tested set is Bun 1.4.2 with `effect@4.0.0` and the 4.0.0 platform and SQL p
 
 ## Support
 
-Bun is a supported server runtime. The table records the floor, the tested set, and the capabilities `BunPlatform` provides.
-
-<!-- docs:matrix:start runtime-bun -->
-| Fact | Bun |
-| --- | --- |
-| Status | Supported |
-| Version | 1.3.14+, tested on 1.4.2 |
-| HTTP server | Supported |
-| Storage | Local and S3 |
-| Thumbnails | Supported |
-| SMTP email | Supported |
-| Dashboard plugin | Supported |
-| Auth flows and sessions | Supported |
-| SQL database presets | Supported |
-| Client SDK | Supported |
-| Persisted telemetry | Supported |
-| Databases | SQLite, libSQL / Turso, PostgreSQL, PGlite, MySQL 8.4+, MariaDB |
-<!-- docs:matrix:end runtime-bun -->
+::: support runtime-bun
+:::
 
 ## Moving between runtimes
 

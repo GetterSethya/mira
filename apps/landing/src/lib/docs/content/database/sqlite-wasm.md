@@ -2,7 +2,7 @@ Run SQLite as WebAssembly in the browser. The in-tab backend persists rows in OP
 
 ## At a glance
 
-- Browser only. Node and Bun are not supported. [Details](#support)
+- Browser only. Node and Bun are not supported. [Support details](#support)
 - One SQLite OPFS database can be open per origin, behind an origin-wide lock.
 - Rows persist in OPFS, or are lost on reload in memory mode; there is no export or import path.
 
@@ -47,25 +47,8 @@ Schema changes use the same migrator and the SQLite table-rebuild path. [Browser
 
 ## Support
 
-The Limited status reflects the one-open-database-per-origin lock and the missing export path; the browser runtime itself is supported.
-
-<!-- docs:matrix:start database-sqlite-wasm -->
-| Fact | SQLite WASM |
-| --- | --- |
-| Status | Limited |
-| Node | Not supported |
-| Bun | Not supported |
-| Browser | Supported |
-| Tested | `@effect/sql-sqlite-wasm` 4.0.0; Chrome 158; OPFS |
-| Install | Browser-only peers + WASM assets |
-| Migrations at boot | Supported, table rebuild |
-| Shared telemetry | Supported |
-| Dedicated telemetry | Not supported |
-| SQL rate-limit store | Supported, single process |
-| Cursor `seqId` type | number |
-| Booleans | `0`/`1` |
-| Delete result | `RETURNING` |
-<!-- docs:matrix:end database-sqlite-wasm -->
+::: support database-sqlite-wasm
+:::
 
 ## Continue
 

@@ -13,6 +13,10 @@ const contentMap = await import(
 const details = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
 const headingsModule = await import(new URL("../src/lib/docs/headings.ts", import.meta.url).href)
 const linkTarget = await import(new URL("../src/lib/docs/link-target.ts", import.meta.url).href)
+const supportModule = await import(
+  new URL("../src/lib/docs/support-plugin.ts", import.meta.url).href
+)
+const supportData = await import(new URL("../src/lib/docs/support.ts", import.meta.url).href)
 
 const {
   atAGlanceSection,
@@ -25,7 +29,8 @@ const {
 } = checkRules
 const { contentKeyToPath, findContentOverlap, resolveContentKey } = contentMap
 const { detailsPlugin, findUnclosedDetails } = details
-const { headingIds, slugify } = headingsModule
+const { supportPlugin } = supportModule
+const { headingIds, getHeadings, slugify } = headingsModule
 const { depthForPath, rewriteHref } = linkTarget
 
 function assert(condition: boolean, message: string) {
@@ -42,6 +47,7 @@ function renderer() {
   const md = new MarkdownIt({ html: false, linkify: true })
   md.use(anchor, { slugify })
   md.use(detailsPlugin)
+  md.use(supportPlugin)
   return md
 }
 
@@ -94,6 +100,19 @@ const renderedIds = [...renderer().render(headingSource).matchAll(/<h2 id="([^"]
 )
 assertEqual(renderedIds.join(","), expectedIds.join(","), "heading ids match the renderer")
 
+assertEqual(
+  getHeadings('<h3 id="skip" data-toc="skip">Skip</h3><h2 id="keep">Keep</h2>')
+    .map((heading) => heading.id)
+    .join(","),
+  "keep",
+  "data-toc skip is excluded from the TOC"
+)
+assertEqual(
+  getHeadings('<h3 class="x" id="order">Order</h3>')[0]?.id,
+  "order",
+  "heading ids parse after other attributes"
+)
+
 // Details block
 const detailsMd = renderer()
 const detailsHtml = detailsMd.render("::: details More\n\nHidden body.\n\n:::")
@@ -105,6 +124,94 @@ assertEqual(findUnclosedDetails("::: details More\n\nbody\n\n:::"), null, "close
 assert(
   !detailsMd.render("::: details More\n\nbody").includes("<details"),
   "unclosed details is not rendered"
+)
+
+// Support section
+const supportHtml = renderer().render("::: support runtime-bun\n:::")
+assert(supportHtml.includes('class="docs-support"'), "support block renders a section")
+assert(supportHtml.includes('class="docs-support__status"'), "support block renders a verdict line")
+assert(supportHtml.includes('class="docs-support__spec"'), "support block renders an inline spec")
+assert(!supportHtml.includes("<section"), "support block uses div groups, not landmarks")
+assert(!supportHtml.includes("docs-support__value-label"), "support values have no label span")
+assert(supportHtml.includes("Also supported"), "support block renders common facts")
+assert(supportHtml.includes("Databases"), "support block renders the database list")
+assert(!supportHtml.includes("<table"), "support block renders no table")
+assert(!supportHtml.includes("::: support"), "support block consumes the directive")
+
+const sqliteSupport = renderer().render("::: support database-sqlite-libsql\n:::")
+assert(sqliteSupport.includes("Shared behavior"), "two-engine support renders shared behavior")
+assert(sqliteSupport.includes("Also supported"), "quiet database group has a clear title")
+assert(
+  sqliteSupport.includes("Values marked both engines apply to every listed engine"),
+  "lead pins the shared-scope wording"
+)
+assert(sqliteSupport.includes("(both engines)"), "shared values carry a visible scope")
+assert(sqliteSupport.includes("On every listed engine."), "fully supported rows name their scope")
+assert(
+  !sqliteSupport.includes("<dt>Shared telemetry</dt>"),
+  "fully supported rows are not repeated in behavior"
+)
+assert(
+  (sqliteSupport.match(/both engines/g) ?? []).length <= 2,
+  "identical behavior is not reprinted with an engine label"
+)
+assert(
+  !sqliteSupport.includes("aria-describedby"),
+  "scope notes are read once in document order"
+)
+assert(
+  sqliteSupport.includes('id="support-database-sqlite-libsql-supported-note"'),
+  "quiet group scope note has an id"
+)
+assert(
+  sqliteSupport.includes('id="support-database-sqlite-libsql-behavior-note"'),
+  "shared behavior scope note has an id"
+)
+assert(sqliteSupport.includes('role="group"'), "group headings name their div")
+const sqliteText = supportData.supportPlainText("database-sqlite-libsql")
+assert(
+  sqliteText.includes("Also supported on every listed engine"),
+  "search text matches the quiet group scope"
+)
+assert(sqliteText.includes("Shared telemetry"), "search text keeps supported behavior facts")
+const pgliteText = supportData.supportPlainText("database-pglite")
+assert(pgliteText.includes("PGlite runtimes"), "search text keeps per-preset runtimes")
+
+assert(!sqliteSupport.includes("<table"), "two-engine support renders no table")
+
+const pgliteSupport = renderer().render("::: support database-pglite\n:::")
+assert(pgliteSupport.includes("Differences"), "differing database behavior is singled out")
+assert(pgliteSupport.includes('data-layout="split"'), "differences split into engine columns")
+assert(!pgliteSupport.includes("<section"), "pglite groups are divs, not landmarks")
+assert(
+  pgliteSupport.includes('class="docs-support__count" aria-hidden="true"'),
+  "group counts are hidden from assistive tech"
+)
+assert(
+  !pgliteSupport.includes("Values marked both engines"),
+  "pglite lead does not promise shared markings"
+)
+assert(
+  pgliteSupport.includes(">Dedicated telemetry<span"),
+  "the differing row stays in the behavior list"
+)
+assert(pgliteSupport.includes(">PGlite<span"), "the first engine is a real dt")
+assert(
+  pgliteSupport.includes(">PGlite (browser)<span"),
+  "the browser engine is a real dt"
+)
+assert(pgliteSupport.includes('class="docs-support__separator"'), "labels use a real separator")
+assert(
+  pgliteSupport.includes('id="support-database-pglite-runtime-0"'),
+  "the server preset labels its runtime row"
+)
+assert(
+  pgliteSupport.includes('aria-labelledby="support-database-pglite-runtime-0"'),
+  "the server runtime list is named by its row label"
+)
+assert(
+  pgliteSupport.includes('id="support-database-pglite-runtime-1"'),
+  "the browser preset labels its runtime row"
 )
 
 // Check predicates

@@ -2,7 +2,7 @@ Pick the database your app runs on, then pass one preset to `.database(...)`. Th
 
 ## At a glance
 
-- PGlite is single-writer. MySQL and MariaDB need 8.4+ and 11.4.6+. Browser presets are limited. [Details](#choose-a-database)
+- PGlite is single-writer. MySQL and MariaDB need 8.4+ and 11.4.6+. Browser presets are limited. [Choose a database](#choose-a-database)
 - Every server backend except PGlite is bundled with `@gettersethya/mira`.
 
 ## Choose a database

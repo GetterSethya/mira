@@ -3,8 +3,11 @@ import anchor from "markdown-it-anchor"
 
 import { DOC_DARK_THEME, DOC_LIGHT_THEME, getHighlighter } from "$lib/highlight"
 import { detailsPlugin } from "./details.ts"
-import { slugify } from "./headings.ts"
+import { getHeadings, slugify } from "./headings.ts"
 import { rewriteHref } from "./link-target.ts"
+import { supportPlugin } from "./support-plugin.ts"
+
+export { getHeadings }
 
 const supportedLanguages = new Set([
   "ts",
@@ -44,26 +47,6 @@ function normalizeLanguage(language: string) {
   if (name === "js") return "ts"
 
   return supportedLanguages.has(name) ? name : "text"
-}
-
-export function getHeadings(html: string) {
-  const headings: Array<{ id: string; text: string; level: number }> = []
-  const pattern = /<h([23])\s+id="([^"]+)"[^>]*>(.*?)<\/h\1>/gs
-
-  for (const match of html.matchAll(pattern)) {
-    const text = match[3]
-      .replace(/<[^>]*>/g, "")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .trim()
-
-    if (text) headings.push({ id: match[2], text, level: Number(match[1]) })
-  }
-
-  return headings
 }
 
 function packageManagerLine(line: string, manager: (typeof packageManagers)[number]) {
@@ -165,6 +148,7 @@ async function makeRenderer(anchorPrefix: string, depth: number | undefined) {
   })
 
   md.use(detailsPlugin)
+  md.use(supportPlugin)
 
   // The TypeDoc site under /api/ is copied as a static asset, not a SvelteKit
   // route. Mark those links as external so the prerender crawler does not try

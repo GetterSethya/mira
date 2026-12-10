@@ -329,9 +329,14 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 - **Per-page support matrices.** The standalone Reference / Support matrix page
   is gone. Each runtime and database preset page now carries its own `## Support`
-  table, rendered from one source list, and the database index links SQLite
+  block, rendered from one source list, and the database index links SQLite
   WASM to a new browser-only page. The old `/docs/reference/support-matrix/`
   URL is removed without a redirect.
+
+- **Support ledger.** The `## Support` block is now a status ledger rendered by
+  a markdown-it container: a verdict strip, computed common and exception
+  groups, and a behavior section for databases. The generated tables and the
+  byte-parity check are replaced by a directive check and a renderer fixture.
 
 - **Task-first docs tree.** The landing docs move from 16 flat pages to 38
   nested pages in ten sections: Getting started, Core concepts, Runtime,

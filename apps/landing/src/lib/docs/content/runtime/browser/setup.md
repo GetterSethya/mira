@@ -2,7 +2,7 @@ Wire the browser entry points, workers, and WASM assets so the page can boot the
 
 ## At a glance
 
-- The browser entry is driver-free: install either the SQLite WASM adapter or the PGlite adapter, not both. [Details](#worker-and-wasm-assets)
+- The browser entry is driver-free: install either the SQLite WASM adapter or the PGlite adapter, not both. [Worker and WASM assets](#worker-and-wasm-assets)
 - Never import the package root or the Bun entry in browser code; they carry the Node or Bun platform and server presets.
 
 ## Worker and WASM assets

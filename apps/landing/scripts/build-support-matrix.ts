@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 
 const landingRoot = join(import.meta.dirname, "..")
@@ -6,21 +6,14 @@ const repoRoot = join(landingRoot, "../..")
 const contentRoot = join(landingRoot, "src/lib/docs/content")
 
 const matrix = await import(new URL("../src/lib/docs/support-matrix.ts", import.meta.url).href)
-const markers = await import(new URL("../src/lib/docs/support-blocks.ts", import.meta.url).href)
 
-const {
-  databaseFeatures,
-  databases,
-  runtimeFeatures,
-  runtimes,
-  supportBlocks
-} = matrix
-const { supportMarkerEnd, supportMarkerIds, supportMarkerStart } = markers
+const { databaseFeatures, databases, runtimeFeatures, runtimes, supportBlocks } = matrix
 
 const packageText = readFileSync(join(repoRoot, "packages/mira/package.json"), "utf8")
 const ciText = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8")
 const evidenceText = `${packageText}\n${ciText}`
 const errors: Array<string> = []
+const directivePattern = /^:::\s*support\s+([a-z0-9-]+)\s*$/
 
 for (const row of databases) {
   for (const dependency of row.packages) {
@@ -66,6 +59,12 @@ for (const feature of runtimeFeatures) {
       errors.push(`${feature.feature}: unknown runtime cell "${name}"`)
     }
   }
+
+  for (const row of runtimes) {
+    if (feature.cells[row.name] === undefined) {
+      errors.push(`${feature.feature}: missing cell for ${row.name}`)
+    }
+  }
 }
 
 for (const feature of databaseFeatures) {
@@ -87,6 +86,34 @@ if (sqliteWasm === undefined || sqliteWasm.browser !== "Supported") {
   errors.push("SQLite WASM must list Browser as Supported after #39 ships")
 }
 
+const runtimeNames = new Set<string>()
+for (const row of runtimes) {
+  if (runtimeNames.has(row.name)) errors.push(`duplicate runtime name: ${row.name}`)
+  runtimeNames.add(row.name)
+}
+
+const databaseNames = new Set<string>()
+for (const row of databases) {
+  if (databaseNames.has(row.name)) errors.push(`duplicate database name: ${row.name}`)
+  databaseNames.add(row.name)
+}
+
+const runtimeFeatureNames = new Set<string>()
+for (const feature of runtimeFeatures) {
+  if (runtimeFeatureNames.has(feature.feature)) {
+    errors.push(`duplicate runtime feature: ${feature.feature}`)
+  }
+  runtimeFeatureNames.add(feature.feature)
+}
+
+const databaseFeatureNames = new Set<string>()
+for (const feature of databaseFeatures) {
+  if (databaseFeatureNames.has(feature.feature)) {
+    errors.push(`duplicate database feature: ${feature.feature}`)
+  }
+  databaseFeatureNames.add(feature.feature)
+}
+
 function listMarkdown(dir: string): Array<string> {
   const files: Array<string> = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -97,16 +124,19 @@ function listMarkdown(dir: string): Array<string> {
   return files
 }
 
+function readContent(file: string) {
+  return readFileSync(join(contentRoot, file), "utf8").replace(/\r\n/g, "\n")
+}
+
 const blockFileById = new Map<string, string>()
+const usedDatabases: Array<string> = []
+
 for (const block of supportBlocks) {
   if (blockFileById.has(block.id)) {
     errors.push(`duplicate support block id: ${block.id}`)
   }
   blockFileById.set(block.id, block.file)
-}
 
-const usedDatabases: Array<string> = []
-for (const block of supportBlocks) {
   if ("databases" in block) {
     if (block.databases.length === 0) {
       errors.push(`${block.id}: a database block needs at least one database`)
@@ -132,112 +162,68 @@ for (const row of databases) {
   }
 }
 
-function readContent(file: string) {
-  return readFileSync(join(contentRoot, file), "utf8").replace(/\r\n/g, "\n")
-}
+for (const block of supportBlocks) {
+  if (!("databases" in block)) continue
 
-function blockRegion(source: string, id: string, rendered: string) {
-  const start = supportMarkerStart(id)
-  const end = supportMarkerEnd(id)
-  const startAt = source.indexOf(start)
-  const endAt = source.indexOf(end)
-
-  if (startAt === -1 || endAt === -1 || endAt < startAt) return null
-  if (source.indexOf(start, startAt + start.length) !== -1) return null
-  if (source.indexOf(end, endAt + end.length) !== -1) return null
-
-  return {
-    bodyStart: startAt + start.length,
-    endAt,
-    expected: `\n${rendered}\n`
+  const statuses = block.databases.map(
+    (name) => databases.find((row) => row.name === name)?.status
+  )
+  if (new Set(statuses).size > 1) {
+    errors.push(`${block.id}: database rows have mixed statuses; aggregate explicitly`)
   }
 }
 
-const stale: Array<string> = []
-const changed = new Map<string, string>()
-const blocksByFile = new Map<string, Array<(typeof supportBlocks)[number]>>()
-
 for (const block of supportBlocks) {
-  const blocks = blocksByFile.get(block.file) ?? []
-  blocks.push(block)
-  blocksByFile.set(block.file, blocks)
-}
-
-for (const [file, blocks] of blocksByFile) {
-  const path = join(contentRoot, file)
+  const path = join(contentRoot, block.file)
 
   if (!existsSync(path)) {
-    errors.push(`${file}: missing support block page`)
+    errors.push(`${block.id}: missing ${block.file}`)
     continue
   }
 
-  const source = readContent(file)
-  const regions: Array<{ bodyStart: number; endAt: number; expected: string; id: string }> = []
+  const lines = readContent(block.file).split("\n")
+  const ids = lines
+    .map((line) => directivePattern.exec(line.trim())?.[1])
+    .filter((id): id is string => id !== undefined)
+  const count = ids.filter((id) => id === block.id).length
 
-  for (const block of blocks) {
-    const region = blockRegion(source, block.id, block.render())
-
-    if (region === null) {
-      errors.push(
-        `${block.id}: ${file} needs one ${supportMarkerStart(block.id)} and ${supportMarkerEnd(block.id)} pair`
-      )
-      continue
-    }
-
-    regions.push({ ...region, id: block.id })
+  if (count !== 1) {
+    errors.push(`${block.id}: ${block.file} needs exactly one ::: support ${block.id} directive, found ${count}`)
+    continue
   }
 
-  if (regions.length !== blocks.length) continue
+  const heading = lines.findIndex((line) => /^##\s+Support\s*$/.test(line))
+  const start = lines.findIndex((line) => directivePattern.exec(line.trim())?.[1] === block.id)
 
-  regions.sort((a, b) => a.bodyStart - b.bodyStart)
-
-  let cursor = 0
-  let next = ""
-  let staleInFile = false
-  let valid = true
-
-  for (const region of regions) {
-    if (region.bodyStart < cursor) {
-      errors.push(`${file}: support block ${region.id} overlaps the previous block`)
-      valid = false
-      break
-    }
-
-    if (source.slice(region.bodyStart, region.endAt) !== region.expected) staleInFile = true
-    next += source.slice(cursor, region.bodyStart) + region.expected
-    cursor = region.endAt
+  if (heading === -1) {
+    errors.push(`${block.file}: missing a ## Support heading`)
+  } else if (start !== -1 && start < heading) {
+    errors.push(`${block.id}: the support directive must follow the ## Support heading`)
   }
 
-  if (!valid) continue
+  let end = start + 1
+  while (end < lines.length && (lines[end] ?? "").trim() !== ":::") end++
 
-  next += source.slice(cursor)
-
-  if (staleInFile) {
-    stale.push(file)
-    changed.set(file, next)
+  if (end >= lines.length) {
+    errors.push(`${block.id}: missing closing ::: in ${block.file}`)
+  } else if (lines.slice(start + 1, end).some((line) => line.trim() !== "")) {
+    errors.push(`${block.id}: the support directive body in ${block.file} must be empty`)
   }
 }
 
 for (const file of listMarkdown(contentRoot)) {
   const key = relative(contentRoot, file).split(sep).join("/")
-  const source = readFileSync(file, "utf8").replace(/\r\n/g, "\n")
-  const ids: Array<string> = supportMarkerIds(source)
-  const uniqueIds: Array<string> = []
+  const lines = readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n")
 
-  for (const id of ids) {
-    if (!uniqueIds.includes(id)) uniqueIds.push(id)
-  }
+  for (const line of lines) {
+    const id = directivePattern.exec(line.trim())?.[1]
+    if (id === undefined) continue
 
-  for (const id of uniqueIds) {
     const owner = blockFileById.get(id)
     if (owner === undefined) {
-      errors.push(`${key}: unknown support block marker ${id}`)
+      errors.push(`${key}: unknown support directive ${id}`)
     } else if (owner !== key) {
-      errors.push(`${key}: support block marker ${id} belongs in ${owner}`)
-    }
-
-    if (ids.filter((candidate) => candidate === id).length !== 2) {
-      errors.push(`${key}: support block marker ${id} needs exactly one start and one end`)
+      errors.push(`${key}: support directive ${id} belongs in ${owner}`)
     }
   }
 }
@@ -247,25 +233,6 @@ if (errors.length > 0) {
   process.exit(1)
 }
 
-if (process.argv.includes("--check")) {
-  if (stale.length > 0) {
-    for (const file of stale) {
-      console.error(
-        `src/lib/docs/content/${file} is stale; run pnpm --filter @gettersethya/mira-landing docs:matrix`
-      )
-    }
-    process.exit(1)
-  }
-
-  console.log(
-    `support blocks ok: ${supportBlocks.length} blocks across ${new Set(supportBlocks.map((block) => block.file)).size} pages`
-  )
-} else {
-  for (const [file, source] of changed) {
-    writeFileSync(join(contentRoot, file), source)
-  }
-
-  console.log(
-    `support blocks written: ${supportBlocks.length} blocks across ${new Set(supportBlocks.map((block) => block.file)).size} pages`
-  )
-}
+console.log(
+  `support blocks ok: ${supportBlocks.length} blocks across ${new Set(supportBlocks.map((block) => block.file)).size} pages`
+)

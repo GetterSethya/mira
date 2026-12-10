@@ -2,7 +2,7 @@ Install Mira, write one `server.ts` file, and run a server that answers list and
 
 ## At a glance
 
-- Requires Node 20+ or Bun 1.3.14+. The default path uses Node 24 and SQLite. [Details](#before-you-start)
+- Requires Node 20+ or Bun 1.3.14+. The default path uses Node 24 and SQLite. [Before you start](#before-you-start)
 
 ## Before you start
 

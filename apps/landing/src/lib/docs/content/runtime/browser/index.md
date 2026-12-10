@@ -3,7 +3,7 @@ Run a Mira app inside one Chromium tab with the same collections, rules, migrati
 ## At a glance
 
 - Chromium 121+ is the policy floor and Chrome 158 is the tested build; Firefox and Safari are not supported in this slice.
-- There is no `serve()`, no Service Worker, and no `HttpOnly` cookie, and the origin is the trust boundary. [Details](#security-model)
+- There is no `serve()`, no Service Worker, and no `HttpOnly` cookie, and the origin is the trust boundary. [Security model](#security-model)
 
 ## What the in-tab backend is
 
@@ -49,23 +49,8 @@ Chromium-only support is a documented limit, not a claim of cross-browser parity
 
 ## Support
 
-The browser is a limited runtime: the client SDK is supported, and the server surface is not. The table records what the in-tab backend provides.
-
-<!-- docs:matrix:start runtime-browser -->
-| Fact | Browser |
-| --- | --- |
-| Status | Limited |
-| Version | Chromium 121+, tested on 158 |
-| HTTP server | Not supported |
-| Storage | OPFS files, limited |
-| Thumbnails | Not supported |
-| SMTP email | Not supported |
-| Dashboard plugin | Not supported |
-| Auth flows and sessions | Bearer auth in-tab, no cookie sessions |
-| SQL database presets | SQLite WASM, PGlite (browser) |
-| Client SDK | Supported |
-| Persisted telemetry | Opt-in (OPFS/IndexedDB) |
-<!-- docs:matrix:end runtime-browser -->
+::: support runtime-browser
+:::
 
 ## Security model
 

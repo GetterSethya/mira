@@ -43,29 +43,14 @@ A remote URL with `synchronous`, a remote URL with `syncUrl`, or a plain local U
 
 ## Support
 
-<!-- docs:matrix:start database-sqlite-libsql -->
-| Fact | SQLite | libSQL / Turso |
-| --- | --- | --- |
-| Status | Supported | Supported |
-| Node | Supported | Supported |
-| Bun | Supported | Supported |
-| Browser | Not supported | Not supported |
-| Tested | Bundled; tested on Node 24 and Bun 1.4.2 | `@libsql/client` 0.18.0; sqld v0.24.33 |
-| Install | Bundled | Bundled |
-| Migrations at boot | Supported, table rebuild | Supported, table rebuild |
-| Shared telemetry | Supported | Supported |
-| Dedicated telemetry | Supported | Supported |
-| SQL rate-limit store | Supported, single node | Supported, single node |
-| Cursor `seqId` type | number | number |
-| Booleans | `0`/`1` | `0`/`1` |
-| Delete result | `RETURNING` | `RETURNING` |
-<!-- docs:matrix:end database-sqlite-libsql -->
+::: support database-sqlite-libsql
+:::
 
 ## Pragmas and limits
 
 Local libSQL applies WAL, an optional `synchronous` mode, `busy_timeout=5000`, and `foreign_keys=OFF`. Remote libSQL applies no writable pragmas because sqld rejects them.
 
-The support table records the boolean, cursor, delete-result, and rate-limit behavior. The write transaction serializes its own DDL, so run migrations on one instance or as a deploy step for a remote deployment.
+The support block records the boolean, cursor, delete-result, and rate-limit behavior. The write transaction serializes its own DDL, so run migrations on one instance or as a deploy step for a remote deployment.
 
 A table change rebuilds the table instead of altering it in place, and a rebuild that would break an untracked dependent view fails preflight. The [migrations page](/docs/database/migrations/) owns the step order, the destructive gate, and the view probes.
 

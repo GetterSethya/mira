@@ -2,7 +2,7 @@ Pick the runtime your app process runs in before you wire a database or storage 
 
 ## At a glance
 
-- Node 20+ (tested on 24) is the default server path, and Bun 1.3.14+ (tested on 1.4.2) runs the same builder with native services. [Details](#choose-a-runtime)
+- Node 20+ (tested on 24) is the default server path, and Bun 1.3.14+ (tested on 1.4.2) runs the same builder with native services. [Choose a runtime](#choose-a-runtime)
 - The browser runtime is Limited and Chromium-only, with no port, no network listener, and the origin as the trust boundary.
 
 ## Choose a runtime

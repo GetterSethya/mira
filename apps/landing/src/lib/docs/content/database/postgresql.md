@@ -23,23 +23,8 @@ The preset runs `SELECT 1` at boot, so a malformed URL, bad password, refused TL
 
 ## Support
 
-<!-- docs:matrix:start database-postgresql -->
-| Fact | PostgreSQL |
-| --- | --- |
-| Status | Supported |
-| Node | Supported |
-| Bun | Supported |
-| Browser | Not supported |
-| Tested | 15+ policy; tested on 17.12 and 18.7 |
-| Install | Bundled |
-| Migrations at boot | Supported, transactional |
-| Shared telemetry | Supported |
-| Dedicated telemetry | Supported, separate database |
-| SQL rate-limit store | Supported, row-locked |
-| Cursor `seqId` type | decimal string |
-| Booleans | native `BOOLEAN` |
-| Delete result | `RETURNING` |
-<!-- docs:matrix:end database-postgresql -->
+::: support database-postgresql
+:::
 
 ## Schema notes
 

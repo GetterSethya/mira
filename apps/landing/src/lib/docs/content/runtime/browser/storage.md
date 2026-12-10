@@ -2,7 +2,7 @@ Persist the in-tab database and files in OPFS or IndexedDB, and recover when the
 
 ## At a glance
 
-- SQLite WASM persists in OPFS and PGlite persists rows in IndexedDB; memory presets lose rows and files on reload. [Details](#quotas-and-eviction)
+- SQLite WASM persists in OPFS and PGlite persists rows in IndexedDB; memory presets lose rows and files on reload. [Quotas and eviction](#quotas-and-eviction)
 - Files always live in OPFS under `files/<appId>/`, with a 32 MiB per-app budget and an explicit clear recovery.
 
 ## Persist the database

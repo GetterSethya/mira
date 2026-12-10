@@ -4,6 +4,7 @@ export interface RuntimeRow {
   readonly name: string
   readonly status: SupportLevel
   readonly version: string
+  readonly tested: string
   readonly evidence: ReadonlyArray<string>
 }
 
@@ -26,23 +27,36 @@ export interface FeatureRow {
   readonly cells: Readonly<Record<string, string>>
 }
 
+export type RuntimeFeatureCell = {
+  readonly status: SupportLevel
+  readonly detail?: string
+}
+
+export interface RuntimeFeatureRow {
+  readonly feature: string
+  readonly cells: Readonly<Record<string, RuntimeFeatureCell>>
+}
+
 export const runtimes: ReadonlyArray<RuntimeRow> = [
   {
     name: "Node.js",
     status: "Supported",
-    version: "20+, tested on 24",
+    version: "20+",
+    tested: "Node 24",
     evidence: ["24"]
   },
   {
     name: "Bun",
     status: "Supported",
-    version: "1.3.14+, tested on 1.4.2",
+    version: "1.3.14+",
+    tested: "Bun 1.4.2",
     evidence: ["1.4.2"]
   },
   {
     name: "Browser",
     status: "Limited",
-    version: "Chromium 121+, tested on 158",
+    version: "Chromium 121+",
+    tested: "Chrome 158",
     evidence: []
   }
 ]
@@ -148,77 +162,69 @@ export const databases: ReadonlyArray<DatabaseRow> = [
   }
 ]
 
-export const runtimeFeatures: ReadonlyArray<FeatureRow> = [
+export const runtimeFeatures: ReadonlyArray<RuntimeFeatureRow> = [
   {
     feature: "HTTP server",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Not supported"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Not supported" }
     }
   },
   {
     feature: "Storage",
     cells: {
-      "Node.js": "Local and S3",
-      Bun: "Local and S3",
-      Browser: "OPFS files, limited"
+      "Node.js": { status: "Supported", detail: "Local and S3" },
+      Bun: { status: "Supported", detail: "Local and S3" },
+      Browser: { status: "Limited", detail: "OPFS files" }
     }
   },
   {
     feature: "Thumbnails",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Not supported"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Not supported" }
     }
   },
   {
     feature: "SMTP email",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Not supported"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Not supported" }
     }
   },
   {
     feature: "Dashboard plugin",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Not supported"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Not supported" }
     }
   },
   {
     feature: "Auth flows and sessions",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Bearer auth in-tab, no cookie sessions"
-    }
-  },
-  {
-    feature: "SQL database presets",
-    cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "SQLite WASM, PGlite (browser)"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Limited", detail: "Bearer auth in-tab, no cookie sessions" }
     }
   },
   {
     feature: "Client SDK",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Supported"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Supported" }
     }
   },
   {
     feature: "Persisted telemetry",
     cells: {
-      "Node.js": "Supported",
-      Bun: "Supported",
-      Browser: "Opt-in (OPFS/IndexedDB)"
+      "Node.js": { status: "Supported" },
+      Bun: { status: "Supported" },
+      Browser: { status: "Limited", detail: "Opt-in (OPFS/IndexedDB)" }
     }
   }
 ]
@@ -321,135 +327,50 @@ export interface RuntimeSupportBlock {
   readonly id: string
   readonly file: string
   readonly runtime: string
-  readonly render: () => string
 }
 
 export interface DatabaseSupportBlock {
   readonly id: string
   readonly file: string
   readonly databases: ReadonlyArray<string>
-  readonly render: () => string
 }
 
 export type SupportBlock = RuntimeSupportBlock | DatabaseSupportBlock
-
-type DatabaseColumn = {
-  readonly name: string
-  readonly label: string
-}
-
-const table = (headers: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<string>>) =>
-  [
-    `| ${headers.join(" | ")} |`,
-    `| ${headers.map(() => "---").join(" | ")} |`,
-    ...rows.map((row) => `| ${row.join(" | ")} |`)
-  ].join("\n")
-
-function databaseAt(name: string) {
-  const row = databases.find((candidate) => candidate.name === name)
-  if (row === undefined) throw new Error(`support matrix: no database ${name}`)
-  return row
-}
-
-function runtimeAt(name: string) {
-  const row = runtimes.find((candidate) => candidate.name === name)
-  if (row === undefined) throw new Error(`support matrix: no runtime ${name}`)
-  return row
-}
-
-function runtimeBlock(name: string) {
-  const runtime = runtimeAt(name)
-  const rows: Array<Array<string>> = [
-    ["Status", runtime.status],
-    ["Version", runtime.version],
-    ...runtimeFeatures.map((row) => [row.feature, row.cells[name] ?? "Not supported"])
-  ]
-
-  if (name !== "Browser") {
-    const databaseNames = databases
-      .filter((row) => (name === "Bun" ? row.bun : row.node) === "Supported")
-      .map((row) => row.name)
-      .join(", ")
-    rows.push(["Databases", databaseNames])
-  }
-
-  return table(["Fact", runtime.name], rows)
-}
-
-function databaseBlock(columns: ReadonlyArray<DatabaseColumn>) {
-  const values = (read: (row: DatabaseRow) => string) =>
-    columns.map((column) => read(databaseAt(column.name)))
-
-  return table(
-    ["Fact", ...columns.map((column) => column.label)],
-    [
-      ["Status", ...values((row) => row.status)],
-      ["Node", ...values((row) => row.node)],
-      ["Bun", ...values((row) => row.bun)],
-      ["Browser", ...values((row) => row.browser)],
-      ["Tested", ...values((row) => row.tested)],
-      ["Install", ...values((row) => row.install)],
-      ...databaseFeatures.map((feature) => [
-        feature.feature,
-        ...columns.map((column) => feature.cells[column.name] ?? "Not supported")
-      ])
-    ]
-  )
-}
 
 export const supportBlocks: ReadonlyArray<SupportBlock> = [
   {
     id: "runtime-bun",
     file: "runtime/bun.md",
-    runtime: "Bun",
-    render: () => runtimeBlock("Bun")
+    runtime: "Bun"
   },
   {
     id: "runtime-browser",
     file: "runtime/browser/index.md",
-    runtime: "Browser",
-    render: () => runtimeBlock("Browser")
+    runtime: "Browser"
   },
   {
     id: "database-sqlite-libsql",
     file: "database/sqlite-libsql.md",
-    databases: ["SQLite", "libSQL / Turso"],
-    render: () =>
-      databaseBlock([
-        { name: "SQLite", label: "SQLite" },
-        { name: "libSQL / Turso", label: "libSQL / Turso" }
-      ])
+    databases: ["SQLite", "libSQL / Turso"]
   },
   {
     id: "database-sqlite-wasm",
     file: "database/sqlite-wasm.md",
-    databases: ["SQLite WASM"],
-    render: () => databaseBlock([{ name: "SQLite WASM", label: "SQLite WASM" }])
+    databases: ["SQLite WASM"]
   },
   {
     id: "database-postgresql",
     file: "database/postgresql.md",
-    databases: ["PostgreSQL"],
-    render: () => databaseBlock([{ name: "PostgreSQL", label: "PostgreSQL" }])
+    databases: ["PostgreSQL"]
   },
   {
     id: "database-pglite",
     file: "database/pglite.md",
-    databases: ["PGlite", "PGlite (browser)"],
-    render: () =>
-      databaseBlock([
-        { name: "PGlite", label: "PGlite (Node and Bun)" },
-        { name: "PGlite (browser)", label: "PGlite (browser)" }
-      ])
+    databases: ["PGlite", "PGlite (browser)"]
   },
   {
     id: "database-mysql",
     file: "database/mysql.md",
-    databases: ["MySQL 8.4+", "MariaDB"],
-    render: () =>
-      databaseBlock([
-        { name: "MySQL 8.4+", label: "MySQL 8.4+" },
-        { name: "MariaDB", label: "MariaDB" }
-      ])
+    databases: ["MySQL 8.4+", "MariaDB"]
   }
 ]
