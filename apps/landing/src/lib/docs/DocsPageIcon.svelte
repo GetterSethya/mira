@@ -13,6 +13,7 @@
   } from '@icons-pack/svelte-simple-icons';
 
   import { brandGlyphColor, brandTileColor, type BrandName } from './icons.ts';
+  import PgliteIcon from './PgliteIcon.svelte';
 
   let { name }: { name: BrandName } = $props();
 
@@ -23,6 +24,7 @@
     sqlite: SiSqlite,
     turso: SiTurso,
     postgres: SiPostgresql,
+    pglite: PgliteIcon,
     mysql: SiMysql,
     mariadb: SiMariadb,
     readme: SiReadme
