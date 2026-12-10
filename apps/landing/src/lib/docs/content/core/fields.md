@@ -2,21 +2,21 @@ A field is one value on a record. A `Field.*` builder describes that value once,
 
 ## Builders and kinds
 
-Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect.
+Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` no common option applies.
 
-| Builder | Stores |
-|---|---|
-| [`Field.text`](#fieldtextopts) | `string` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of a fixed set |
-| [`Field.email`](#fieldemailopts) | `string`, format validated |
-| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
-| [`Field.number`](#fieldnumberopts) | `number` |
-| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) |
-| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
-| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
-| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
+| Builder | Stores | Options |
+|---|---|---|
+| [`Field.text`](#fieldtextopts) | `string` | `minLength`, `maxLength` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of the `literal` values | `literal` |
+| [`Field.email`](#fieldemailopts) | `string`, format validated | `maxLength` |
+| [`Field.date`](#fielddateopts) | `string`, stored verbatim | `maxLength` |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected`, `maxLength` (255) |
+| [`Field.number`](#fieldnumberopts) | `number` | `min`, `max` |
+| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) | `min`, `max` |
+| [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
+| [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` (320) |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
 
 ```ts
 const Articles = BaseCollection.define("articles", {
@@ -31,102 +31,91 @@ const Articles = BaseCollection.define("articles", {
 
 ### Strings
 
-#### `Field.text(opts?)`
-
-::: field
+::: fields
+::: field Field.text(opts?)
 Stores: a UTF-8 `string`
 Options: `minLength`, `maxLength`
 Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 :::
 
-#### `Field.literalText(opts)`
-
-::: field
+::: field Field.literalText(opts)
 Stores: one of the `literal` values, a `string` in JSON
-Options: `literal` (required); the value type narrows to the union
+Options: `literal` (required); the value type narrows, and a `default` must be one of the values
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
 
-#### `Field.email(opts?)`
-
-::: field
+::: field Field.email(opts?)
 Stores: a `string` whose format is validated on write
 Options: `maxLength` (default 320)
-Example: `email: Field.email({ required: true })`
+Example: `email: Field.email({ maxLength: 320 })`
 :::
 
-#### `Field.date(opts?)`
-
-::: field
+::: field Field.date(opts?)
 Stores: the ISO 8601 `string` you send, verbatim; the server does not parse it as a date
 Options: `maxLength` (default 64)
 Example: `publishedAt: Field.date()`
 :::
 
-#### `Field.file(opts?)`
-
-::: field
+::: field Field.file(opts?)
 Stores: a generated storage key, `<uuid>.<extension>`; the bytes live in your storage backend
 Options: `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
 Example: `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"] })`
 Note: `Bytes.*` helpers resolve to byte numbers; `protected: true` serves the file through a short-lived token. See [Files](/docs/core/files/).
 :::
+:::
 
 ### Numbers
 
-#### `Field.number(opts?)`
-
-::: field
+::: fields
+::: field Field.number(opts?)
 Stores: a floating-point `number`
 Options: `min`, `max` (inclusive)
 Example: `rating: Field.number({ min: 0, max: 5 })`
 :::
 
-#### `Field.integer(opts?)`
-
-::: field
-Stores: a whole `number`
+::: field Field.integer(opts?)
+Stores: a whole number (`integer`)
 Options: `min`, `max` (inclusive)
 Example: `views: Field.integer({ min: 0, default: 0 })`
+:::
 :::
 
 ### Boolean and JSON
 
-#### `Field.boolean(opts?)`
-
-::: field
+::: fields
+::: field Field.boolean(opts?)
 Stores: `true` or `false`
 Options: `default`, and nothing beyond the common options; set it so new records start from a known value
 Example: `published: Field.boolean({ default: false })`
 :::
 
-#### `Field.json(opts?)`
-
-::: field
+::: field Field.json(opts?)
 Stores: arbitrary JSON, serialized by the server
-Options: `default`, and nothing beyond the common options; optional on create, but the database does not apply it
+Options: `default`; a `default` makes the field optional on create, but no default is written or applied
 Example: `meta: Field.json({ required: false })`
+:::
 :::
 
 ### Relations
 
-#### `Field.relation(Collection, opts?)`
-
-::: field
+::: fields
+::: field Field.relation(Collection, opts?)
 Stores: the target field's value, `id` by default; a `string` in JSON
 Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
-Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relations](/docs/core/collections/#relations).
+Note: `expand` joins on the target's `id`, so a relation to another field does not return an expanded record. See [Relations](/docs/core/collections/#relations).
+:::
 :::
 
 ### System
 
-#### `Field.seqId(opts?)`
-
-::: field
+::: fields
+::: field Field.seqId(opts?)
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Options: `BaseFieldOptions` are accepted but inert; base and auth collections inject the column, and a field map cannot declare it
-Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
+Options: `name` and `hidden` still apply; the other common options are ignored, and `error` is not accepted
+Example: `seqId: Field.integer().view()`
+Note: The example is the view mapping. `Field.seqId()` itself has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
+:::
 :::
 
 ## Common options
@@ -170,7 +159,7 @@ Base and auth collections gain `id`, `seqId`, `created`, and `updated`. All four
 
 Every system field also carries `x-system: true`. `x-generated` is what excludes a property from the generated input schemas and triggers the rejection of a payload that sets it, so the server does not rely on a hardcoded name list. `x-hidden: true` marks a property that is stripped from non-admin responses, such as auth `password` and the injected `seqId`.
 
-View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
+Auth collections add `email`, `password`, and `emailVerified`; those carry `x-system` but not `x-generated`, and `emailVerified` serializes `default: false`. View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
 
 ## View fields
 

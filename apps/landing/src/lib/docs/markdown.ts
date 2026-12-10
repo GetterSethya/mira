@@ -3,7 +3,7 @@ import anchor from "markdown-it-anchor"
 
 import { DOC_DARK_THEME, DOC_LIGHT_THEME, getHighlighter } from "$lib/highlight"
 import { detailsPlugin } from "./details.ts"
-import { fieldPlugin } from "./field-plugin.ts"
+import { fieldsPlugin } from "./field-plugin.ts"
 import { renderGlance } from "./glance.ts"
 import { getHeadings, slugify } from "./headings.ts"
 import { renderBrandBadge, type BrandName } from "./icons.ts"
@@ -151,7 +151,7 @@ async function makeRenderer(anchorPrefix: string, depth: number | undefined) {
   })
 
   md.use(detailsPlugin)
-  md.use(fieldPlugin)
+  md.use(fieldsPlugin)
   md.use(supportPlugin)
 
   // The TypeDoc site under /api/ is copied as a static asset, not a SvelteKit
