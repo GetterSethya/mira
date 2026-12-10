@@ -30,23 +30,8 @@ The preset validates the URL and `maxConnections` synchronously and runs a readi
 
 ## Support
 
-<!-- docs:matrix:start database-mysql -->
-| Fact | MySQL 8.4+ | MariaDB |
-| --- | --- | --- |
-| Status | Supported | Supported |
-| Node | Supported | Supported |
-| Bun | Supported | Supported |
-| Browser | Not supported | Not supported |
-| Tested | 8.4.13 tested; 8.4+ supported | 11.4.13 tested; 11.4.6+ supported |
-| Install | Bundled | Bundled |
-| Migrations at boot | Supported, statement model | Supported, statement model |
-| Shared telemetry | Supported | Supported |
-| Dedicated telemetry | Supported, separate database | Supported, separate database |
-| SQL rate-limit store | Supported, row-locked | Supported, row-locked |
-| Cursor `seqId` type | number, string above 2^53 | number, string above 2^53 |
-| Booleans | `0`/`1` | `0`/`1` |
-| Delete result | `affectedRows` | `affectedRows` |
-<!-- docs:matrix:end database-mysql -->
+::: support database-mysql
+:::
 
 ## Schema notes
 

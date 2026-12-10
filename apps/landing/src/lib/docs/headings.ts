@@ -65,6 +65,32 @@ export function headingIds(source: string): Array<DocsHeading> {
 
 export const extractHeadings = headingIds
 
+export function getHeadings(html: string): Array<DocsHeading> {
+  const headings: Array<DocsHeading> = []
+  const pattern = /<h([23])\b([^>]*)>([\s\S]*?)<\/h\1>/g
+
+  for (const match of html.matchAll(pattern)) {
+    const attributes = match[2] ?? ""
+    if (attributes.includes('data-toc="skip"')) continue
+
+    const id = /id="([^"]+)"/.exec(attributes)?.[1]
+    if (id === undefined) continue
+
+    const text = (match[3] ?? "")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim()
+
+    if (text) headings.push({ id, text, level: Number(match[1]) })
+  }
+
+  return headings
+}
+
 export function stripMarkdown(source: string) {
   return source
     .replace(/^```.*$/gm, "")

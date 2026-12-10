@@ -1,7 +1,7 @@
 import { resolveContentKey } from "./content-map.ts"
 import { headingIds, stripMarkdown } from "./headings.ts"
 import { docsPages, getSectionTitle } from "./nav.ts"
-import { stripSupportMarkers } from "./support-blocks.ts"
+import { expandSupportForSearch } from "./support.ts"
 
 const modules = import.meta.glob<string>("./content/**/*.md", {
   query: "?raw",
@@ -10,10 +10,7 @@ const modules = import.meta.glob<string>("./content/**/*.md", {
 })
 
 const contentByFile = new Map(
-  Object.entries(modules).map(([file, source]) => [
-    file.replace(/^\.\/content\//, ""),
-    stripSupportMarkers(source)
-  ])
+  Object.entries(modules).map(([file, source]) => [file.replace(/^\.\/content\//, ""), source])
 )
 
 const contentKeys = new Set(contentByFile.keys())
@@ -33,7 +30,7 @@ export type DocsSearchEntry = {
 const searchIndex: Array<DocsSearchEntry> = []
 
 for (const [order, page] of docsPages.entries()) {
-  const source = getContent(page.path) ?? ""
+  const source = expandSupportForSearch(getContent(page.path) ?? "")
   const section = getSectionTitle(page.path)
 
   searchIndex.push({

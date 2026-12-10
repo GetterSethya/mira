@@ -27,23 +27,8 @@ The tested pair is `@effect/sql-pglite` 4.0.0 with `@electric-sql/pglite` 0.5.17
 
 ## Support
 
-<!-- docs:matrix:start database-pglite -->
-| Fact | PGlite (Node and Bun) | PGlite (browser) |
-| --- | --- | --- |
-| Status | Supported | Supported |
-| Node | Supported | Not supported |
-| Bun | Supported | Not supported |
-| Browser | Not supported | Supported |
-| Tested | `@electric-sql/pglite` 0.5.17; PostgreSQL 18.7 on Node and Bun | `@electric-sql/pglite` 0.5.17; PostgreSQL 18.7; IndexedDB on Chrome 158 |
-| Install | Optional peers | Adapter only |
-| Migrations at boot | Supported, transactional | Supported, transactional |
-| Shared telemetry | Supported | Supported |
-| Dedicated telemetry | Limited, memory only | Not supported |
-| SQL rate-limit store | Supported, single process | Supported, single process |
-| Cursor `seqId` type | decimal string | decimal string |
-| Booleans | native `BOOLEAN` | native `BOOLEAN` |
-| Delete result | `RETURNING` | `RETURNING` |
-<!-- docs:matrix:end database-pglite -->
+::: support database-pglite
+:::
 
 ## Backup and restore
 

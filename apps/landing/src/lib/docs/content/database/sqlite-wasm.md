@@ -47,25 +47,8 @@ Schema changes use the same migrator and the SQLite table-rebuild path. [Browser
 
 ## Support
 
-The Limited status reflects the one-open-database-per-origin lock and the missing export path; the browser runtime itself is supported.
-
-<!-- docs:matrix:start database-sqlite-wasm -->
-| Fact | SQLite WASM |
-| --- | --- |
-| Status | Limited |
-| Node | Not supported |
-| Bun | Not supported |
-| Browser | Supported |
-| Tested | `@effect/sql-sqlite-wasm` 4.0.0; Chrome 158; OPFS |
-| Install | Browser-only peers + WASM assets |
-| Migrations at boot | Supported, table rebuild |
-| Shared telemetry | Supported |
-| Dedicated telemetry | Not supported |
-| SQL rate-limit store | Supported, single process |
-| Cursor `seqId` type | number |
-| Booleans | `0`/`1` |
-| Delete result | `RETURNING` |
-<!-- docs:matrix:end database-sqlite-wasm -->
+::: support database-sqlite-wasm
+:::
 
 ## Continue
 
