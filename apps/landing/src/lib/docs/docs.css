@@ -829,10 +829,10 @@ html[data-theme='dark'] .docs-shell {
 .prose h4 {
   margin: 36px 0 10px;
   color: var(--ink);
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
   scroll-margin-top: 96px;
 }
 
@@ -840,8 +840,10 @@ html[data-theme='dark'] .docs-shell {
   margin: 44px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 15px;
-  letter-spacing: -0.01em;
+}
+
+.prose h3 + h4 {
+  margin-top: 18px;
 }
 
 .prose h4 code {
@@ -884,13 +886,28 @@ html[data-theme='dark'] .docs-shell {
   color: var(--ink);
   font-size: 13px;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .docs-field__note {
-  margin: 12px 0 0;
-  color: var(--muted);
+  margin: 12px 0 0 78px;
+  color: var(--ink);
   font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .docs-field__spec {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .docs-field__spec dt {
+    margin-top: 8px;
+  }
+
+  .docs-field__note {
+    margin-left: 0;
+  }
 }
 
 .prose p,
@@ -1117,7 +1134,8 @@ html[data-theme='dark'] .code-block pre.shiki span {
 .prose th,
 .prose td {
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
@@ -1128,9 +1146,51 @@ html[data-theme='dark'] .code-block pre.shiki span {
 }
 
 .prose th {
-  background: var(--surface);
+  background: transparent;
+  border-bottom-color: var(--border-strong);
   color: var(--ink);
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .prose table:has(a[href^="#field"]) {
+    display: block;
+  }
+
+  .prose table:has(a[href^="#field"]) thead {
+    display: none;
+  }
+
+  .prose table:has(a[href^="#field"]) tbody,
+  .prose table:has(a[href^="#field"]) tr,
+  .prose table:has(a[href^="#field"]) td {
+    display: block;
+    width: 100%;
+  }
+
+  .prose table:has(a[href^="#field"]) tr {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .prose table:has(a[href^="#field"]) td {
+    border: 0;
+    padding: 0 0 0 2px;
+  }
+
+  .prose table:has(a[href^="#field"]) td:first-child {
+    padding-top: 10px;
+  }
+
+  .prose table:has(a[href^="#field"]) td:last-child {
+    padding-bottom: 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .prose table:has(a[href^="#field"]) td a {
+    display: inline-block;
+    padding: 8px 0;
+  }
 }
 
 .docs-sources {

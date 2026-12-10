@@ -2,6 +2,22 @@ A field is one value on a record. A `Field.*` builder describes that value once,
 
 ## Builders and kinds
 
+Five families cover the builders. Every builder also takes the [common options](#common-options) except `Field.seqId`. The index shows what each one stores; the entries below give the signature, the options, and one example.
+
+| Builder | Stores |
+|---|---|
+| [`Field.text`](#fieldtextopts) | `string` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of `literal` |
+| [`Field.email`](#fieldemailopts) | `string`, format validated |
+| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
+| [`Field.number`](#fieldnumberopts) | `number` |
+| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) |
+| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
+| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
+
 ```ts
 const Articles = BaseCollection.define("articles", {
   title: Field.text({ maxLength: 200 }),
@@ -12,22 +28,6 @@ const Articles = BaseCollection.define("articles", {
 ```
 
 `Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
-
-Four families cover the builders. Every builder also takes the [common options](#common-options) except `Field.seqId`, which ignores them. The index shows what each one stores; the entries below give the signature, the options, and one example.
-
-| Builder | Stores |
-|---|---|
-| [`Field.text`](#fieldtextopts) | `string` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of `literal` |
-| [`Field.email`](#fieldemailopts) | `string`, format validated |
-| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
-| [`Field.number`](#fieldnumberopts) | `number` |
-| [`Field.integer`](#fieldintegeropts) | `integer` |
-| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
-| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
-| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
 
 ### Strings
 
@@ -43,7 +43,7 @@ Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 
 ::: field
 Stores: one of the `literal` values
-Adds: `literal` (required)
+Adds: `literal` (required); the value type narrows to the union
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
 
@@ -90,7 +90,7 @@ Adds: `min`, `max` (inclusive)
 Example: `views: Field.integer({ min: 0, default: 0 })`
 :::
 
-### Scalars
+### Boolean and JSON
 
 #### `Field.boolean(opts?)`
 
@@ -108,29 +108,31 @@ Adds: nothing; a `default` is not serialized for this kind
 Example: `meta: Field.json({ required: false })`
 :::
 
-### Links and system
+### Relations
 
 #### `Field.relation(Collection, opts?)`
 
 ::: field
 Stores: the target field's value, `id` by default
-Adds: `field` (any key on the target, plus `created` and `updated`), `maxLength` (default 320)
+Adds: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
 Note: The first argument is another collection definition. The collection object is a compile-time phantom used to type `expand` results; only the collection name and target field survive into the schema. Expansion joins the target's `id` column, so use `id` when you need `expand`. See [Relations](/docs/core/collections/#relations) for the join rules.
 :::
+
+### System
 
 #### `Field.seqId(opts?)`
 
 ::: field
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Adds: nothing; the options object is accepted and ignored
+Adds: nothing; the builder is system-managed
 Example: `seqId: Field.seqId()`
 Note: Base and auth collections receive `seqId` automatically, and TypeScript rejects declaring it there. This builder has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
 :::
 
 ## Common options
 
-These options apply to every builder. `Field.seqId` accepts the object, but a system column ignores it.
+These options apply to every builder. `Field.seqId` is system-managed, so most have no effect.
 
 | Option | Effect |
 |---|---|
@@ -140,7 +142,7 @@ These options apply to every builder. `Field.seqId` accepts the object, but a sy
 | `hidden` | Keeps the field out of non-admin responses and out of `select` at the type level. |
 | `unique` | Single-column unique index. |
 | `indexed` | Single-column non-unique index. |
-| `error` | Callback that maps a failed constraint kind to your own message. |
+| `error` | Callback for a failed constraint; the kinds that fire depend on the builder. |
 
 A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create or bulk-create omits the field, and the response contains the value because the server writes it into the inserted row. An explicit value or `null` is not replaced. A hidden field's default is written but stripped from non-admin responses, and a value that a trigger or an external writer changes after insert appears only on a later view. A default does not rewrite existing rows. Adding or changing only a default on an existing collection is a non-destructive migration. See [Migrations](/docs/database/migrations/) for how definition changes reach a live database.
 
