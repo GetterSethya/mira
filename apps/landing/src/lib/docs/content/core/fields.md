@@ -31,102 +31,90 @@ const Articles = BaseCollection.define("articles", {
 
 ### Strings
 
-#### `Field.text(opts?)`
-
-::: field
+::: fields
+::: field Field.text(opts?)
 Stores: a UTF-8 `string`
 Options: `minLength`, `maxLength`
 Example: `title: Field.text({ minLength: 1, maxLength: 200 })`
 :::
 
-#### `Field.literalText(opts)`
-
-::: field
+::: field Field.literalText(opts)
 Stores: one of the `literal` values, a `string` in JSON
 Options: `literal` (required); the value type narrows to the union
 Example: `status: Field.literalText({ literal: ["draft", "published"], default: "draft" })`
 :::
 
-#### `Field.email(opts?)`
-
-::: field
+::: field Field.email(opts?)
 Stores: a `string` whose format is validated on write
 Options: `maxLength` (default 320)
 Example: `email: Field.email({ required: true })`
 :::
 
-#### `Field.date(opts?)`
-
-::: field
+::: field Field.date(opts?)
 Stores: the ISO 8601 `string` you send, verbatim; the server does not parse it as a date
 Options: `maxLength` (default 64)
 Example: `publishedAt: Field.date()`
 :::
 
-#### `Field.file(opts?)`
-
-::: field
+::: field Field.file(opts?)
 Stores: a generated storage key, `<uuid>.<extension>`; the bytes live in your storage backend
 Options: `maxSize`, `mimeTypes`, `protected`, `maxLength` (default 255)
 Example: `cover: Field.file({ maxSize: Bytes.fromMB(2), mimeTypes: ["image/png"] })`
 Note: `Bytes.*` helpers resolve to byte numbers; `protected: true` serves the file through a short-lived token. See [Files](/docs/core/files/).
 :::
+:::
 
 ### Numbers
 
-#### `Field.number(opts?)`
-
-::: field
+::: fields
+::: field Field.number(opts?)
 Stores: a floating-point `number`
 Options: `min`, `max` (inclusive)
 Example: `rating: Field.number({ min: 0, max: 5 })`
 :::
 
-#### `Field.integer(opts?)`
-
-::: field
+::: field Field.integer(opts?)
 Stores: a whole `number`
 Options: `min`, `max` (inclusive)
 Example: `views: Field.integer({ min: 0, default: 0 })`
 :::
+:::
 
 ### Boolean and JSON
 
-#### `Field.boolean(opts?)`
-
-::: field
+::: fields
+::: field Field.boolean(opts?)
 Stores: `true` or `false`
 Options: `default`, and nothing beyond the common options; set it so new records start from a known value
 Example: `published: Field.boolean({ default: false })`
 :::
 
-#### `Field.json(opts?)`
-
-::: field
+::: field Field.json(opts?)
 Stores: arbitrary JSON, serialized by the server
 Options: `default`, and nothing beyond the common options; optional on create, but the database does not apply it
 Example: `meta: Field.json({ required: false })`
 :::
+:::
 
 ### Relations
 
-#### `Field.relation(Collection, opts?)`
-
-::: field
+::: fields
+::: field Field.relation(Collection, opts?)
 Stores: the target field's value, `id` by default; a `string` in JSON
 Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
 Note: `expand` joins the target's `id`, so use `id` when you need it. See [Relations](/docs/core/collections/#relations).
 :::
+:::
 
 ### System
 
-#### `Field.seqId(opts?)`
-
-::: field
+::: fields
+::: field Field.seqId(opts?)
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
 Options: `BaseFieldOptions` are accepted but inert; base and auth collections inject the column, and a field map cannot declare it
 Note: `Field.seqId()` has no `.view()`; a view maps the cursor column with `Field.integer().view()`.
+:::
 :::
 
 ## Common options

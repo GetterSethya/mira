@@ -61,7 +61,7 @@ function renderer() {
   const md = new MarkdownIt({ html: false, linkify: true })
   md.use(anchor, { slugify })
   md.use(detailsPlugin)
-  md.use(fieldPluginModule.fieldPlugin)
+  md.use(fieldPluginModule.fieldsPlugin)
   md.use(supportPlugin)
   return md
 }
@@ -163,11 +163,13 @@ assert(
   "the authored at a glance heading is replaced"
 )
 
-// Field block: aligned spec rows from a ::: field directive.
+// Field cards: a grid container wraps signature cards with aligned spec rows.
 const fieldHtml = renderer().render(
-  "::: field\nStores: a `string`\nOptions: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::"
+  "::: fields\n::: field Field.text(opts?)\nStores: a `string`\nOptions: `minLength`, `maxLength`\nExample: `title: Field.text()`\n:::\n:::"
 )
-assert(fieldHtml.includes('<div class="docs-field">'), "field block renders")
+assert(fieldHtml.includes('<div class="docs-field-grid">'), "field grid renders")
+assert(fieldHtml.includes('<article class="docs-field">'), "field card renders")
+assert(fieldHtml.includes('<h4 id="fieldtextopts">'), "field card carries a heading anchor")
 assert(fieldHtml.includes("<dt>Stores</dt>"), "field stores row renders")
 assert(fieldHtml.includes("<code>string</code>"), "field value keeps inline markdown")
 assert(!fieldHtml.includes("::: field"), "field directive is consumed")
@@ -192,13 +194,15 @@ assertEqual(fieldDefaults.get("date"), 64, "date maxLength default is read")
 assertEqual(fieldDefaults.get("email"), 320, "email maxLength default is read")
 
 const samplePage = [
-  "#### `Field.text(opts?)`",
+  "::: field Field.text(opts?)",
+  "Stores: a string",
+  "Options: `maxLength` (default 64)",
+  ":::",
   "",
-  "**Adds** `maxLength` (default 64)",
-  "",
-  "#### `Field.email(opts?)`",
-  "",
-  "**Adds** `maxLength` (default 320)"
+  "::: field Field.email(opts?)",
+  "Stores: a string",
+  "Options: `maxLength` (default 320)",
+  ":::"
 ].join("\n")
 assertEqual(
   fieldEntrySections(samplePage).size,

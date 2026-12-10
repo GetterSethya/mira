@@ -38,12 +38,14 @@ export function headingIds(source: string): Array<DocsHeading> {
 
     if (inFence) continue
 
-    const match = /^(##|###|####)\s+(.+?)\s*$/.exec(line)
-    if (!match) continue
+    const card = /^:::\s*field\s+(.+?)\s*$/.exec(line)
+    const match = card === null ? /^(##|###|####)\s+(.+?)\s*$/.exec(line) : null
+    if (card === null && match === null) continue
 
-    const text = plainHeadingText(match[2] ?? "")
+    const text = plainHeadingText(card?.[1] ?? match?.[2] ?? "")
     if (!text) continue
 
+    const level = card !== null ? 4 : (match?.[1] ?? "##").length
     const base = slugify(text)
     let id = base
 
@@ -57,7 +59,7 @@ export function headingIds(source: string): Array<DocsHeading> {
     }
 
     taken.add(id)
-    headings.push({ id, text, level: (match[1] ?? "##").length })
+    headings.push({ id, text, level })
   }
 
   return headings

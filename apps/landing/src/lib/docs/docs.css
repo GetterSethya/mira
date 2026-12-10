@@ -844,18 +844,43 @@ html[data-theme='dark'] .docs-shell {
   scroll-margin-top: 96px;
 }
 
-.prose h3:has(+ h4) {
-  margin: 44px 0 0;
+.prose h3:has(+ .docs-field-grid) {
+  margin: 48px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
   font-size: 22px;
 }
 
-.prose h3 + h4 {
-  margin-top: 14px;
+.docs-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 18px 0 0;
 }
 
-.prose h4 code {
+.docs-field-grid:has(> .docs-field:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.docs-field {
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.docs-field h4 {
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 96px;
+}
+
+.docs-field h4 code {
   padding: 0;
   background: none;
   color: inherit;
@@ -863,8 +888,10 @@ html[data-theme='dark'] .docs-shell {
   letter-spacing: -0.02em;
 }
 
-.docs-field {
-  margin: 0 0 12px;
+@media (max-width: 820px) {
+  .docs-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .docs-field__spec {

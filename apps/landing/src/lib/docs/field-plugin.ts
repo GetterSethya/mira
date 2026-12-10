@@ -1,10 +1,25 @@
 import type MarkdownIt from "markdown-it"
 
+import { slugify } from "./headings.ts"
+
 const fieldLabels = new Set(["Stores", "Options", "Example", "Note"])
 
 type FieldRow = {
   label: string
   value: string
+}
+
+type BlockState = {
+  readonly src: string
+  readonly bMarks: ArrayLike<number>
+  readonly eMarks: ArrayLike<number>
+  readonly tShift: ArrayLike<number>
+}
+
+function lineText(state: BlockState, line: number) {
+  const start = (state.bMarks[line] ?? 0) + (state.tShift[line] ?? 0)
+  const end = state.eMarks[line] ?? state.src.length
+  return state.src.slice(start, end)
 }
 
 function parseFieldRows(lines: ReadonlyArray<string>) {
@@ -29,24 +44,83 @@ function parseFieldRows(lines: ReadonlyArray<string>) {
   return rows
 }
 
-// A structured builder entry: Stores, Adds, and Example as aligned rows, plus an optional Note.
-export function fieldPlugin(md: InstanceType<typeof MarkdownIt>) {
+function renderSpec(md: InstanceType<typeof MarkdownIt>, rows: ReadonlyArray<FieldRow>) {
+  if (rows.length === 0) return ""
+
+  return `<dl class="docs-field__spec">${rows
+    .map((row) => {
+      const cls =
+        row.label === "Example"
+          ? ' class="docs-field__example"'
+          : row.label === "Note"
+            ? ' class="docs-field__note"'
+            : ""
+      return `<dt>${md.utils.escapeHtml(row.label)}</dt><dd${cls}>${md.renderInline(
+        row.value
+      )}</dd>`
+    })
+    .join("")}</dl>`
+}
+
+// A card grid for a family of builder entries: ::: fields ... :::
+export function fieldsPlugin(md: InstanceType<typeof MarkdownIt>) {
+  md.block.ruler.before(
+    "fence",
+    "fields",
+    (state, startLine, endLine, silent) => {
+      if (!/^:::\s*fields\s*$/.test(lineText(state, startLine).trim())) return false
+      if (silent) return true
+
+      let depth = 1
+      let nextLine = startLine + 1
+
+      while (nextLine < endLine) {
+        const line = lineText(state, nextLine).trim()
+        if (/^:::\s*\w/.test(line)) {
+          depth++
+        } else if (line === ":::") {
+          depth--
+          if (depth === 0) break
+        }
+        nextLine++
+      }
+
+      if (depth !== 0) return false
+
+      const open = state.push("fields_open", "div", 1)
+      open.block = true
+      open.map = [startLine, nextLine + 1]
+
+      const innerStart = state.bMarks[startLine + 1] ?? state.src.length
+      const innerEnd = state.bMarks[nextLine] ?? state.src.length
+      const innerTokens: Array<ReturnType<typeof state.push>> = []
+      state.md.block.parse(state.src.slice(innerStart, innerEnd), state.md, state.env, innerTokens)
+      state.tokens.push(...innerTokens)
+
+      const close = state.push("fields_close", "div", -1)
+      close.block = true
+
+      state.line = nextLine + 1
+      return true
+    },
+    { alt: ["paragraph", "reference", "blockquote", "list"] }
+  )
+
   md.block.ruler.before(
     "fence",
     "field",
     (state, startLine, endLine, silent) => {
-      const start = state.bMarks[startLine] + state.tShift[startLine]
-      const max = state.eMarks[startLine]
-      if (!/^:::\s*field\s*$/.test(state.src.slice(start, max))) return false
+      const opening = /^:::\s*field\s+(.+?)\s*$/.exec(lineText(state, startLine).trim())
+      if (opening === null) return false
       if (silent) return true
+
+      const signature = opening[1] ?? ""
 
       let nextLine = startLine + 1
       let closed = false
 
       while (nextLine < endLine) {
-        const lineStart = state.bMarks[nextLine] + state.tShift[nextLine]
-        const lineEnd = state.eMarks[nextLine]
-        if (state.src.slice(lineStart, lineEnd).trim() === ":::") {
+        if (lineText(state, nextLine).trim() === ":::") {
           closed = true
           break
         }
@@ -57,33 +131,17 @@ export function fieldPlugin(md: InstanceType<typeof MarkdownIt>) {
 
       const body: Array<string> = []
       for (let index = startLine + 1; index < nextLine; index++) {
-        const lineStart = state.bMarks[index] + state.tShift[index]
-        const lineEnd = state.eMarks[index]
-        body.push(state.src.slice(lineStart, lineEnd))
+        body.push(lineText(state, index))
       }
 
-      const rows = parseFieldRows(body)
-
-      const specHtml =
-        rows.length === 0
-          ? ""
-          : `<dl class="docs-field__spec">${rows
-              .map((row) => {
-                const cls =
-                  row.label === "Example"
-                    ? ' class="docs-field__example"'
-                    : row.label === "Note"
-                      ? ' class="docs-field__note"'
-                      : ""
-                return `<dt>${md.utils.escapeHtml(row.label)}</dt><dd${cls}>${md.renderInline(
-                  row.value
-                )}</dd>`
-              })
-              .join("")}</dl>`
-
-      const token = state.push("field", "div", 0)
+      const token = state.push("field", "article", 0)
       token.block = true
-      token.content = `<div class="docs-field">${specHtml}</div>`
+      token.content = `<article class="docs-field"><h4 id="${md.utils.escapeHtml(
+        slugify(signature)
+      )}"><code>${md.utils.escapeHtml(signature)}</code></h4>${renderSpec(
+        md,
+        parseFieldRows(body)
+      )}</article>`
       token.map = [startLine, nextLine + 1]
 
       state.line = nextLine + 1
@@ -92,11 +150,14 @@ export function fieldPlugin(md: InstanceType<typeof MarkdownIt>) {
     { alt: ["paragraph", "reference", "blockquote", "list"] }
   )
 
+  md.renderer.rules.fields_open = () => '<div class="docs-field-grid">'
+  md.renderer.rules.fields_close = () => "</div>"
   md.renderer.rules.field = (tokens, index) => tokens[index]?.content ?? ""
 }
 
-// Returns the line number of the first unclosed `::: field` block.
+// Returns the line number of the first unclosed `::: field` or `::: fields` block.
 export function findUnclosedField(source: string) {
+  let depth = 0
   let openLine: number | null = null
   let inFence = false
   let lineNumber = 0
@@ -110,11 +171,12 @@ export function findUnclosedField(source: string) {
 
     if (!inFence) {
       const trimmed = line.trim()
-      if (/^:::\s*field\b/.test(trimmed)) {
-        if (openLine !== null) return openLine
-        openLine = lineNumber
+      if (/^:::\s*(field|fields)\b/.test(trimmed)) {
+        if (depth === 0) openLine = lineNumber
+        depth++
       } else if (trimmed === ":::") {
-        openLine = null
+        depth = Math.max(0, depth - 1)
+        if (depth === 0) openLine = null
       }
     }
 
