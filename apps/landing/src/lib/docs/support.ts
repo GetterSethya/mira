@@ -1,7 +1,6 @@
 import {
   databaseBrand,
   renderBrandBadge,
-  renderBrandMarkColored,
   runtimeBrand,
   type BrandName
 } from "./icons.ts"
@@ -411,8 +410,9 @@ function renderRail(view: SupportView) {
             (chip) =>
               `<li class="docs-compat__slot" data-status="${statusSlug(chip.status)}"${
                 chip.name === row.current ? ' data-current="true" aria-current="true"' : ""
-              }><span class="docs-compat__slot-mark">${renderBrandMarkColored(
-                runtimeBrand(chip.name)
+              }><span class="docs-compat__slot-mark">${renderBrandBadge(
+                runtimeBrand(chip.name),
+                { size: "runtime" }
               )}</span><span class="docs-compat__slot-name">${escapeHtml(
                 chip.name
               )}${
