@@ -11,6 +11,7 @@ const contentMap = await import(
   new URL("../src/lib/docs/content-map.ts", import.meta.url).href
 )
 const details = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
+const glanceModule = await import(new URL("../src/lib/docs/glance.ts", import.meta.url).href)
 const headingsModule = await import(new URL("../src/lib/docs/headings.ts", import.meta.url).href)
 const linkTarget = await import(new URL("../src/lib/docs/link-target.ts", import.meta.url).href)
 const supportModule = await import(
@@ -29,6 +30,7 @@ const {
 } = checkRules
 const { contentKeyToPath, findContentOverlap, resolveContentKey } = contentMap
 const { detailsPlugin, findUnclosedDetails } = details
+const { renderGlance } = glanceModule
 const { supportPlugin } = supportModule
 const { headingIds, getHeadings, slugify } = headingsModule
 const { depthForPath, rewriteHref } = linkTarget
@@ -124,6 +126,28 @@ assertEqual(findUnclosedDetails("::: details More\n\nbody\n\n:::"), null, "close
 assert(
   !detailsMd.render("::: details More\n\nbody").includes("<details"),
   "unclosed details is not rendered"
+)
+
+// At a glance replacement must not treat `$&` in escaped code as a backreference.
+const glanceSource =
+  "## At a glance\n\n- Passwords are `scrypt$<salt>$<hash>` rows.\n\n## Quick start\n"
+const glanceHtml = renderer().render(glanceSource)
+const glanceOut = renderGlance(
+  glanceHtml,
+  (list) => `<section class="docs-alert">${list}</section>`
+)
+assertEqual(
+  glanceOut.split("Passwords are").length,
+  2,
+  "at a glance list is not duplicated by a $& insertion"
+)
+assert(
+  glanceOut.includes("scrypt$&lt;salt&gt;$&lt;hash&gt;"),
+  "escaped code survives the at a glance replacement"
+)
+assert(
+  !glanceOut.includes('<h2 id="at-a-glance">At a glance</h2>'),
+  "the authored at a glance heading is replaced"
 )
 
 // Support section

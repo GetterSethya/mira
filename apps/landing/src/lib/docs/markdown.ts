@@ -3,6 +3,7 @@ import anchor from "markdown-it-anchor"
 
 import { DOC_DARK_THEME, DOC_LIGHT_THEME, getHighlighter } from "$lib/highlight"
 import { detailsPlugin } from "./details.ts"
+import { renderGlance } from "./glance.ts"
 import { getHeadings, slugify } from "./headings.ts"
 import { renderBrandBadge, type BrandName } from "./icons.ts"
 import { rewriteHref } from "./link-target.ts"
@@ -215,14 +216,13 @@ export async function renderMarkdown(
 ) {
   const md = await getRenderer(options?.anchorPrefix ?? "", options?.depth)
   const html = md.render(source)
-  const glance = /<h2 id="at-a-glance"[^>]*>At a glance<\/h2>\s*(<ul>[\s\S]*?<\/ul>)/.exec(html)
-  if (glance === null) return html
 
-  const list = (glance[1] ?? "").replace(/^<ul>/, '<ul role="list">')
-  const alert = `<section class="docs-alert" aria-labelledby="at-a-glance"><span class="docs-alert__icon">${renderBrandBadge(
-    options?.glanceIcon ?? "readme",
-    { size: "alert" }
-  )}</span><div class="docs-alert__body"><h2 class="sr-only" id="at-a-glance">At a glance</h2>${list}</div></section>`
-
-  return html.replace(glance[0], alert)
+  return renderGlance(
+    html,
+    (list) =>
+      `<section class="docs-alert" aria-labelledby="at-a-glance"><span class="docs-alert__icon">${renderBrandBadge(
+        options?.glanceIcon ?? "readme",
+        { size: "alert" }
+      )}</span><div class="docs-alert__body"><h2 class="sr-only" id="at-a-glance">At a glance</h2>${list}</div></section>`
+  )
 }
