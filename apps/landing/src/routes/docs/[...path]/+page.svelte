@@ -13,7 +13,7 @@
     )
   );
   const showToc = $derived(tocHeadings.filter((heading) => heading.level === 2).length >= 4);
-  const showPager = $derived(data.page.kind === 'reference' || data.page.kind === 'generated');
+  const showPager = $derived(Boolean(data.prev) || Boolean(data.next));
 
   onMount(() => {
     const headings = [

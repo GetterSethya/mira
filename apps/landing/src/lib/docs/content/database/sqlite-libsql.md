@@ -41,10 +41,6 @@ The tested set is `@effect/sql-libsql` 4.0.0, `@libsql/client` 0.18.0, and sqld 
 
 A remote URL with `synchronous`, a remote URL with `syncUrl`, or a plain local URL with `authToken` fails at construction. `syncUrl` sets `migrateAtStartup: false`, so migrate the primary, sync the replica, then start the app. Mira does not call `sync()` and does not claim read-your-writes across a replica.
 
-## Support
-
-::: support database-sqlite-libsql
-:::
 
 ## Pragmas and limits
 
@@ -53,6 +49,11 @@ Local libSQL applies WAL, an optional `synchronous` mode, `busy_timeout=5000`, a
 The support block records the boolean, cursor, delete-result, and rate-limit behavior. The write transaction serializes its own DDL, so run migrations on one instance or as a deploy step for a remote deployment.
 
 A table change rebuilds the table instead of altering it in place, and a rebuild that would break an untracked dependent view fails preflight. The [migrations page](/docs/database/migrations/) owns the step order, the destructive gate, and the view probes.
+
+## Support
+
+::: support database-sqlite-libsql
+:::
 
 ## Continue
 

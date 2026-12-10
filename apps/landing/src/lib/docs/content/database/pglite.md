@@ -25,10 +25,6 @@ PGlite is single-threaded WASM with one connection, so a long query blocks the e
 
 The tested pair is `@effect/sql-pglite` 4.0.0 with `@electric-sql/pglite` 0.5.17 on PostgreSQL 18.7, on Node and Bun. The browser preset runs on IndexedDB; [browser storage](/docs/runtime/browser/storage/) owns its persistence, eviction, and Reset.
 
-## Support
-
-::: support database-pglite
-:::
 
 ## Backup and restore
 
@@ -47,6 +43,11 @@ A parent-directory backup must exclude `<dataDir>.lock`, `<dataDir>.lock.claim`,
 There is no connection pool, no replication, no high availability, and no online migration. No extensions are exposed. A long query blocks the event loop and every request because the engine is single-threaded WASM with one connection.
 
 A dedicated telemetry database is refused on a file-backed `dataDir`, because a second instance on the same directory is unsafe. Use shared storage or `memory://`. PGlite is not a substitute for a PostgreSQL server at scale; use [PostgreSQL](/docs/database/postgresql/) for concurrency, pooling, and replicas.
+
+## Support
+
+::: support database-pglite
+:::
 
 ## Continue
 
