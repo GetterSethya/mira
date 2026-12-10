@@ -228,6 +228,22 @@ const source = {
       "packages/mira/src/platforms"
     ]
   },
+  sqliteWasm: {
+    contracts: [
+      "docs/designs/browser-runtime-scope.md",
+      "docs/designs/browser-database-presets.md",
+      "packages/mira/src/databases/sqlite-wasm.ts",
+      "packages/mira/src/browser/index.ts",
+      "packages/mira/src/http/bridge.ts",
+      "packages/mira/src/storage/EGM.md"
+    ],
+    sourceFolders: [
+      "packages/mira/src/databases",
+      "packages/mira/src/browser",
+      "packages/mira/src/platforms",
+      "packages/mira/src/storage"
+    ]
+  },
   migrations: {
     contracts: [
       "packages/mira/src/app/EGM.md",
@@ -399,16 +415,6 @@ const source = {
       "packages/mira/src/email"
     ]
   },
-  supportMatrix: {
-    contracts: [
-      "packages/mira/package.json",
-      ".github/workflows/ci.yml",
-      "packages/mira/src/index.ts",
-      "packages/mira/src/index.bun.ts",
-      "packages/mira/src/databases/EGM.md"
-    ],
-    sourceFolders: ["packages/mira/src/databases", "packages/mira/src/platforms"]
-  },
   api: {
     contracts: [
       "typedoc.json",
@@ -575,6 +581,14 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         ...source.database
       },
       {
+        path: "database/sqlite-wasm",
+        title: "SQLite WASM",
+        kind: "task",
+        summary:
+          "Run the browser-only SQLite WASM preset on OPFS, with its worker assets and one-database-per-origin lock.",
+        ...source.sqliteWasm
+      },
+      {
         path: "database/postgresql",
         title: "PostgreSQL",
         kind: "task",
@@ -723,7 +737,7 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     path: "reference",
     title: "Reference",
     kind: "concept",
-    summary: "Find the HTTP surface, the support matrix, and the generated API reference.",
+    summary: "Find the HTTP surface and the generated API reference.",
     ...source.reference,
     children: [
       {
@@ -732,14 +746,6 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         kind: "reference",
         summary: "Look up every generated route, session header, upload rule, and status code.",
         ...source.httpApi
-      },
-      {
-        path: "reference/support-matrix",
-        title: "Support matrix",
-        kind: "generated",
-        summary:
-          "Compare runtimes and databases, their version floors, packages, and feature compatibility.",
-        ...source.supportMatrix
       },
       {
         path: "reference/api",

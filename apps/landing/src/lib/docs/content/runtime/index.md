@@ -28,7 +28,7 @@ The Node entry point is the package root with `NodePlatform`. On Bun you swap th
 | Bun | You want the same builder with native filesystem, HTTP server, SQLite, hashing, UUIDv7, and images. | `@gettersethya/mira/bun` with `BunPlatform` | Supported, 1.3.14+, tested on 1.4.2 |
 | Browser | The app must run local-first inside one Chromium tab and keep data on the device. | `@gettersethya/mira/browser` with `BrowserPlatform`, no `serve()` | Limited, Chromium 121+, tested on Chrome 158 |
 
-Node and Bun support SQLite, libSQL and Turso, PostgreSQL 15+, PGlite on PostgreSQL 18.7, MySQL 8.4+, and MariaDB 11.4.6+. The browser supports only the SQLite WASM presets (OPFS or memory) and the browser PGlite presets (IndexedDB or memory). PostgreSQL, MySQL and MariaDB drivers need a raw TCP and TLS socket, and the libSQL web client is remote-only, so none of them run in a tab. A browser database is origin-local and is not promised to open in Node or Bun, and there is no export or import path. See [Databases](/docs/database/) for the preset pages.
+Node and Bun support SQLite, libSQL and Turso, PostgreSQL 15+, PGlite on PostgreSQL 18.7, MySQL 8.4+, and MariaDB 11.4.6+. The browser supports only the SQLite WASM presets (OPFS or memory) and the browser PGlite presets (IndexedDB or memory). PostgreSQL, MySQL and MariaDB drivers need a raw TCP and TLS socket, and the libSQL web client is remote-only, so none of them run in a tab. A browser database is origin-local and is not promised to open in Node or Bun, and there is no export or import path. See [Databases](/docs/database/) for the preset pages. Deno is not supported: there is no platform adapter, entry point, or CI job (#31).
 
 ## Node quick start
 
