@@ -11,6 +11,9 @@ const disqualifiersModule = await import(
 )
 const rulesModule = await import(new URL("../src/lib/docs/check-rules.ts", import.meta.url).href)
 const detailsModule = await import(new URL("../src/lib/docs/details.ts", import.meta.url).href)
+const fieldReferenceModule = await import(
+  new URL("../src/lib/docs/field-reference.ts", import.meta.url).href
+)
 
 const { docsPages } = navModule
 const { headingIds } = headingsModule
@@ -276,24 +279,22 @@ if (fieldsReference !== undefined) {
     join(repoRoot, "packages/collection/src/collection/field.ts"),
     "utf8"
   )
-  const fieldStart = fieldSource.indexOf("export const Field = {")
-  const fieldBlock = fieldStart === -1 ? "" : fieldSource.slice(fieldStart)
-  const builders = [...fieldBlock.matchAll(/^ {2}(\w+):/gm)].map((match) => match[1] ?? "")
+  const serializeSource = readFileSync(
+    join(repoRoot, "packages/collection/src/collection/serialize.ts"),
+    "utf8"
+  )
+  const builders = fieldReferenceModule.fieldBuilders(fieldSource)
 
   if (builders.length === 0) {
     errors.push("core/fields: could not read the Field builders from field.ts")
   }
 
-  for (const builder of builders) {
-    if (!fieldsReference.includes(`Field.${builder}()`)) {
-      errors.push(`core/fields: missing the Field.${builder}() entry`)
-    }
-  }
-
-  for (const value of ["default 64", "default 320", "default 255"]) {
-    if (!fieldsReference.includes(value)) {
-      errors.push(`core/fields: missing the documented maxLength ${value}`)
-    }
+  for (const error of fieldReferenceModule.fieldReferenceErrors(
+    builders,
+    fieldReferenceModule.fieldMaxLengthDefaults(serializeSource),
+    fieldsReference
+  )) {
+    errors.push(error)
   }
 }
 

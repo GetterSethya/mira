@@ -826,6 +826,17 @@ html[data-theme='dark'] .docs-shell {
   scroll-margin-top: 96px;
 }
 
+.prose h4 {
+  margin: 40px 0 2px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .prose p,
 .prose ul,
 .prose ol {
