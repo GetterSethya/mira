@@ -157,6 +157,19 @@ const source = {
       "packages/mira/src/http"
     ]
   },
+  node: {
+    contracts: [
+      "packages/mira/src/platforms/EGM.md",
+      "packages/mira/src/databases/EGM.md",
+      "packages/mira/src/app/EGM.md",
+      "packages/mira/src/index.ts"
+    ],
+    sourceFolders: [
+      "packages/mira/src/platforms",
+      "packages/mira/src/databases",
+      "packages/mira/src/http"
+    ]
+  },
   bun: {
     contracts: [
       "packages/mira/src/platforms/EGM.md",
@@ -520,9 +533,17 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     path: "runtime",
     title: "Runtime",
     kind: "task",
-    summary: "Choose Node, Bun, or the browser, then start the default Node and SQLite app.",
+    summary: "Choose Node, Bun, or the browser, then open the runtime page that matches your process.",
     ...source.runtime,
     children: [
+      {
+        path: "runtime/node",
+        title: "Node",
+        kind: "task",
+        summary:
+          "Run the default Mira app on Node 20+ with NodePlatform, SQLite, local files, and scrypt passwords.",
+        ...source.node
+      },
       {
         path: "runtime/bun",
         title: "Bun",
