@@ -848,7 +848,7 @@ html[data-theme='dark'] .docs-shell {
   margin: 44px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 24px;
+  font-size: 22px;
 }
 
 .prose h3 + h4 {
@@ -859,7 +859,7 @@ html[data-theme='dark'] .docs-shell {
   padding: 0;
   background: none;
   color: inherit;
-  font-size: 0.9em;
+  font-size: 1em;
   letter-spacing: -0.02em;
 }
 
