@@ -715,10 +715,33 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     ...source.cron
   }),
   defineDocsPage({
+    path: "storage",
+    title: "Storage",
+    kind: "concept",
+    summary: "Compare local disk and S3-compatible storage, then pick the backend that fits your deployment.",
+    ...source.storage,
+    children: [
+      {
+        path: "storage/local-disk",
+        title: "Local disk",
+        kind: "task",
+        summary: "Store uploads in a local directory, serve them through Mira, and back the directory up.",
+        ...source.storage
+      },
+      {
+        path: "storage/s3",
+        title: "S3-compatible",
+        kind: "task",
+        summary: "Store uploads in an S3-compatible bucket with endpoint, region, credentials, and a public URL.",
+        ...source.storage
+      }
+    ]
+  }),
+  defineDocsPage({
     path: "operations",
     title: "Operations",
     kind: "task",
-    summary: "Configure storage, email, security, and the runtime for a production deployment.",
+    summary: "Configure email, security, and the runtime for a production deployment.",
     ...source.operations,
     children: [
       {
@@ -728,13 +751,6 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         summary:
           "Set the builder, boot sequence, `_config`, port, CORS, migrations, rate limits, and telemetry.",
         ...source.configuration
-      },
-      {
-        path: "operations/storage",
-        title: "Storage",
-        kind: "task",
-        summary: "Store uploads on local disk or S3-compatible storage and generate thumbnails.",
-        ...source.storage
       },
       {
         path: "operations/email",

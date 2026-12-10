@@ -53,4 +53,4 @@ A dedicated telemetry database is refused on a file-backed `dataDir`, because a 
 
 - [PostgreSQL](/docs/database/postgresql/): the server backend for concurrent processes.
 - [Migrations](/docs/database/migrations/): boot migration, destructive work, and dialect differences.
-- [Storage](/docs/operations/storage/): uploads, local disk, and S3-compatible storage.
+- [Storage](/docs/storage/): uploads, local disk, and S3-compatible storage.
