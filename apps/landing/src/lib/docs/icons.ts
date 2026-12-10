@@ -75,6 +75,7 @@ export function databaseBrand(name: string): { readonly brand: BrandName; readon
 export function pageBrand(path: string): BrandName {
   if (path.startsWith("runtime/bun")) return "bun"
   if (path.startsWith("runtime/browser")) return "chrome"
+  if (path.startsWith("database/libsql")) return "turso"
   if (path.startsWith("database/sqlite")) return "sqlite"
   if (path.startsWith("database/postgresql")) return "postgres"
   if (path.startsWith("database/pglite")) return "pglite"
@@ -85,6 +86,7 @@ export function pageBrand(path: string): BrandName {
 export function pageHeadingIcon(path: string): BrandName | undefined {
   if (path.startsWith("runtime/bun")) return "bun"
   if (path.startsWith("runtime/browser")) return "chrome"
+  if (path.startsWith("database/libsql")) return "turso"
   if (path.startsWith("database/sqlite")) return "sqlite"
   if (path.startsWith("database/postgresql")) return "postgres"
   if (path.startsWith("database/pglite")) return "pglite"

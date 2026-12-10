@@ -128,14 +128,18 @@ function readContent(file: string) {
   return readFileSync(join(contentRoot, file), "utf8").replace(/\r\n/g, "\n")
 }
 
-const blockFileById = new Map<string, string>()
+function blockFiles(block: (typeof supportBlocks)[number]): Array<string> {
+  return "databases" in block ? [block.file, ...(block.additionalFiles ?? [])] : [block.file]
+}
+
+const blockFilesById = new Map<string, Set<string>>()
 const usedDatabases: Array<string> = []
 
 for (const block of supportBlocks) {
-  if (blockFileById.has(block.id)) {
+  if (blockFilesById.has(block.id)) {
     errors.push(`duplicate support block id: ${block.id}`)
   }
-  blockFileById.set(block.id, block.file)
+  blockFilesById.set(block.id, new Set(blockFiles(block)))
 
   if ("databases" in block) {
     if (block.databases.length === 0) {
@@ -174,40 +178,42 @@ for (const block of supportBlocks) {
 }
 
 for (const block of supportBlocks) {
-  const path = join(contentRoot, block.file)
+  for (const file of blockFiles(block)) {
+    const path = join(contentRoot, file)
 
-  if (!existsSync(path)) {
-    errors.push(`${block.id}: missing ${block.file}`)
-    continue
-  }
+    if (!existsSync(path)) {
+      errors.push(`${block.id}: missing ${file}`)
+      continue
+    }
 
-  const lines = readContent(block.file).split("\n")
-  const ids = lines
-    .map((line) => directivePattern.exec(line.trim())?.[1])
-    .filter((id): id is string => id !== undefined)
-  const count = ids.filter((id) => id === block.id).length
+    const lines = readContent(file).split("\n")
+    const ids = lines
+      .map((line) => directivePattern.exec(line.trim())?.[1])
+      .filter((id): id is string => id !== undefined)
+    const count = ids.filter((id) => id === block.id).length
 
-  if (count !== 1) {
-    errors.push(`${block.id}: ${block.file} needs exactly one ::: support ${block.id} directive, found ${count}`)
-    continue
-  }
+    if (count !== 1) {
+      errors.push(`${block.id}: ${file} needs exactly one ::: support ${block.id} directive, found ${count}`)
+      continue
+    }
 
-  const heading = lines.findIndex((line) => /^##\s+Support\s*$/.test(line))
-  const start = lines.findIndex((line) => directivePattern.exec(line.trim())?.[1] === block.id)
+    const heading = lines.findIndex((line) => /^##\s+Support\s*$/.test(line))
+    const start = lines.findIndex((line) => directivePattern.exec(line.trim())?.[1] === block.id)
 
-  if (heading === -1) {
-    errors.push(`${block.file}: missing a ## Support heading`)
-  } else if (start !== -1 && start < heading) {
-    errors.push(`${block.id}: the support directive must follow the ## Support heading`)
-  }
+    if (heading === -1) {
+      errors.push(`${file}: missing a ## Support heading`)
+    } else if (start !== -1 && start < heading) {
+      errors.push(`${block.id}: the support directive must follow the ## Support heading`)
+    }
 
-  let end = start + 1
-  while (end < lines.length && (lines[end] ?? "").trim() !== ":::") end++
+    let end = start + 1
+    while (end < lines.length && (lines[end] ?? "").trim() !== ":::") end++
 
-  if (end >= lines.length) {
-    errors.push(`${block.id}: missing closing ::: in ${block.file}`)
-  } else if (lines.slice(start + 1, end).some((line) => line.trim() !== "")) {
-    errors.push(`${block.id}: the support directive body in ${block.file} must be empty`)
+    if (end >= lines.length) {
+      errors.push(`${block.id}: missing closing ::: in ${file}`)
+    } else if (lines.slice(start + 1, end).some((line) => line.trim() !== "")) {
+      errors.push(`${block.id}: the support directive body in ${file} must be empty`)
+    }
   }
 }
 
@@ -219,11 +225,11 @@ for (const file of listMarkdown(contentRoot)) {
     const id = directivePattern.exec(line.trim())?.[1]
     if (id === undefined) continue
 
-    const owner = blockFileById.get(id)
-    if (owner === undefined) {
+    const owners = blockFilesById.get(id)
+    if (owners === undefined) {
       errors.push(`${key}: unknown support directive ${id}`)
-    } else if (owner !== key) {
-      errors.push(`${key}: support directive ${id} belongs in ${owner}`)
+    } else if (!owners.has(key)) {
+      errors.push(`${key}: support directive ${id} belongs in ${[...owners].join(", ")}`)
     }
   }
 }
@@ -234,5 +240,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `support blocks ok: ${supportBlocks.length} blocks across ${new Set(supportBlocks.map((block) => block.file)).size} pages`
+  `support blocks ok: ${supportBlocks.length} blocks across ${new Set(supportBlocks.flatMap((block) => blockFiles(block))).size} pages`
 )

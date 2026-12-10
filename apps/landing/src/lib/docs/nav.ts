@@ -595,10 +595,17 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     ...source.database,
     children: [
       {
-        path: "database/sqlite-libsql",
-        title: "SQLite and libSQL",
+        path: "database/sqlite",
+        title: "SQLite",
         kind: "task",
-        summary: "Use local SQLite, libSQL, Turso, or embedded replicas with one shared dialect.",
+        summary: "Use local SQLite on Node or Bun with one file, WAL, and a single-process writer.",
+        ...source.database
+      },
+      {
+        path: "database/libsql",
+        title: "libSQL and Turso",
+        kind: "task",
+        summary: "Use libSQL locally, on Turso or sqld remotely, or as an embedded replica with sync.",
         ...source.database
       },
       {

@@ -332,6 +332,7 @@ export interface RuntimeSupportBlock {
 export interface DatabaseSupportBlock {
   readonly id: string
   readonly file: string
+  readonly additionalFiles?: ReadonlyArray<string>
   readonly databases: ReadonlyArray<string>
 }
 
@@ -350,7 +351,8 @@ export const supportBlocks: ReadonlyArray<SupportBlock> = [
   },
   {
     id: "database-sqlite-libsql",
-    file: "database/sqlite-libsql.md",
+    file: "database/sqlite.md",
+    additionalFiles: ["database/libsql.md"],
     databases: ["SQLite", "libSQL / Turso"]
   },
   {

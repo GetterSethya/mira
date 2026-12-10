@@ -62,7 +62,7 @@ Reused layers stay Node-compatible: `node:crypto` async `scrypt` verifies only l
 
 ## Database presets
 
-The Bun entry exports the same preset names as Node. See [SQLite and libSQL](/docs/database/sqlite-libsql/), [PostgreSQL](/docs/database/postgresql/), [PGlite](/docs/database/pglite/), and [MySQL](/docs/database/mysql/) for the shared preset options.
+The Bun entry exports the same preset names as Node. See [SQLite](/docs/database/sqlite/), [libSQL and Turso](/docs/database/libsql/), [PostgreSQL](/docs/database/postgresql/), [PGlite](/docs/database/pglite/), and [MySQL](/docs/database/mysql/) for the preset options.
 
 - **SQLite.** `BunSqliteDatabase` pairs the Bun SQLite client with the existing SQLite dialect, so migrations, `_config`, `_auth_challenges`, `_revoked_tokens`, and `_rate_limits` use the same SQL as the Node preset. The preset enables WAL explicitly and keeps the driver 5-second busy timeout default. `SqliteDatabase` is also exported from the Bun entry as an alias, so code that follows the Node docs keeps working.
 - **libSQL.** `LibsqlDatabase` and its alias `TursoDatabase` work on Bun. Local files apply WAL, `foreign_keys=OFF`, `busy_timeout=5000`, and an optional `synchronous` mode; remote libSQL skips writable pragmas because sqld rejects them.

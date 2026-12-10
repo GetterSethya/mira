@@ -39,5 +39,5 @@ Node is the default server path, so start there unless you want a native Bun ser
 - [Node runtime](/docs/runtime/node/): the default entry point, the Node SQLite preset, and password behavior when you move between runtimes.
 - [Bun runtime](/docs/runtime/bun/): the Bun entry point, native services, and password behavior when you move between runtimes.
 - [Browser runtime](/docs/runtime/browser/): how the in-tab backend works and what it cannot do.
-- [Databases](/docs/database/): SQLite and libSQL, PostgreSQL, PGlite, and MySQL presets for Node and Bun.
+- [Databases](/docs/database/): SQLite, libSQL and Turso, PostgreSQL, PGlite, and MySQL presets for Node and Bun.
 - [Configuration](/docs/operations/configuration/): the `_config` table, ports, and boot-time settings.
