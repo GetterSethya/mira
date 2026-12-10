@@ -2,7 +2,7 @@ A field is one value on a record. A `Field.*` builder describes that value once,
 
 ## Builders and kinds
 
-Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` most have no effect.
+Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` no common option applies.
 
 | Builder | Stores | Options |
 |---|---|---|
@@ -10,13 +10,13 @@ Five families cover the builders. Every builder also takes the [common options](
 | [`Field.literalText`](#fieldliteraltextopts) | one of the `literal` values | `literal` |
 | [`Field.email`](#fieldemailopts) | `string`, format validated | `maxLength` |
 | [`Field.date`](#fielddateopts) | `string`, stored verbatim | `maxLength` |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected`, `maxLength` |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected`, `maxLength` (255) |
 | [`Field.number`](#fieldnumberopts) | `number` | `min`, `max` |
 | [`Field.integer`](#fieldintegeropts) | whole number (`integer`) | `min`, `max` |
 | [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
 | [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` |
-| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` (320) |
+| [`Field.seqId`](#fieldseqid) | `integer`, monotonic | none |
 
 ```ts
 const Articles = BaseCollection.define("articles", {
@@ -110,7 +110,7 @@ Note: `expand` joins on the target's `id`, so a relation to another field does n
 ### System
 
 ::: fields
-::: field Field.seqId(opts?)
+::: field Field.seqId()
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
 Options: none; no common option applies, and `error` is not accepted
 Example: `seqId: Field.integer().view()`

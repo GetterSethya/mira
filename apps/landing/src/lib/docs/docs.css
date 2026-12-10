@@ -849,12 +849,13 @@ html[data-theme='dark'] .docs-shell {
   margin: 48px 0 0;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 20px;
+  font-size: 24px;
 }
 
 .docs-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 16px;
   margin: 18px 0 0;
 }
@@ -880,7 +881,7 @@ html[data-theme='dark'] .docs-shell {
 .docs-field h4 {
   margin: 0 0 14px;
   color: var(--ink);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.01em;
@@ -951,12 +952,23 @@ html[data-theme='dark'] .docs-shell {
   line-height: 1.5;
 }
 
-.docs-field__example {
-  display: grid;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+.docs-field__anchor {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  opacity: 0;
+}
+
+.docs-field:hover .docs-field__anchor,
+.docs-field__anchor:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .docs-field__anchor {
+    opacity: 1;
+  }
 }
 
 .docs-field__example code {

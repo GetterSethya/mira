@@ -159,9 +159,9 @@ export function fieldsPlugin(md: InstanceType<typeof MarkdownIt>) {
 
       const token = state.push("field", "article", 0)
       token.block = true
-      token.content = `<article class="docs-field"><h4 id="${md.utils.escapeHtml(
-        slugify(signature)
-      )}"><code>${md.utils.escapeHtml(signature)}</code></h4>${renderSpec(
+      const id = md.utils.escapeHtml(slugify(signature))
+      const label = md.utils.escapeHtml(signature)
+      token.content = `<article class="docs-field"><h4 id="${id}"><code>${label}</code><a class="docs-field__anchor" href="#${id}" aria-label="Link to ${label}">#</a></h4>${renderSpec(
         md,
         specs
       )}${exampleHtml}${noteHtml}</article>`
