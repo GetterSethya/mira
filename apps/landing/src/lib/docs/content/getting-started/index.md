@@ -110,7 +110,7 @@ You should see one item in `items`: `title` `"Hello"`, `published` `false`, and 
 ## Continue
 
 - [How Mira works](/docs/getting-started/how-mira-works/): trace one request through all six parts.
-- [Collections and fields](/docs/core/collections/): add fields, relations, and indexes to the definition.
+- [Collections](/docs/core/collections/) and [Fields](/docs/core/fields/): add fields, relations, and indexes to the definition.
 - [Access rules](/docs/core/rules/): replace the public rules with owner checks.
 - [Database](/docs/database/): choose a backend beyond the SQLite default.
 - [Client SDK](/docs/client-sdk/): make typed calls from a frontend.

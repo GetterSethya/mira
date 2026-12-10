@@ -78,5 +78,5 @@ MySQL commits DDL implicitly, so migrations use the statement model. `Migrator.m
 ## Continue
 
 - [Migrations](/docs/database/migrations/): destructive work, dialect differences, and moving from SQLite.
-- [Collections](/docs/core/collections/): fields, defaults, and indexes that the schema notes describe.
+- [Fields](/docs/core/fields/): fields, defaults, and indexes that the schema notes describe.
 - [Configuration](/docs/operations/configuration/): the builder, `_config`, and rate limits.

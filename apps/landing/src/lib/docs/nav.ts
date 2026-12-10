@@ -61,6 +61,10 @@ const source = {
     contracts: ["packages/collection/EGM.md", "packages/collection/src/collection/EGM.md"],
     sourceFolders: ["packages/collection/src/collection"]
   },
+  fields: {
+    contracts: ["packages/collection/EGM.md", "packages/collection/src/collection/EGM.md"],
+    sourceFolders: ["packages/collection/src/collection"]
+  },
   rules: {
     contracts: [
       "packages/collection/src/rule/EGM.md",
@@ -486,16 +490,24 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     title: "Core concepts",
     kind: "concept",
     summary:
-      "Meet the five concepts behind a Mira app and how collections, rules, auth, querying, and files connect.",
+      "Meet the ideas behind a Mira app: collections, fields, rules, auth, querying, and files, plus how they connect.",
     ...source.collections,
     children: [
       {
         path: "core/collections",
-        title: "Collections and fields",
+        title: "Collections",
         kind: "concept",
         summary:
-          "Define base, auth, and view collections and see the fields, indexes, and tables they generate.",
+          "Define base, auth, and view collections, their options and indexes, relations, and the table each one generates.",
         ...source.collections
+      },
+      {
+        path: "core/fields",
+        title: "Fields",
+        kind: "concept",
+        summary:
+          "Pick a `Field.*` builder, set its options, and see the system fields, view fields, and annotations it serializes.",
+        ...source.fields
       },
       {
         path: "core/rules",

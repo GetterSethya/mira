@@ -26,7 +26,7 @@ Mira.builder()
 
 Rules are server-only. `defineRule(Collection, (R) => ({ ... }))` returns a binding that holds the per-action expressions, and `.rules([...])` attaches the bindings to the builder. The builder also needs `.platform()`, `.database()`, `.storage()`, and `.build()` before `.serve()`; those calls are omitted above to keep the rule wiring visible.
 
-A detached `defineRule` result does nothing until it is passed to `.rules([...])`. The bindings merge into the collection schemas as `x-rules`. The builder rejects a second binding for the same collection and throws when a binding names a collection that is not in `.collections([...])`. Any action you omit stays closed. The definition side is on [Collections and fields](/docs/core/collections/).
+A detached `defineRule` result does nothing until it is passed to `.rules([...])`. The bindings merge into the collection schemas as `x-rules`. The builder rejects a second binding for the same collection and throws when a binding names a collection that is not in `.collections([...])`. Any action you omit stays closed. The definition side is on [Collections](/docs/core/collections/) and [Fields](/docs/core/fields/).
 
 ## Actions and manage
 

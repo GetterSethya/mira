@@ -35,7 +35,7 @@ No controllers: the router is generated from the collection set. No DTOs: the fi
 
 ## Continue
 
-- [Collections and fields](/docs/core/collections/): the fields, relations, and indexes behind a table.
+- [Collections](/docs/core/collections/) and [Fields](/docs/core/fields/): the fields, relations, and indexes behind a table.
 - [Access rules](/docs/core/rules/): which rows each caller may read or write.
 - [Querying and pagination](/docs/core/querying/): filter and page through records after the rule passes.
 - [HTTP API reference](/docs/reference/http-api/): the generated routes, status codes, and file rules.

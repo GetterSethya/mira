@@ -1,4 +1,4 @@
-Mira is built from five ideas you apply when you declare data, decide who can reach it, and read it back. Start with collections, then add the access, identity, and query ideas your app needs. Each concept below links to the page that owns its detail.
+Mira is built from five ideas you apply when you declare data, decide who can reach it, and read it back. Start with collections and fields, then add the access, identity, and query ideas your app needs. Each concept below links to the page that owns its detail.
 
 ## The five concepts
 
@@ -10,7 +10,7 @@ query       filter, sort, project, expand, and page results
 file        store a filename on the record and bytes elsewhere
 ```
 
-[Collections](/docs/core/collections/) are the shape of your data. You declare fields once in TypeScript, and Mira serializes that definition to JSON Schema with `x-` annotations. The serialized schema is the source of truth for the table or view, the validation rules, the generated routes, and the responses.
+[Collections](/docs/core/collections/) are the shape of your data. You declare fields once in TypeScript, and Mira serializes that definition to JSON Schema with `x-` annotations. The serialized schema is the source of truth for the table or view, the validation rules, the generated routes, and the responses. Every `Field.*` builder, the options each kind accepts, and the annotations a field emits are on [Fields](/docs/core/fields/).
 
 [Access rules](/docs/core/rules/) decide which rows each caller can list, view, create, update, or delete. A rule is a per-action expression the server compiles to a SQL `WHERE` fragment and evaluates against the row, the request, and the authenticated user. A missing rule denies ordinary callers, so nothing is open by default.
 
@@ -30,7 +30,8 @@ That is why the order below works in practice: define the shape first, close the
 
 ## Continue
 
-- [Collections](/docs/core/collections/): define fields, indexes, and relations for your first table.
+- [Collections](/docs/core/collections/): define indexes and relations for your first table.
+- [Fields](/docs/core/fields/): pick the builders and options each field kind accepts.
 - [Access rules](/docs/core/rules/): replace public defaults with per-row checks before you expose writes.
 - [Auth](/docs/core/auth/): add sign-in when a collection owns credentials.
 - [Querying and pagination](/docs/core/querying/): filter and page the rows your rules allow.

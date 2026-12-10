@@ -13,7 +13,7 @@ export const Users = AuthCollection.define("users", {
 
 Pass extra fields only. `email`, `password`, and `emailVerified` are system fields, so you cannot redeclare them.
 
-The builder injects `email` (unique index), `password` (hidden, write-only, `x-kind: "password"`), and `emailVerified` (boolean, default `false`), on top of `id`, `seqId`, `created`, and `updated`. `email` and `password` are required on create, and `emailVerified` defaults to `false`. Field semantics are on [Collections and fields](/docs/core/collections/).
+The builder injects `email` (unique index), `password` (hidden, write-only, `x-kind: "password"`), and `emailVerified` (boolean, default `false`), on top of `id`, `seqId`, `created`, and `updated`. `email` and `password` are required on create, and `emailVerified` defaults to `false`. Field semantics are on [Fields](/docs/core/fields/).
 
 ## Passwords and credentials
 
