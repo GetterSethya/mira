@@ -297,7 +297,9 @@ function renderSpecValue(values: ReadonlyArray<SupportValue>) {
       (value) =>
         `<span class="docs-compat__spec-value">${engineBadge(
           value.label
-        )}<span>${formatInline(value.value)}</span></span>`
+        )}<span class="docs-compat__spec-engine">${formatInline(
+          value.label
+        )}</span><span>${formatInline(value.value)}</span></span>`
     )
     .join("")}</span>`
 }
