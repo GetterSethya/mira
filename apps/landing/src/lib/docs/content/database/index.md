@@ -17,7 +17,8 @@ Swap the preset and keep the `.database(...)` step. The table gives the runtime,
 
 | Database | Good for | Version floor | Details |
 |---|---|---|---|
-| SQLite and libSQL | Local development, tests, Turso, and embedded replicas. | Bundled; local SQLite 3.45.1 tested | [SQLite and libSQL](/docs/database/sqlite-libsql/) |
+| SQLite | Local development and tests in one file on Node or Bun. | Bundled; local SQLite 3.45.1 tested | [SQLite](/docs/database/sqlite/) |
+| libSQL and Turso | Turso, sqld, and embedded replicas over libSQL. | Bundled driver; `@libsql/client` 0.18.0 tested | [libSQL and Turso](/docs/database/libsql/) |
 | PostgreSQL | Production servers that need pooling, concurrency, and transactional migrations. | 15+; 17.12 validated and CI target | [PostgreSQL](/docs/database/postgresql/) |
 | PGlite | Tests, demos, and one-process apps with no database server. | PostgreSQL 18.7 in process | [PGlite](/docs/database/pglite/) |
 | MySQL | Production servers on MySQL. | 8.4+; 8.4.13 validated | [MySQL and MariaDB](/docs/database/mysql/) |
@@ -46,7 +47,8 @@ On Bun, import the same preset names from `@gettersethya/mira/bun`. `BunSqliteDa
 
 ## Continue
 
-- [SQLite and libSQL](/docs/database/sqlite-libsql/): local files, Turso, and embedded replicas.
+- [SQLite](/docs/database/sqlite/): local files on Node and Bun.
+- [libSQL and Turso](/docs/database/libsql/): Turso, sqld, and embedded replicas.
 - [SQLite WASM](/docs/database/sqlite-wasm/): the browser-only preset on OPFS.
 - [PostgreSQL](/docs/database/postgresql/): pooled connections and transactional migrations under an advisory lock.
 - [Migrations](/docs/database/migrations/): boot behavior, destructive work, and dialect differences.
