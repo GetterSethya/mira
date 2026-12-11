@@ -63,10 +63,10 @@ MiraPlugin.define({
 })
 ```
 
-The contexts carry `message`, `purpose`, `collection`, `userId`, and `originalTo`; `onEmailSend` also has `skip`. The built-in transport is SMTP. When no transport is configured the service still exists with `enabled: false`, so a plugin can check before sending. See [Email](/docs/operations/email/) for transport setup and auth flows.
+The contexts carry `message`, `purpose`, `collection`, `userId`, and `originalTo`; `onEmailSend` also has `skip`. The built-in transport is SMTP. When no transport is configured the service still exists with `enabled: false`, so a plugin can check before sending. See [Email](/docs/email/) for transport setup and auth flows.
 
 ## Continue
 
 - [Cron](/docs/cron/): schedule jobs and observe their runs with the cron stages.
 - [Plugins](/docs/plugins/): compose these hooks with routes, layers, and collections.
-- [Email](/docs/operations/email/): configure the transport that the email hooks observe.
+- [Email](/docs/email/): configure the transport that the email hooks observe.

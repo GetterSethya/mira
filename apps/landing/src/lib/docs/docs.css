@@ -326,6 +326,14 @@ html[data-theme='dark'] .docs-shell {
   fill: currentColor;
 }
 
+.docs-nav-section svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .docs-nav-list a {
   display: flex;
   align-items: center;
@@ -500,11 +508,17 @@ html[data-theme='dark'] .docs-shell {
   list-style: none;
 }
 
+.docs-index-links {
+  --index-label: 220px;
+  --index-gap: 24px;
+  --index-pad: 12px;
+}
+
 .docs-index-page {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 24px;
-  padding: 12px;
+  grid-template-columns: var(--index-label) minmax(0, 1fr);
+  gap: var(--index-gap);
+  padding: var(--index-pad);
   border-radius: var(--radius-sm);
   text-decoration: none;
 }
@@ -527,7 +541,7 @@ html[data-theme='dark'] .docs-shell {
 }
 
 .docs-index-sublinks {
-  margin: 0 0 6px 232px;
+  margin: 0 0 6px calc(var(--index-pad) + var(--index-label) + var(--index-gap));
   gap: 0;
 }
 
@@ -593,15 +607,6 @@ html[data-theme='dark'] .docs-shell {
 .docs-article {
   min-width: 0;
   max-width: 72ch;
-}
-
-.prose > p,
-.prose > ul,
-.prose > ol,
-.prose > blockquote,
-.prose > h2,
-.prose > h3 {
-  max-width: 60ch;
 }
 
 .prose > .code-block,

@@ -757,10 +757,17 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     ]
   }),
   defineDocsPage({
+    path: "email",
+    title: "Email",
+    kind: "task",
+    summary: "Select an SMTP transport, opt in per auth collection, and customize the email flows.",
+    ...source.email
+  }),
+  defineDocsPage({
     path: "operations",
     title: "Operations",
     kind: "task",
-    summary: "Configure email, security, and the runtime for a production deployment.",
+    summary: "Configure security and the runtime for a production deployment.",
     ...source.operations,
     children: [
       {
@@ -770,14 +777,6 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         summary:
           "Set the builder, boot sequence, `_config`, port, CORS, migrations, rate limits, and telemetry.",
         ...source.configuration
-      },
-      {
-        path: "operations/email",
-        title: "Email",
-        kind: "task",
-        summary:
-          "Select an SMTP transport, opt in per auth collection, and customize the email flows.",
-        ...source.email
       },
       {
         path: "operations/security",
