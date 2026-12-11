@@ -2,9 +2,8 @@ Lock down sessions, CORS, and admin access before you expose a Mira server. The 
 
 ## At a glance
 
-- A superadmin token is a root credential. It bypasses collection rules and hidden-field stripping, and it can download protected files. [Admin bypass](#admin-bypass)
-- A single-role deployment needs the union of the runtime and migration grants. Separate the roles only when migrations run as their own step.
-- The default CORS config reflects every requesting origin with credentials. Replace it in production.
+- A superadmin token is a root credential: it bypasses rules, hidden fields, and protected-file checks. [Admin bypass](#admin-bypass)
+- The public `_superadmin` create route lets anyone mint a superadmin, so block it before you expose the server.
 
 ## JWT and CORS
 

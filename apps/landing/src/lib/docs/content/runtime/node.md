@@ -2,8 +2,8 @@ Run the default Mira app on Node with the package-root entry point, `NodePlatfor
 
 ## At a glance
 
-- Node 20 or newer, tested on 24, is the default server path. [When to choose Node](#when-to-choose-node)
-- Passwords are `scrypt$<salt>$<hash>` rows, so a later move to Bun needs no password reset. [When to choose Node](#when-to-choose-node)
+- Node 20+ is the default server path. [When to choose Node](#when-to-choose-node)
+- Node passwords work on Bun, but Bun's default password hashes do not work on Node.
 
 ## Quick start
 

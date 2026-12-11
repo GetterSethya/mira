@@ -2,9 +2,9 @@ Mira diffs your collection definitions against the stored schema at boot and app
 
 ## At a glance
 
-- Destructive changes need `allowDestructive: true`. MySQL commits DDL as it runs. [Destructive changes](#destructive-work)
 - A failed migration stops the boot.
-- SQLite and libSQL rebuild tables; PostgreSQL and PGlite run one transaction.
+- Destructive changes need `allowDestructive: true`. [Destructive changes](#destructive-work)
+- On MySQL and MariaDB, a failed migration can leave half-applied schema changes.
 
 ## Boot migration
 

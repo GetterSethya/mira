@@ -2,8 +2,9 @@ Run a Mira app inside one Chromium tab with the same collections, rules, migrati
 
 ## At a glance
 
-- Chromium 121+ is the policy floor and Chrome 158 is the tested build; Firefox and Safari are not supported in this slice.
-- There is no `serve()`, no Service Worker, and no `HttpOnly` cookie, and the origin is the trust boundary. [Security model](#security-model)
+- The runtime is Chromium-only, needs 121+, and must be served over HTTPS or localhost. [Requirements and limits](#requirements-and-limits)
+- There is no `serve()` and no network listener.
+- Any script on the page can read all app data. [Security model](#security-model)
 
 ## What the in-tab backend is
 

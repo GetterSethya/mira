@@ -2,8 +2,8 @@ Pick where uploaded files live: a directory on this server's disk, or a bucket i
 
 ## At a glance
 
-- Local disk is the default for development, and an S3 bucket must already exist before you select S3-compatible storage. [S3-compatible storage](#s3-compatible-storage)
-- The builder call is the source of truth. Setting `use_s3` in `_config` does not swap the backend.
+- An S3-compatible backend needs a bucket that already exists. [S3-compatible storage](#s3-compatible-storage)
+- The builder, not `use_s3` in `_config`, picks the backend.
 
 ## Choose a backend
 
