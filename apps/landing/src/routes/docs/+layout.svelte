@@ -7,6 +7,7 @@
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import DocsSearch from '$lib/docs/DocsSearch.svelte';
   import DocsPageIcon from '$lib/docs/DocsPageIcon.svelte';
+  import SectionIcon from '$lib/docs/SectionIcon.svelte';
   import { pageHeadingIcon } from '$lib/docs/icons';
   import { docsSections } from '$lib/docs/nav';
   import type { DocsPage } from '$lib/docs/nav';
@@ -125,7 +126,9 @@
             class:active-section={depth === 0 && item.path === activeSection}
             onclick={close}
           >
-            {#if brand}
+            {#if depth === 0}
+              <SectionIcon path={item.path} />
+            {:else if brand}
               <DocsPageIcon name={brand} variant="nav" />
             {/if}
             {item.title}

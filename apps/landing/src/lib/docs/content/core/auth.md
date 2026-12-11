@@ -96,7 +96,7 @@ An auth collection opts into verification, login alerts, login OTP, passwordless
 
 For a self-service address change, an authenticated user posts `{ newEmail, oldPassword }` to `POST /api/collections/:name/request-email-change` and confirms the mailed token at `POST /api/collections/:name/confirm-email-change`.
 
-The flags, the transport config, the route table, the rate-limit budgets, and local testing are all on [Email](/docs/operations/email/).
+The flags, the transport config, the route table, the rate-limit budgets, and local testing are all on [Email](/docs/email/).
 
 ## Common mistakes
 

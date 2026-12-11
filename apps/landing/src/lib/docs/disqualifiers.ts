@@ -22,8 +22,8 @@ export const disqualifiers: ReadonlyArray<DocsDisqualifier> = [
   { path: "client-sdk/writes", anchor: "files" },
   { path: "plugins/dashboard", anchor: "first-boot-registration" },
   { path: "storage", anchor: "s3-compatible-storage" },
+  { path: "email", anchor: "select-the-transport" },
   { path: "operations/configuration", anchor: "config" },
-  { path: "operations/email", anchor: "select-the-transport" },
   { path: "operations/security", anchor: "admin-bypass" }
 ]
 

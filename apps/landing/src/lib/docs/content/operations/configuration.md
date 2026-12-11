@@ -140,6 +140,6 @@ Add `logCleanupCronDef` to `.crons([...])` for retention. It is a daily `0 0 * *
 ## Continue
 
 - [Storage](/docs/storage/): local disk, S3-compatible buckets, and thumbnails.
-- [Email](/docs/operations/email/): SMTP transport, templates, budgets, and local testing.
+- [Email](/docs/email/): SMTP transport, templates, budgets, and local testing.
 - [Security](/docs/operations/security/): JWT claims, CORS lockdown, admin bypass, and proxy deployment.
 - [Migrations](/docs/database/migrations/): dialect migration models and destructive-step rules.

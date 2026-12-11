@@ -29,7 +29,7 @@ A view collection requires `id` and `seqId` in its field map, both declared with
 
 Base and auth builders chain `.indexes((I) => [...])` to add collection-level indexes, and the callback is typed to the field names the collection defines. Auth collections add their own unique index on `email` on top of what you pass. View collections have no indexes.
 
-`AuthCollection.define` takes an optional third argument whose `email` key opts into the email flows: `verification`, `loginAlerts`, `loginOtp`, `passwordless`, and `emailChange`. Every flag defaults to off. The flags, the routes, and the transport are on [Auth](/docs/core/auth/) and [Email](/docs/operations/email/).
+`AuthCollection.define` takes an optional third argument whose `email` key opts into the email flows: `verification`, `loginAlerts`, `loginOtp`, `passwordless`, and `emailChange`. Every flag defaults to off. The flags, the routes, and the transport are on [Auth](/docs/core/auth/) and [Email](/docs/email/).
 
 Rules are not a definition option. `defineRule` returns a binding that you pass to `.rules([...])` on `Mira.builder()`, and the builder merges each binding into the collection schema as `x-rules` at build time. The builder rejects a second binding for the same collection and throws when a binding names a collection that is not in `.collections([...])`. The expressions themselves are on [Access rules](/docs/core/rules/).
 

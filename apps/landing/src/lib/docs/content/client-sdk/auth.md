@@ -83,7 +83,7 @@ await mira.users.confirmEmailChange().raw({ token })
 
 `requestEmailChange()` takes `{ newEmail, oldPassword }`. `confirmEmailChange()` takes `{ token }` and clears the local session after the server invalidates every token for that user. Request methods can reject with a `429` `MiraError`, so read `retryAfterSeconds` before retrying. Do not retry a reset or OTP request without user intent.
 
-The [email page](/docs/operations/email/) lists the routes, payloads, and limits.
+The [email page](/docs/email/) lists the routes, payloads, and limits.
 
 ## Continue
 

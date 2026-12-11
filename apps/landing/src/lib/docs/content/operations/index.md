@@ -1,4 +1,4 @@
-Configure, mail, and secure a running Mira server. Start with the four required builder steps, then add only the optional services your deployment needs.
+Configure and secure a running Mira server. Start with the four required builder steps, then add only the optional services your deployment needs.
 
 ## Required configuration
 
@@ -71,5 +71,5 @@ The default telemetry layer prints JSON trace lines. The default CORS config ref
 
 - [Configuration](/docs/operations/configuration/): `_config` keys, boot order, port handling, rate limits, and telemetry.
 - [Storage](/docs/storage/): local disk, S3-compatible buckets, and thumbnails.
-- [Email](/docs/operations/email/): SMTP transport, per-collection opt-ins, templates, and preview.
+- [Email](/docs/email/): SMTP transport, per-collection opt-ins, templates, and preview.
 - [Security](/docs/operations/security/): JWT claims, CORS, admin bypass, grants, and proxy deployment.
