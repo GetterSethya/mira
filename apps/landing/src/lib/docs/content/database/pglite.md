@@ -2,8 +2,9 @@ PGlite runs PostgreSQL 18.7 inside your Node or Bun process, so an app needs no 
 
 ## At a glance
 
-- One process per data directory. No pool, replication, or online migration. [Limits](#limits)
-- Needs the optional `@effect/sql-pglite` peer and runs PostgreSQL 18.7 in process.
+- PGlite runs PostgreSQL 18.7 in process.
+- Install both `@effect/sql-pglite` and `@electric-sql/pglite`.
+- Only one process can use a data directory. [Single writer](#single-writer)
 
 ## Single writer
 

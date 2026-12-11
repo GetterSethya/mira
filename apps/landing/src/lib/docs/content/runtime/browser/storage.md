@@ -1,9 +1,10 @@
-Persist the in-tab database and files in OPFS or IndexedDB, and recover when the browser evicts them. Durable browser storage is a request the browser can refuse, not a guarantee.
+Persist the in-tab database and files in OPFS or IndexedDB, and recover when the browser evicts them. Durable browser storage is a request the browser can refuse, not a guarantee. Browser storage needs Chromium 121+.
 
 ## At a glance
 
-- SQLite WASM persists in OPFS and PGlite persists rows in IndexedDB; memory presets lose rows and files on reload. [Quotas and eviction](#quotas-and-eviction)
-- Files always live in OPFS under `files/<appId>/`, with a 32 MiB per-app budget and an explicit clear recovery.
+- Browser storage requires Chromium 121+.
+- Durable browser data survives a reload, but memory mode loses rows and files.
+- Files get a 32 MiB per-app budget that the browser can lower. [Quotas and eviction](#quotas-and-eviction)
 
 ## Persist the database
 

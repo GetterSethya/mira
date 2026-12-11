@@ -2,9 +2,9 @@ Create, update, and delete records from the client, read the error contract, and
 
 ## At a glance
 
-- Multipart drops `null` and `undefined`, so clear other fields with a separate JSON update. [File fields](#files)
-- A mutation is JSON by default. Only a `Blob` or `File` value in the payload changes the encoding.
-- `update()` takes `{ id, data }` and patches only the fields present in `data`.
+- A `Blob` or `File` makes a single-record write multipart. [File fields](#files)
+- Bulk writes stay JSON-only.
+- Multipart drops `null` and `undefined`, so clear other fields with a JSON update.
 
 ## Create, update, and delete
 

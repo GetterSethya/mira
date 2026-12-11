@@ -2,7 +2,8 @@ The dashboard plugin adds a browser admin UI and a management API to a Mira serv
 
 ## At a glance
 
-- Requires a running Mira server and the dashboard plugin package. The first-boot token is one-time and in memory, so a restart loses it. [First-boot registration](#first-boot-registration)
+- The plugin needs a running Mira server and `@gettersethya/mira-dashboard`.
+- Registration stays open only while no superadmin exists, and the boot token is never stored. [First-boot registration](#first-boot-registration)
 
 ## Install and extend
 

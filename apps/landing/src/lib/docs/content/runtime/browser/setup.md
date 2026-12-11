@@ -1,9 +1,10 @@
-Wire the browser entry points, workers, and WASM assets so the page can boot the in-tab backend. Install one database adapter, start one request worker, and serve the engine files next to your workers.
+Wire the browser entry points, workers, and WASM assets so the page can boot the in-tab backend. Install one database adapter, start one request worker, and serve the engine files next to your workers. The setup targets Chromium 121+.
 
 ## At a glance
 
-- The browser entry is driver-free: install either the SQLite WASM adapter or the PGlite adapter, not both. [Worker and WASM assets](#worker-and-wasm-assets)
-- Never import the package root or the Bun entry in browser code; they carry the Node or Bun platform and server presets.
+- The browser setup requires Chromium 121+.
+- Install either the SQLite WASM adapter or the PGlite adapter, not both. [Worker and WASM assets](#worker-and-wasm-assets)
+- Never import `@gettersethya/mira` or `@gettersethya/mira/bun` in browser code.
 
 ## Worker and WASM assets
 
@@ -25,6 +26,8 @@ pnpm add @effect/sql-pglite@4.0.0
 | `@gettersethya/mira/browser/pglite` | `PgliteBrowserDatabase`, `PgliteBrowserConfig`. |
 
 The four subpaths also keep the two drivers apart: a SQLite-only app never imports PGlite, and a PGlite-only app never imports SQLite WASM. The request worker builds the app. SQLite WASM receives a transferred port only in OPFS mode; PGlite runs in the same worker:
+
+Keep `@gettersethya/mira` and `@gettersethya/mira/bun` out of browser code. Both pull in Node or Bun platform layers.
 
 ```ts
 import { browserStorage, BrowserPlatform, makeBrowserApp, Mira, startRequestWorker } from "@gettersethya/mira/browser"
