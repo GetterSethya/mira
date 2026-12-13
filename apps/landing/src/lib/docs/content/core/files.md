@@ -21,7 +21,13 @@ export const Posts = BaseCollection.define("posts", {
 })
 ```
 
-`Field.file` stores a filename string, never the bytes. `maxSize` takes `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` and defaults to 8 MiB per field. `mimeTypes` is an allowlist checked on upload. `protected: true` makes every read need a file token. An upload that breaks the size or type returns `422`.
+`Field.file` stores a filename string, never the bytes.
+
+- `maxSize` takes `Bytes.fromKB`, `fromMB`, `fromGB`, or `fromTB` and defaults to 8 MiB per field.
+- `mimeTypes` is an allowlist checked on upload.
+- `protected: true` makes every read need a file token.
+
+An upload that breaks the size or type returns `422`.
 
 ## Uploads and storage keys
 
@@ -36,7 +42,13 @@ curl -X POST http://localhost:8080/api/collections/posts \
 
 The stored key is `<uuid>.<extension>`, or `.bin` when the type has no extension, and that key is all the record keeps. A failed upload deletes every key it allocated.
 
-The multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB overhead plus the sum of each file field's max)`, with each file field defaulting to 8 MiB. At most 64 parts, non-file parts cap at 64 KiB, and a JSON body over 32 MiB is rejected before it is read. Over the budget or too many parts returns `413`; a bad field or a file over its own limit returns `422`.
+The multipart budget is `min(64 MiB, maxUploadBytes, 1 MiB overhead plus the sum of each file field's max)`. Each file field defaults to 8 MiB.
+
+- At most 64 parts.
+- Non-file parts cap at 64 KiB.
+- A JSON body over 32 MiB is rejected before it is read.
+
+Over the budget or too many parts returns `413`. A bad field or a file over its own limit returns `422`.
 
 Choose the backend with `.storage(...)`: `LocalFileStorage({ directory: "./uploads" })` for disk, or `S3CompatibleStorage` for S3, MinIO, RustFS, or R2. Keys are opaque, and local storage confines them to its root. The [Storage](/docs/storage/) page covers both backends.
 
@@ -53,19 +65,31 @@ curl -X POST http://localhost:8080/api/files/token \
   -d '{"collection":"posts"}'
 ```
 
-The response is `{ token, expiresAt }`. The token lasts five minutes, carries the collection in `filecol`, and still runs the record's `view` rule. Pass it as `?token=`: a missing, invalid, or cross-collection token returns `403`, and so does a collection without a view rule.
+The response is `{ token, expiresAt }`. The token lasts five minutes, includes the collection in `filecol`, and still runs the record's `view` rule.
 
-Add `?thumb=200x200t` for a resized variant. Specs are `WxH`, `WxHt` for cover, `WxHb` for contain, and `WxHf` for fill; results cache at `_thumbs/<filename>/<spec>` and a resize failure serves the original. The [HTTP API](/docs/reference/http-api/) lists the route, and [Storage](/docs/storage/#thumbnails) covers thumbnail support.
+Pass it as `?token=`. A missing, invalid, or cross-collection token returns `403`. A collection without a view rule also returns `403`.
+
+Add `?thumb=200x200t` for a resized variant. Specs are `WxH`, `WxHt` for cover, `WxHb` for contain, and `WxHf` for fill. Results cache at `_thumbs/<filename>/<spec>`. A resize failure serves the original. The [HTTP API](/docs/reference/http-api/) lists the route, and [Storage](/docs/storage/#thumbnails) covers thumbnail support.
 
 ## Browser differences
 
-A browser file field must declare a non-empty `mimeTypes` allowlist, and it may not allow `text/html`, `application/xhtml+xml`, `image/svg+xml`, `application/javascript`, `text/javascript`, `application/xml`, or `text/xml`. Those HTML, SVG, and script types are rejected, and the file route serves any of them as `application/octet-stream`.
+A browser file field must declare a non-empty `mimeTypes` allowlist. It may not allow `text/html`, `application/xhtml+xml`, `image/svg+xml`, `application/javascript`, `text/javascript`, `application/xml`, or `text/xml`.
 
-Files live in OPFS under `files/<appId>/`. The request ceiling is 9 MiB and the per-app file budget is 32 MiB, lowered to a quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Exhausting either returns `507 insufficient_storage`, and `clearFiles()` deletes the app's namespace, including bytes that surviving records still reference.
+Those HTML, SVG, and script types are rejected. The file route serves any of them as `application/octet-stream`.
 
-File values enter only through multipart file parts. A JSON create or update that sets a file field returns `422`, the key extension comes from the validated MIME rather than the client filename, and `?thumb=` is ignored so the original bytes are returned.
+Files live in OPFS under `files/<appId>/`. The request ceiling is 9 MiB. The per-app file budget is 32 MiB, lowered to a quarter of the reported origin quota when `navigator.storage.estimate()` reports one. Exhausting either returns `507 insufficient_storage`.
 
-Render untrusted bytes on the page: an allowed image goes in an image element, text goes through `textContent`, and every other type goes behind a download link. Never use `innerHTML`, an `iframe`, or top-level navigation. [Browser storage](/docs/runtime/browser/storage/) covers OPFS and quotas, and [Browser security](/docs/runtime/browser/security/) covers the origin model.
+`clearFiles()` deletes the app's namespace, including bytes that surviving records still reference.
+
+File values enter only through multipart file parts. A JSON create or update that sets a file field returns `422`. The key extension comes from the validated MIME rather than the client filename. `?thumb=` is ignored so the original bytes are returned.
+
+Render untrusted bytes on the page:
+
+- An allowed image goes in an image element.
+- Text goes through `textContent`.
+- Every other type goes behind a download link.
+
+Never use `innerHTML`, an `iframe`, or top-level navigation. [Browser storage](/docs/runtime/browser/storage/) covers OPFS and quotas, and [Browser security](/docs/runtime/browser/security/) covers the origin model.
 
 ## Continue
 

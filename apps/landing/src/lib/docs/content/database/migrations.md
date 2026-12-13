@@ -21,26 +21,44 @@ Mira.builder()
   .serve()
 ```
 
-Auto-migration runs during layer initialization, before any request, and a failed migration stops the boot. It bootstraps two system tables:
+Auto-migration runs during layer initialization, before any request. It bootstraps two system tables:
 
 - `_collections` stores each collection's name, JSON schema, and update timestamp.
 - `_migrations` stores one row per applied plan with an id, name, steps JSON, and timestamp.
 
-The desired schema is diffed against `_collections`. On PostgreSQL, the system-table bootstrap, stored-schema read, diff, render, and validation all run inside the migration transaction, after the dialect's migration setup statements and before any plan DDL. On SQLite and libSQL the same work runs inside the transaction, and an impossible plan fails before any DDL reaches the driver. Applied plans commit with their `_migrations` row, and only then is `_collections` upserted.
+The desired schema is diffed against `_collections`. On PostgreSQL, SQLite, and libSQL, the bootstrap, read, diff, render, and validation run inside the migration transaction, before any plan DDL. An impossible plan fails before DDL reaches the driver.
 
-MySQL and MariaDB use the statement model instead: DDL commits implicitly, the catalog is verified before metadata is written, and a failed plan can leave partial DDL for the next boot to resume. `plan` and `status` bootstrap the system tables on transaction-model dialects and therefore need write permission on first use; the MySQL statement model checks `information_schema` instead.
+Applied plans commit with their `_migrations` row, and only then is `_collections` upserted.
+
+MySQL and MariaDB use the statement model instead: DDL commits implicitly, the catalog is verified before metadata is written, and a failed plan can leave partial DDL for the next boot to resume.
+
+`plan` and `status` need write permission on first use on transaction-model dialects. The MySQL statement model checks `information_schema` instead.
 
 `logLevel` sets the verbosity of the boot migration log. `allowDestructive` is the gate that [Destructive work](#destructive-work) describes.
 
 ## Destructive work
 
-`allowDestructive` gates data-losing work: dropped tables and columns always qualify, and an `alterColumn` qualifies only on a type change or `nullable` to `NOT NULL`. Nullability relaxation and default changes are safe. With the flag off the whole plan is skipped and each destructive step is logged. Removed collections drop only with the flag on.
+`allowDestructive` gates data-losing work:
+
+- Dropped tables and columns always qualify.
+- An `alterColumn` qualifies only on a type change or `nullable` to `NOT NULL`.
+- Removed collections drop only with the flag on.
+- Nullability relaxation and default changes are safe.
+
+With the flag off the whole plan is skipped and each destructive step is logged.
 
 A new column, a nullable-to-`NOT NULL` default, or a type change on a single-field unique index is rejected before any table copy. Removing a default without `required: false` makes the field required, which is a destructive change.
 
-Adding or changing only a default on an existing collection is non-destructive: SQLite rebuilds the table, PostgreSQL changes the default in place, and MySQL or MariaDB modifies the column, using `ALGORITHM=COPY, LOCK=SHARED` for a text column.
+Adding or changing only a default is non-destructive. SQLite rebuilds the table, PostgreSQL changes the default in place, and MySQL or MariaDB modifies the column with `ALGORITHM=COPY, LOCK=SHARED` for a text column.
 
-On SQLite and libSQL, a `dropColumn` plan with tracked views drops the views that depend on the changed table in reverse dependency order, applies the column change, recreates the desired views in dependency order, and validates their declared properties plus `seqId` with a `LIMIT 0` probe. If a view query or declared property still names the dropped column, the probe fails and the whole plan rolls back.
+On SQLite and libSQL, a `dropColumn` plan with tracked views:
+
+1. Drops the views that depend on the changed table in reverse dependency order.
+2. Applies the column change.
+3. Recreates the desired views in dependency order.
+4. Validates their declared properties plus `seqId` with a `LIMIT 0` probe.
+
+If a view query or declared property still names the dropped column, the probe fails and the whole plan rolls back.
 
 ## Dialect differences
 
@@ -52,11 +70,15 @@ On SQLite and libSQL, a `dropColumn` plan with tracked views drops the views tha
 
 The abstract step order is global: drop views, drop indexes, table changes, create indexes, create views. Synthesized view drops and creates follow the plan's dependency order, and synthesized validations run after the DDL.
 
-A table rebuild on SQLite copies existing rows through `COALESCE(column, default)` when a column becomes `NOT NULL` with a default. A new `NOT NULL` column without a default gets a synthetic `DEFAULT ''` or `0`. No `PRAGMA legacy_alter_table` is emitted, so the same rebuild works on local SQLite and remote libSQL.
+A table rebuild on SQLite copies existing rows through `COALESCE(column, default)` when a column becomes `NOT NULL` with a default. A new `NOT NULL` column without a default gets a synthetic `DEFAULT ''` or `0`.
+
+No `PRAGMA legacy_alter_table` is emitted, so the same rebuild works on local SQLite and remote libSQL.
 
 Name limits differ: table, column, view, and index-field names over 63 bytes fail preflight on PostgreSQL, and over 64 code points on MySQL and MariaDB. Generated index names over the limit are truncated with an FNV-1a suffix.
 
-On PostgreSQL, `migrate` takes a transaction-scoped advisory lock, so concurrent replicas serialize instead of racing `CREATE TABLE`. On SQLite and libSQL the write transaction serializes its own DDL; for a remote deployment, run migrations on one instance or as a deploy step. `plan` and `status` take a non-blocking preview lock on PostgreSQL and fail with `MigrationBusyError` rather than waiting behind a migration.
+On PostgreSQL, the transaction-scoped advisory lock serializes concurrent replicas instead of racing `CREATE TABLE`. On SQLite and libSQL the write transaction serializes its own DDL; for a remote deployment, run migrations on one instance or as a deploy step.
+
+`plan` and `status` take a non-blocking preview lock on PostgreSQL and fail with `MigrationBusyError` rather than waiting behind a migration.
 
 ## Moving from SQLite to PostgreSQL
 

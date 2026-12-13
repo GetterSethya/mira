@@ -37,7 +37,7 @@ const me = await mira.users.me().raw()
 
 ## Browser and server sessions
 
-In browser mode the server sets an HttpOnly cookie, and the client never reads it. Restore state after a reload with the auth helper:
+In browser mode the server sets an HttpOnly cookie, and the client never reads it. `createMiraClient` sends `credentials: "include"`. Restore state after a reload with the auth helper:
 
 ```ts
 await mira.auth.ensureSession() // memoized GET /api/auth/me

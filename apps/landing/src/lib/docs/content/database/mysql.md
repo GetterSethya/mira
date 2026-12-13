@@ -59,7 +59,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, CREATE VIEW, S
   ON mira.* TO 'mira'@'%';
 ```
 
-The dialect does not enable `NO_BACKSLASH_ESCAPES`; user data is always bound. Request-path locking reads use `FOR UPDATE` inside a short transaction, and the store retries once on `1205`/`1213`. The bootstrap sets a five-second lock-wait timeout for its own connection and restores both session values before the connection returns to the pool.
+The dialect does not enable `NO_BACKSLASH_ESCAPES`; user data is always bound. Do not enable that mode on an app connection. Request-path locking reads use `FOR UPDATE` inside a short transaction, and the store retries once on `1205`/`1213`. The bootstrap sets a five-second lock-wait timeout for its own connection and restores both session values before the connection returns to the pool.
 
 ## Statement migrations
 

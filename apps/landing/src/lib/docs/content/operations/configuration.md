@@ -1,4 +1,4 @@
-Configure a Mira server from the builder and the seeded `_config` table. There is no config-file layer, and the running process resolves its values at boot.
+Configure a Mira server from the builder and the seeded `_config` table. The running process resolves its values at boot. CORS defaults and production settings are on [Security and deployment](/docs/operations/security/).
 
 ## At a glance
 
@@ -41,47 +41,35 @@ The backticks are required on MySQL and MariaDB because `key` is a reserved word
 | `app_name` | `"mira"` | Application name used in messages and logs |
 | `port` | `"8080"` | Configured server port |
 | `application_url` | `"http://localhost:8080"` | Public base URL for links and generated email URLs |
-| `use_s3` | `"false"` | Legacy storage flag, not the current backend switch |
+| `use_s3` | `"false"` | Legacy storage flag; the builder selects the backend |
 | `log_retention_days` | `"30"` | Days kept by telemetry retention |
 | `jwt_secret` | 48 random bytes as hex | Persisted signing secret, held as `Redacted<string>` |
 
-Seeding only fills missing keys. `jwt_secret` is generated on first boot and persisted, so tokens survive restarts.
+Seeding only fills missing keys. `jwt_secret` is generated on first boot and persisted, so tokens survive restarts. Changing it changes the HMAC key space used by sessions and rate-limit buckets.
 
-The dashboard config API returns `{ appName, applicationUrl, port, values, editable, readOnly, secret, storage, email }`. `values` drops `cron_state` and the legacy S3 and email keys. `editable` is only `app_name`, `application_url`, `port`, and `log_retention_days`. `readOnly` holds `jwt_secret`, and `secret` names `jwt_secret`.
+The dashboard config API exposes the editable keys and a read-only `jwt_secret`; [Dashboard API](/docs/plugins/dashboard-api/) owns the response shape, status codes, and restart behavior.
 
-`PUT /_dashboard/api/config` accepts `{ values: Record<string, string> }`. Any key outside the allowlist rejects the whole request with `400 not_editable`. Accepted keys upsert into `_config`, but the running process keeps resolved values, so changes apply after a restart.
+Email settings are not stored in `_config`. They come from `.email(...)`, and the dashboard shows the live transport read-only.
 
-`storage` is the live `FileStorage.describe()` result (local directory, or S3 endpoint, bucket, and region). `email` is the live `EmailService.describe()` result (transport, host, port, TLS, From, and auth presence). Neither contains credentials.
-
-Email settings are not stored in `_config`. They come from `.email(...)`, and the dashboard shows the live transport read-only. The `_config` table also carries `use_s3` and `s3_*` legacy keys, but the current storage layer is activated by `.storage(S3CompatibleStorage(...))`, not by those rows. An incomplete `use_s3=true` row logs a warning and yields no S3 config instead of crashing boot.
+The `_config` table also stores `use_s3` and `s3_*` legacy keys. The storage layer is activated by `.storage(S3CompatibleStorage(...))`; these rows are ignored. An incomplete `use_s3=true` row logs a warning, yields no S3 config, and boot continues.
 
 ## Boot sequence
 
-Building the app assembles the layer graph in a fixed order. The foundation binds the platform, database, storage, thumbnails, and telemetry. The mid layer adds `Repository`, the migrator, `AppConfig`, the token store, and the rate-limit stores. The email transport, plugin layers, the cached collection service, and the hook decorator sit on top.
+Building the app assembles the layer graph. Auto-migration completes before the server binds, and a failed migration stops the boot. Plugin `onBootstrap` hooks run after the socket binds and before requests are handled.
 
-Auto-migration is a side effect of that graph, so the plan completes before the server binds. A failed migration stops the boot. The server layer then adds the router (generated collection routes plus plugin routes) and the port-retry binding.
-
-Plugin `onBootstrap` hooks run during startup, after the socket binds and before requests are handled.
-
-For Bun, import `BunPlatform` and `BunSqliteDatabase` from `@gettersethya/mira/bun` and pass them to the same `.platform(...)` and `.database(...)` steps. The rest of the builder is unchanged.
-
-## Port, CORS, and migrations
+## Port
 
 `serve()` accepts optional `port` and `maxPortAttempts` (default 10). On a busy port it retries upward and reports the bound port to `AppConfig`. After a fallback, `updateBoundPort` rewrites the URL port in process, so plugin logs and links point at the real address.
 
-When `.cors()` is never called, the server uses `defaultCorsConfig`: every requesting origin is reflected, credentials are allowed, and `Retry-After` is exposed. That default is development-first. For production, pass explicit `allowedOrigins` with `credentials: true`. A literal `"*"` origin, an omitted origin list, or an empty list combined with `credentials: true` throws at boot.
+## Migrations
 
-A custom CORS config must list `Retry-After` in `exposedHeaders` for browser clients to read it. CORS headers appear on error responses too.
-
-`.migrations(...)` accepts `allowDestructive`, `logLevel`, and `migrationLockTimeoutSeconds`. The lock timeout applies only to statement engines that declare a migration lock, and only to `migrate`.
-
-`allowDestructive` gates data-losing work. Dropped tables and columns always qualify, and an `alterColumn` qualifies only on a type change or nullable to `NOT NULL`. Nullability relaxation and default changes are safe. With the flag off, the whole plan is skipped and each destructive step is logged. Removed collections drop only with the flag on.
-
-Auto-migration bootstraps `_collections`, which stores each collection name, JSON schema, and update timestamp, and `_migrations`, which stores one row per applied plan. See [migrations](/docs/database/migrations/) for dialect behavior.
+`.migrations(...)` accepts `allowDestructive`, `logLevel`, and `migrationLockTimeoutSeconds`. The lock timeout applies only to statement engines with a migration lock, and only to `migrate`. [Migrations](/docs/database/migrations/) owns the destructive gate and the system tables.
 
 ## Rate limits
 
-Rate limits use a `RateLimitStore` service. The default store is the SQL-backed store in `_rate_limits`, on SQLite, libSQL, PostgreSQL, PGlite, MySQL, and MariaDB. PostgreSQL and PGlite use a conditional upsert with `RETURNING`. MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback.
+### Store
+
+Rate limits use a `RateLimitStore` service. The default store is the SQL-backed store in `_rate_limits`, across every supported database.
 
 To use another backend, pass a self-contained store layer:
 
@@ -99,46 +87,22 @@ To use another backend, pass a self-contained store layer:
 })
 ```
 
+### Dialects
+
+PostgreSQL and PGlite use a conditional upsert with `RETURNING`. MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback.
+
+SQLite and libSQL, and PostgreSQL and PGlite, cap bucket names at 1,000,000 code points. MySQL and MariaDB reject buckets longer than 512 code points.
+
 The SQL store is single-node on SQLite, libSQL, and PGlite, and row-locked on PostgreSQL, MySQL, and MariaDB. A multi-instance deployment needs a shared database or a shared store. Tests use an explicit in-memory store.
 
-Request policies fail open on store errors. Send policies fail closed with `503 rate_limit_unavailable`. Buckets longer than 512 code points are rejected on MySQL and MariaDB. SQLite, PostgreSQL, and PGlite impose no new cap.
+### Policies
 
-## Telemetry
-
-`ConsoleTelemetryLayer` prints one JSON line per completed span prefixed `[trace]`, plus structured logs carrying `traceId` and `spanId` when a span is active. `makeConsoleTelemetryLayer({ pretty: true })` switches the console echo to Chalk output.
-
-To keep logs and spans in SQL, use `makeTelemetryLayer(...)`:
-
-```ts
-import { makeTelemetryLayer, SqliteDatabase } from "@gettersethya/mira"
-
-.telemetry(makeTelemetryLayer({
-  storage: {
-    mode: "dedicated",
-    database: SqliteDatabase({ filename: "mira-logs.db" })
-  },
-  logConsole: true,
-  pretty: false
-}))
-```
-
-Dedicated mode applies `journal_mode=WAL`, `synchronous=NORMAL`, and `busy_timeout=5000` at construction, then migrates `logs` and `spans`. Both tables index `created`, so retention scans do not read the whole table. Shared mode reuses the app database and its pool.
-
-Set `flushBatchSize` to batch rows per store call. The default of one preserves current behavior. For remote libSQL, each unbatched row is a network round trip, so set `flushBatchSize: 100` and `flushInterval: "1 second"`. A `syncUrl` replica sets `migrateAtStartup` to false. Migrate the telemetry tables on the primary and sync first. Shared telemetry on a replica needs `{ mode: "shared", migrate: false }`.
-
-For PostgreSQL, shared storage is the recommended mode. Dedicated mode needs a second `PostgresDatabase` and a separate database or schema. Pointing it at the app database can make the app migrator treat `logs` and `spans` as app collections.
-
-For file-backed PGlite, shared storage is the only option. The layer refuses a dedicated second instance because PGlite is single-writer. An in-memory PGlite database (`memory://`) may use dedicated telemetry.
-
-For MySQL and MariaDB, shared storage is also the recommended mode. Dedicated mode needs a second `MysqlDatabase` and its own database, not a schema.
-
-Completed spans go onto an unbounded queue and log rows onto a bounded 10,000-entry queue, each drained by a scoped fiber, so completion never blocks on I/O. On shutdown Mira interrupts the writers, drains both queues with a 2-second budget, and reports log rows dropped because the bounded queue was full. `logConsole` echoes to stdout. `pretty` affects only that echo, never the stored rows.
-
-Add `logCleanupCronDef` to `.crons([...])` for retention. It is a daily `0 0 * * *` job deleting `logs` and `spans` older than `AppConfig.logRetentionDays` through `TelemetryStore.deleteOlderThan`, in batches of 1,000 using the `created` index. The default console telemetry has no store, so retention needs `makeTelemetryLayer(...)` or a custom store. Reading persisted telemetry needs a superadmin session. See the [HTTP API](/docs/reference/http-api/).
+Request policies fail open on store errors. Send policies fail closed with `503 rate_limit_unavailable`.
 
 ## Continue
 
 - [Storage](/docs/storage/): local disk, S3-compatible buckets, and thumbnails.
 - [Email](/docs/email/): SMTP transport, templates, budgets, and local testing.
-- [Security](/docs/operations/security/): JWT claims, CORS lockdown, admin bypass, and proxy deployment.
+- [Telemetry](/docs/operations/telemetry/): log and span storage, batching, queues, and retention.
+- [Security](/docs/operations/security/): CORS settings, admin bypass, and proxy deployment.
 - [Migrations](/docs/database/migrations/): dialect migration models and destructive-step rules.

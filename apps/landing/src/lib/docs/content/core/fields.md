@@ -1,22 +1,22 @@
-A field is one value on a record. A `Field.*` builder describes that value once, and Mira serializes it into the collection JSON Schema, which drives the column type, validation, defaults, and the response a caller sees.
+A field is one value on a record. A `Field.*` builder describes that value once, and Mira serializes it into the collection JSON Schema, which sets the column type, validation, defaults, and the response a caller sees.
 
 ## Builders and kinds
 
-Five families cover the builders. Every builder also takes the [common options](#common-options); on `Field.seqId` no common option applies.
+Five families cover the builders. Every builder also takes the [common options](#common-options).
 
-| Builder | Stores | Options |
-|---|---|---|
-| [`Field.text`](#fieldtextopts) | `string` | `minLength`, `maxLength` |
-| [`Field.literalText`](#fieldliteraltextopts) | one of the `literal` values | `literal` |
-| [`Field.email`](#fieldemailopts) | `string`, format validated | `maxLength` |
-| [`Field.date`](#fielddateopts) | `string`, stored verbatim | `maxLength` |
-| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` | `maxSize`, `mimeTypes`, `protected`, `maxLength` (255) |
-| [`Field.number`](#fieldnumberopts) | `number` | `min`, `max` |
-| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) | `min`, `max` |
-| [`Field.boolean`](#fieldbooleanopts) | `boolean` | `default` |
-| [`Field.json`](#fieldjsonopts) | arbitrary JSON | `default` |
-| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` | `field`, `maxLength` (320) |
-| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic | none |
+| Builder | Stores |
+|---|---|
+| [`Field.text`](#fieldtextopts) | `string` |
+| [`Field.literalText`](#fieldliteraltextopts) | one of the `literal` values |
+| [`Field.email`](#fieldemailopts) | `string`, format validated |
+| [`Field.date`](#fielddateopts) | `string`, stored verbatim |
+| [`Field.file`](#fieldfileopts) | storage key, `<uuid>.<extension>` |
+| [`Field.number`](#fieldnumberopts) | `number` |
+| [`Field.integer`](#fieldintegeropts) | whole number (`integer`) |
+| [`Field.boolean`](#fieldbooleanopts) | `boolean` |
+| [`Field.json`](#fieldjsonopts) | arbitrary JSON |
+| [`Field.relation`](#fieldrelationcollection-opts) | target field value, default `id` |
+| [`Field.seqId`](#fieldseqidopts) | `integer`, monotonic |
 
 ```ts
 const Articles = BaseCollection.define("articles", {
@@ -27,7 +27,7 @@ const Articles = BaseCollection.define("articles", {
 })
 ```
 
-`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field a view query produces rather than a table column. Never construct a `FieldDef` yourself; the builders are the only supported way to describe a field.
+`Field.*` builders return a `FieldDef`. Every builder except `Field.seqId` also exposes `.view()`, which marks a field as a view result. Use the builders to describe fields.
 
 ### Strings
 
@@ -91,7 +91,7 @@ Example: `published: Field.boolean({ default: false })`
 
 ::: field Field.json(opts?)
 Stores: arbitrary JSON, serialized by the server
-Options: `default`; a `default` makes the field optional on create, but no default is written or applied
+Options: `default` (see [Defaults](#defaults))
 Example: `meta: Field.json({ required: false })`
 :::
 :::
@@ -103,77 +103,93 @@ Example: `meta: Field.json({ required: false })`
 Stores: the target field's value, `id` by default; a `string` in JSON
 Options: `field` (any target key, `id`, `created`, or `updated`), `maxLength` (default 320)
 Example: `author: Field.relation(Users)` or `ownerEmail: Field.relation(Users, { field: "email" })`
-Note: `expand` joins on the target's `id`, so a relation to another field does not return an expanded record. See [Relations](/docs/core/collections/#relations).
+Note: See [Relations](/docs/core/indexes-relations/#relations) for the expand join.
 :::
 :::
 
-### System
+### Sequence ID
 
 ::: fields
 ::: field Field.seqId(opts?)
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
-Options: `name` and `hidden` still apply; the other common options are ignored, and `error` is not accepted
-Example: `seqId: Field.integer().view()`
-Note: The example is the view mapping. `Field.seqId()` itself has no `.view()`, so a view maps the cursor column with `Field.integer().view()`.
+Options: see [common options](#common-options)
+Example: `Field.seqId()`
+Note: A view collection maps the cursor column with `Field.integer().view()`; `Field.seqId()` has no `.view()`.
 :::
 :::
 
 ## Common options
 
-These options apply to every builder. `Field.seqId` is system-managed, so most have no effect.
+These options apply to every builder. `Field.seqId` serializes `name`, `hidden`, `required`, `unique`, and `indexed`; it does not serialize a default and has no `error` callback.
 
 | Option | Effect |
 |---|---|
 | `name` | Override the column name. |
 | `required` | Required unless `required: false` or a `default` is set. Treat `required: true` with a `default` as contradictory; the default makes the field optional. |
-| `default` | Written into the JSON Schema and applied when a create omits the field. Not serialized for `json` or `seqId`. |
+| `default` | Schema default; see [Defaults](#defaults). |
 | `hidden` | Keeps the field out of non-admin responses and out of `select` at the type level. |
-| `unique` | Single-column unique index. |
-| `indexed` | Single-column non-unique index. |
+| `unique` | Single-column unique index. TypeScript-only; normalizes into `x-indexes`. |
+| `indexed` | Single-column non-unique index. TypeScript-only; normalizes into `x-indexes`. |
 | `error` | Callback for a failed constraint; the kinds that fire depend on the builder. |
 
-A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create or bulk-create omits the field, and the response contains the value because the server writes it into the inserted row. An explicit value or `null` is not replaced. A hidden field's default is written but stripped from non-admin responses, and a value that a trigger or an external writer changes after insert appears only on a later view. A default does not rewrite existing rows. Adding or changing only a default on an existing collection is a non-destructive migration. See [Migrations](/docs/database/migrations/) for how definition changes reach a live database.
+### Defaults
 
-`Field.json` and `Field.seqId` do not serialize a default. A JSON field that sets one is still optional on create, but the database does not apply the value, and a default whose value does not match the field kind still makes the field optional, but no default is written. `Field.literalText` requires its default to be one of the `literal` values. A default on a view field is only an annotation and does not create a column. Removing a default without `required: false` makes the field required, which is a destructive change.
+A default is written into the collection JSON Schema and becomes the column default when its value matches the field kind. It applies when a create or bulk-create omits the field, and the response contains the value because the server writes it into the inserted row.
 
-The `error` callback only receives the kinds that can fire for that builder. `Field.text` gets `type`, `required`, `minLength`, `maxLength`; `Field.email` gets `type`, `required`, `email`; `Field.number` gets `type`, `required`, `minimum`, `maximum`; `Field.integer` adds `int`; `Field.literalText` gets `type`, `required`, `literal`; the other builders get `type` and `required`. `Field.seqId` takes no `error` callback. Return the message to show, or `undefined` to keep the built-in message.
+An explicit value or `null` is not replaced. A hidden field's default is written but stripped from non-admin responses. A default does not rewrite existing rows.
 
-A create or bulk-create response returns the fields you submitted, the declared defaults that are visible to the caller, `id`, `created`, and `updated`. It does not re-read the row, so a value changed by a trigger or an external writer appears on the next view or list.
+Adding or changing only a default on an existing collection is a non-destructive migration. See [Migrations](/docs/database/migrations/) for how definition changes reach a live database.
 
-## Index flags
+Defaults per builder:
 
-Field-level `unique` and `indexed` are shorthand for a single-column index:
+| Builder | Default behavior |
+|---|---|
+| `Field.json` | No default is serialized. The field is optional on create, but the database does not apply the value. |
+| Mismatched kind | The field is optional, but no default is written. |
+| `Field.literalText` | The default must be one of the `literal` values. |
+| View field | Annotation only; no column is created. |
+| Removing a default | Without `required: false`, the field becomes required and the change is destructive. |
 
-```ts
-slug: Field.text({ unique: true }),
-author: Field.relation(Users, { indexed: true }),
-```
+### Error callback
 
-`unique: true` makes a unique index and `indexed: true` makes a non-unique one. Both are TypeScript-only options: serialization normalizes them into `x-indexes`, so `unique` and `indexed` never appear on a property. To confirm an index, read the index list, not the property. Auth collections already carry a unique index on `email`, and view collections have no indexes.
+The `error` callback only receives the kinds that can fire for that builder:
 
-Composite indexes and the `Index.on(...fields)` / `Index.unique(...fields)` builders are declared with `.indexes()` on the collection. See [Indexes](/docs/core/collections/#indexes) for the callback and composite column order.
+| Builder | Error kinds |
+|---|---|
+| `Field.text` | `type`, `required`, `minLength`, `maxLength` |
+| `Field.email` | `type`, `required`, `email` |
+| `Field.number` | `type`, `required`, `minimum`, `maximum` |
+| `Field.integer` | adds `int` |
+| `Field.literalText` | `type`, `required`, `literal` |
+| `Field.seqId` | none |
+| Other builders | `type`, `required` |
+
+Return the message to show, or `undefined` to keep the built-in message.
 
 ## System fields
 
-Base and auth collections gain `id`, `seqId`, `created`, and `updated`. All four carry `x-generated`, so the server rejects them in create and update payloads. `seqId` is the cursor column: hidden from ordinary list responses and monotonic, which is what makes cursor pagination stable.
+| Field | Annotations | Behavior |
+|---|---|---|
+| `id`, `seqId`, `created`, `updated` | `x-generated`, `x-system` | Rejected in input. `seqId` is hidden and monotonic, and sets the cursor order. |
+| `email`, `password`, `emailVerified` | `x-system` | Added by auth. `password` is hidden; `emailVerified` defaults to false. |
 
-Every system field also carries `x-system: true`. `x-generated` is what excludes a property from the generated input schemas and triggers the rejection of a payload that sets it, so the server does not rely on a hardcoded name list. `x-hidden: true` marks a property that is stripped from non-admin responses, such as auth `password` and the injected `seqId`.
+`x-generated` excludes a property from input schemas and triggers rejection, so the server does not rely on a hardcoded name list. `x-hidden` strips a property from non-admin responses.
 
-Auth collections add `email`, `password`, and `emailVerified`; those carry `x-system` but not `x-generated`, and `emailVerified` serializes `default: false`. View collections inherit none of these system fields. Their `id` and `seqId` values come from the query columns you declare with `.view()`, not from injection.
+View collections inherit none of these fields. Their `id` and `seqId` come from the query columns you declare with `.view()`.
 
 ## View fields
 
 `Field.text(...).view()` returns a copy of the definition with `viewOnly: true`, and serialization writes `x-view-only` on that property. Use it in a view collection for every column the query returns: a view field annotates a query result and does not ask the migrator to create a column.
 
-`ViewCollection.define()` requires `id` and `seqId` in the field map, both declared with `.view()`. `Field.seqId` cannot fill that role because it has no `.view()` method, so declare the columns with the builder that matches the query value, for example `id: Field.text().view()` and `seqId: Field.integer().view()`. See [View collections](/docs/core/collections/#view-collections) for the query, the read-only routes, and the cursor rules.
+`ViewCollection.define()` requires `id` and `seqId` in the field map, both declared with `.view()`. `Field.seqId` cannot fill that role because it has no `.view()` method.
+
+Declare the columns with the builder that matches the query value, for example `id: Field.text().view()` and `seqId: Field.integer().view()`. See [View collections](/docs/core/collections/#view-collections) for the query, the read-only routes, and the cursor rules.
 
 ## Serialized annotations
 
-Serialization adds the annotations for you. You never write `x-*` keys yourself. The internal serialized schema uses these per-field properties:
+Serialization adds the annotations for you. Mira writes every `x-*` key. The internal serialized schema uses these per-field properties:
 
-- `x-system` and `x-generated`: server-managed fields.
-- `x-hidden`: stripped from non-admin responses (auth `password` and `seqId`).
-- `x-view-only`: a field produced by a view query rather than a physical column.
+- `x-view-only`: a field produced by a view query.
 - `x-kind`: per-field discriminator such as `"json"`, `"date"`, `"file"`, `"relation"`, `"literalText"`, `"seqId"`, `"password"`.
 - `format: "email"` on email fields; `Field.json` serializes `x-kind` without a `type`.
 - `x-literal`: allowed values for `literalText`.
@@ -182,10 +198,11 @@ Serialization adds the annotations for you. You never write `x-*` keys yourself.
 
 Collection-level annotations (`x-collection-kind`, `x-auth`, `x-view-query`, `x-rules`, and `x-indexes`) are covered on [Collections](/docs/core/collections/#the-generated-table).
 
-## Continue
+Related:
 
-- [Collections](/docs/core/collections/): the kinds, options, indexes, and relations that hold these fields.
-- [Access rules](/docs/core/rules/): decide which callers may read or write a row.
-- [Files](/docs/core/files/): upload bytes for a file field and serve protected downloads.
-- [Querying and pagination](/docs/core/querying/): filter, sort, and page records with the `seqId` cursor.
-- [Migrations](/docs/database/migrations/): apply field changes to a live database without hand-written migration files.
+- [Collections](/docs/core/collections/): the kinds and options that hold these fields.
+- [Indexes and relations](/docs/core/indexes-relations/): indexes and relation targets.
+- [Access rules](/docs/core/rules/): which callers may read or write a row.
+- [Files](/docs/core/files/): uploads for a file field.
+- [Querying and pagination](/docs/core/querying/): the `seqId` cursor.
+- [Migrations](/docs/database/migrations/): live field changes.
