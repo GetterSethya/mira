@@ -12,7 +12,7 @@ Persist the in-tab database and files in OPFS or IndexedDB, and recover when the
 .storage(browserStorage.fromWorker(init))
 ```
 
-The full request worker is on [Browser setup](/docs/runtime/browser/setup/). Memory mode is chosen only when the page omits the database descriptor and the request worker builds a memory preset.
+The full request worker is on [Browser setup](/docs/runtime/browser/setup/).
 
 For PGlite, build `PgliteBrowserDatabase.fromWorker(init)` from `@gettersethya/mira/browser/pglite` instead: rows persist in IndexedDB (`idb://`) and files still persist in OPFS. `appId` must match `[a-z0-9-]{1,32}`; `databaseName` defaults to `appId` and, for the eviction marker, must match `[a-z0-9._-]{1,64}`.
 
@@ -46,15 +46,11 @@ On boot, `createBrowserClient` reads the marker and probes the presence of the d
 | absent | entries | any | adopt: start the workers, write the marker after `ready` |
 | absent | empty or absent | entries | evicted: surviving files are evidence of a prior app; call `reset()` and reload |
 | absent | empty or absent | empty or absent | first boot: start the workers, write the marker after `ready` |
-| unreadable, SQLite, database present, no disagreeing marker | entries | any | adopt and serve; `storageWarning` |
-| unreadable, no database, or PGlite unreadable | any | any | `BrowserEvictionCheckError`; message names reload or clear site data; no Reset |
-| failed probe | any | any | `BrowserEvictionCheckError`; message names reload or clear site data; no Reset |
-| readable marker with a different database | any | any | boot check error; message names reload or clear site data |
-| readable marker with a kind mismatch | any | any | boot check error; message names reload or clear site data |
-| foreign store or app marker | any | any | boot check error; message names reload or clear site data |
-| readable marker with a PGlite serverVersion mismatch | any | any | `BrowserDatabaseVersionMismatchError`; `reset()` provided |
+| unreadable, SQLite, database present | entries | any | adopt and serve; `storageWarning` |
 
-An evicted boot opens no database. The request worker only reports the preset kind and is terminated, and the SQLite worker receives no port. Collection requests, file routes, and telemetry have no client to run through.
+For an unreadable marker without a database, a failed probe, a foreign store, or a mismatch, reload. If the error names clear site data, clear it; Reset is not offered. See the boot errors on [Browser setup](/docs/runtime/browser/setup/).
+
+For an evicted boot, the request worker only reports the preset kind and is terminated, and the SQLite worker receives no port. Collection requests, file routes, and telemetry have no client to run through.
 
 `BrowserEvictionDetectedError` provides `reset()` and a message that names the app and database without stating a cause.
 
@@ -70,7 +66,7 @@ The marker has known blind spots:
 
 Lock scope is on [Browser setup](/docs/runtime/browser/setup/). `evictionDetection: "off"` is a test-only option; leave it off in production. Usage display and automatic reclamation remain follow-ups.
 
-Quota failures surface as typed errors. If the store and marker are both cleared, the next boot is a first boot. Rows in IndexedDB and files in OPFS can still be evicted independently.
+Rows in IndexedDB and files in OPFS can be evicted independently.
 
 ## Reset and recovery
 

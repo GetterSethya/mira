@@ -55,7 +55,9 @@ A base or auth table always has `id`, `seqId`, `created`, and `updated` columns 
 
 Serialization writes the collection-level annotations for you: `x-collection-kind` (`"base"`, `"auth"`, or `"view"`), `x-indexes`, `x-rules`, `x-auth`, and `x-view-query`. Mira writes every `x-*` key.
 
-`GET /api/_schema` is admin-gated and returns a normalized view of each collection with top-level `kind`, `fields`, `indexes`, `rules`, and `viewQuery`. Inspect the endpoint's response instead. The [HTTP API reference](/docs/reference/http-api/) lists that route and the generated collection routes.
+### Schema endpoint
+
+`GET /api/_schema` is admin-gated and returns a normalized view of each collection with top-level `kind`, `fields`, `indexes`, `rules`, and `viewQuery`. The [HTTP API reference](/docs/reference/http-api/) lists that route and the generated collection routes.
 
 ## Module placement
 

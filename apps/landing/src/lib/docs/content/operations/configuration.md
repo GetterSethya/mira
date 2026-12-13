@@ -63,7 +63,7 @@ Building the app assembles the layer graph. Auto-migration completes before the 
 
 ## Migrations
 
-`.migrations(...)` accepts `allowDestructive`, `logLevel`, and `migrationLockTimeoutSeconds`. The lock timeout applies only to statement engines with a migration lock, and only to `migrate`. [Migrations](/docs/database/migrations/) owns the destructive gate and the system tables.
+`.migrations(...)` accepts `allowDestructive`, `logLevel`, and `migrationLockTimeoutSeconds`. The lock timeout applies only to statement engines with a migration lock, and only to `migrate`. `migrateAtStartup: false` skips collection migrations only; the internal stores still run idempotent DDL. [Migrations](/docs/database/migrations/) owns the destructive gate and the system tables.
 
 ## Rate limits
 
@@ -91,7 +91,7 @@ To use another backend, pass a self-contained store layer:
 
 PostgreSQL and PGlite use a conditional upsert with `RETURNING`. MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback.
 
-SQLite and libSQL, and PostgreSQL and PGlite, cap bucket names at 1,000,000 code points. MySQL and MariaDB reject buckets longer than 512 code points.
+SQLite, libSQL, PostgreSQL, and PGlite cap bucket names at 1,000,000 code points. MySQL and MariaDB reject buckets longer than 512 code points.
 
 The SQL store is single-node on SQLite, libSQL, and PGlite, and row-locked on PostgreSQL, MySQL, and MariaDB. A multi-instance deployment needs a shared database or a shared store. Tests use an explicit in-memory store.
 

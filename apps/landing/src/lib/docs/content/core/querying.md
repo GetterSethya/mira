@@ -66,26 +66,26 @@ A node that does not decode returns `422`. The full route and parameter list is 
 | `order` | `asc` or `desc` | defaults to `asc`, and applies only with `sort` |
 | `select` | comma-separated fields | allowlist; unknown or hidden names are dropped |
 | `expand` | comma-separated relations | one `LEFT JOIN` per relation |
-| `after` | `seqId` cursor | pass the previous `nextCursor` unchanged |
+| `after` | `seqId` cursor | |
 | `limit` | integer | defaults to 30, clamped to 100 |
 
 `sort` uses the schema as an allowlist. A hidden field returns `422`; an unknown name is ignored and the default order stays.
 
 Base and auth collections return `id`, `created`, and `updated` whether or not you name them. A view collection returns only the columns its query exposes.
 
-Text sort order follows the database collation. ASCII values sort the same on SQLite and PostgreSQL, while mixed case and non-ASCII values follow the deployment's locale.
+Text sort order follows the database collation. Mixed case and non-ASCII values follow the deployment's locale.
 
 `expand` fills related records under `expand.<field>`. The target collection's `view` rule applies to the join, so expanding a record you cannot read yields nothing, and a missing relation returns nothing. [Relations](/docs/core/indexes-relations/#relations) owns the join field.
 
 ## Cursor pagination
 
-`after` is a cursor. The default order is `seqId` ascending, and you pass the opaque value from the previous `nextCursor`. Sorted pagination continues with a `(sortField, seqId)` keyset and uses `seqId` as a stable tie-breaker.
+`after` is a cursor. The default order is `seqId` ascending. Sorted pagination continues with a `(sortField, seqId)` keyset and uses `seqId` as a stable tie-breaker. Pass the opaque value back unchanged.
 
 The sort field must be non-nullable: a cursor request on a nullable field returns `422`, and a deleted cursor row also returns `422`, so restart from the first page.
 
 `nextCursor` is the last returned row's `seqId` when another page exists and `null` when it does not. A final page with exactly `limit` rows returns `null`.
 
-It can be a number or a decimal string: SQLite and libSQL return a number, PostgreSQL and PGlite return a string for a `BIGINT`, and MySQL and MariaDB switch to a string above 2^53. Pass it back unchanged and keep requesting until it is `null`.
+It can be a number or a decimal string: SQLite and libSQL return a number, PostgreSQL and PGlite return a string for a `BIGINT`, and MySQL and MariaDB switch to a string above 2^53.
 
 The client read loop is documented in [Queries](/docs/client-sdk/queries/).
 
@@ -103,7 +103,7 @@ Writes clear the affected list entries and record, and an `expand` read bypasses
 
 ## Common mistakes
 
-- Converting `nextCursor` to a number, or treating `after` as an offset: pass the value back unchanged.
+- Converting `nextCursor` to a number, or treating `after` as an offset.
 - Hand-writing filter JSON: a malformed node returns `422`, so build it with the builder or the client SDK.
 - Paging with a sort on a nullable field: the request returns `422`, so sort by a non-nullable field.
 

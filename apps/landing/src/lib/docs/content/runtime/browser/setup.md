@@ -65,10 +65,6 @@ Only SQLite WASM in OPFS mode needs a second worker entry: `startSqliteWorker(se
 | PGlite memory | `/browser/pglite` | none | lost on reload | none |
 | PGlite idb | `/browser/pglite` | none | IndexedDB | marker, version check, warning, Reset |
 
-If a store or probe check fails, boot rejects with `BrowserEvictionCheckError` and the workers stop. It offers no Reset.
-
-A marker write failure keeps the app serving with `storageWarning` only when every storage write fails. [Browser storage](/docs/runtime/browser/storage/) owns recovery.
-
 ### Descriptor and locks
 
 The page passes a descriptor that matches the preset. The descriptor sets the Web Lock and the kind:
@@ -94,9 +90,13 @@ Pass `lockName` only for a test or a separate verification database. Give a conc
 
 Several PGlite apps and databases can share one origin, each behind its own lock. SQLite OPFS keeps one open database per origin; a second SQLite tab fails with `BrowserLockUnavailableError` and its workers do not start. A SQLite app and a PGlite app use separate origins; open one family per origin.
 
+If a store or probe check fails, boot rejects with `BrowserEvictionCheckError` and the workers stop. It offers no Reset.
+
+A marker write failure keeps the app serving with `storageWarning` only when every storage write fails. [Browser storage](/docs/runtime/browser/storage/) owns recovery.
+
 ## Ready
 
-`client.ready` resolves after the worker starts and its migration layer completes. On first boot or adoption, it also writes the eviction marker. `client.fetch` waits for it, so await it once during bootstrap or let the first request wait. Startup can take longer than later requests because migrations run before ready.
+`client.ready` resolves after the worker starts and its migration layer completes. On first boot or adoption, it writes the eviction marker; it also upgrades an existing marker that lacks a kind or PGlite version. `client.fetch` waits for it, so await it once during bootstrap or let the first request wait. Startup can take longer than later requests because migrations run before ready.
 
 ## Server-mode client
 

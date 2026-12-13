@@ -68,7 +68,7 @@ Runtime and migration roles, the grant union, and telemetry grants are on [MySQL
 
 ### Stores
 
-`migrateAtStartup: false` skips collection migrations only; the internal stores still run idempotent DDL. Run migrations on one instance or as a deploy step. [Migrations](/docs/database/migrations/) owns the locks and dialect behavior.
+Run migrations on one instance or as a deploy step. [Migrations](/docs/database/migrations/) owns the locks and dialect behavior; [Configuration](/docs/operations/configuration/) owns `migrateAtStartup`.
 
 Multi-instance deployments need a shared database or a shared `RateLimitStore`. [Configuration](/docs/operations/configuration/) owns the store defaults and fail-open behavior.
 

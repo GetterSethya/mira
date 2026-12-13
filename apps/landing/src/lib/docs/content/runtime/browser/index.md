@@ -38,10 +38,6 @@ The bridge sends method, URL, header pairs, and a byte body in both directions. 
 
 Mounted routes are list, view, create, update, delete, and `POST`, `PATCH`, and `DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`. With bearer auth, the four password session routes are also mounted. Schema introspection is not exposed in the browser: import your collection definitions in the app.
 
-### Telemetry
-
-Console telemetry is the default. To keep logs and spans across reloads, opt in with `.telemetry(browserSharedTelemetry())`: the shared store creates `logs` and `spans` in the application database, capped at 10,000 log rows and 5,000 span rows, oldest first. Read persisted telemetry through `BrowserClient.telemetry`; the admin HTTP routes stay unmounted.
-
 ## Requirements and limits
 
 | Requirement | Detail |
@@ -59,6 +55,10 @@ Chromium is the only supported browser family. These features are not available 
 - SMTP and email-driven auth. [Email](/docs/email/) owns the transport.
 - The dashboard SPA and admin HTTP routes, including `/api/_schema` and `/api/_telemetry/*`. [Dashboard](/docs/plugins/dashboard/) owns the admin surface.
 - Crons. [Cron](/docs/cron/) owns scheduling.
+
+## Telemetry
+
+Console telemetry is the default. To keep logs and spans across reloads, opt in with `.telemetry(browserSharedTelemetry())`: the shared store creates `logs` and `spans` in the application database, capped at 10,000 log rows and 5,000 span rows, oldest first. Read persisted telemetry through `BrowserClient.telemetry`; the admin HTTP routes stay unmounted.
 
 ## Security model
 

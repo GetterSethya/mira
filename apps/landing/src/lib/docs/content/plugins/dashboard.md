@@ -4,7 +4,7 @@ The dashboard plugin adds a browser admin UI and a management API to a Mira serv
 
 - The plugin needs a running Mira server and `@gettersethya/mira-dashboard`.
 - Registration stays open only while no superadmin exists, and the boot token is never stored. [First-boot registration](#first-boot-registration)
-- The public `_superadmin` create route can create a superadmin; block it before you expose the server. [The _superadmin collection](#the-superadmin-collection)
+- The public `_superadmin` create route can create a superadmin; block it or override its `create` rule. [Superadmin and first boot](#superadmin-and-first-boot)
 
 ## Install and extend
 
@@ -37,7 +37,7 @@ The core and its bootstrap route work on Node and Bun. This example uses `NodePl
 
 `extend()` returns the same app. Plugin routes merge after the built-in collection routes under `/_dashboard/`, and the SPA is served from the package's `ui/dist`, falling back to `index.html` for client-side routes.
 
-## The superadmin collection
+## Superadmin and first boot
 
 `MiraDashboard` declares `adminCollections: [SuperAdminCollection]`. The app merges it into the served set and passes its name as the router's admin allowlist.
 
@@ -49,7 +49,7 @@ The registration token gates `POST /_dashboard/api/register`, but the public `cr
 
 The browser-safe definition imports only `@gettersethya/mira-client`, and rules attach server-side so Node-only code stays out of the SPA bundle.
 
-## First-boot registration
+### First-boot registration
 
 On every boot `onBootstrap` generates a fresh 32-byte hex token and checks `_superadmin` with an admin context:
 
@@ -88,7 +88,7 @@ The record is created through `CollectionService` with `admin: true`, so hashing
 
 The plugin mounts `/_dashboard/api/*` for registration, superadmins, config, email test, crons, and template preview. [Dashboard API](/docs/plugins/dashboard-api/) lists every route, auth rule, status code, and editable key.
 
-### Login email flows
+## Login email flows
 
 The login page handles these auth-email flows when the `_superadmin` collection enables them:
 

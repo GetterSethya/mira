@@ -13,7 +13,7 @@ export const Users = AuthCollection.define("users", {
 
 Pass extra fields only. `email`, `password`, and `emailVerified` are system fields, so you cannot redeclare them.
 
-The builder injects `email` (unique index), `password` (hidden, write-only, `x-kind: "password"`), and `emailVerified` (boolean, default `false`), on top of `id`, `seqId`, `created`, and `updated`. `email` and `password` are required on create, and `emailVerified` defaults to `false`. Field semantics are on [Fields](/docs/core/fields/).
+The builder injects `email` (unique index), `password` (hidden, write-only, `x-kind: "password"`), and `emailVerified` (boolean, default `false`), on top of `id`, `seqId`, `created`, and `updated`. `email` and `password` are required on create. Field semantics are on [Fields](/docs/core/fields/).
 
 ## Passwords and credentials
 
@@ -58,9 +58,7 @@ curl -X POST http://localhost:8080/api/collections/users/auth-with-password \
 
 `GET /api/auth/me` returns the authenticated user as `{ collection, record }`, with hidden fields stripped and boolean columns decoded to real booleans. The client's `me()` unwraps that envelope and rejects with a `401` `MiraError` when the session belongs to a different collection.
 
-## Sessions
-
-Login returns a session token. [Sessions and manager access](/docs/core/sessions/) owns token validation, logout, and the `manage` rule.
+Session validation, logout, and manager access are on [Sessions and manager access](/docs/core/sessions/).
 
 ## Email flows
 

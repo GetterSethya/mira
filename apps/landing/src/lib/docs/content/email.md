@@ -3,7 +3,7 @@ Send auth email through one optional SMTP transport selected in the builder. The
 ## At a glance
 
 - Email request endpoints return `503` until you select SMTP. [Select the transport](#select-the-transport)
-- A collection that requires emailed login codes returns `503` at login without SMTP.
+- A collection that requires emailed login codes returns `503` after a correct password without SMTP.
 - A `202` means the request was accepted, not that mail was delivered.
 
 ## Select the transport
@@ -30,7 +30,7 @@ Add `.email(SmtpEmail(...))` to the builder. Email and file storage are both sel
 
 `passwordResetUrl` defaults to `${applicationUrl}/reset-password?token={{token}}&collection={{collection}}`. `emailChangeUrl` defaults to `${applicationUrl}/email-change?token={{token}}&collection={{collection}}`. Both placeholders are required in either override.
 
-Without `.email(...)`, Mira uses a no-op `EmailService`: `enabled` is `false`, `send` fails with `EmailNotConfiguredError`, and email-dependent request endpoints return `503 email_not_configured`. A collection that requires login OTP returns `503 email_not_configured` at login.
+Without `.email(...)`, Mira uses a no-op `EmailService`: `enabled` is `false`, `send` fails with `EmailNotConfiguredError`, and email-dependent request endpoints return `503 email_not_configured`. A collection that requires login OTP returns `503 email_not_configured` after a correct password.
 
 The same `SmtpEmail` transport works on Bun. Use `BunPlatform` and `BunSqliteDatabase` from `@gettersethya/mira/bun` and keep the email config unchanged.
 
