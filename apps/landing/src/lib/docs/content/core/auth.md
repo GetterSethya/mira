@@ -64,7 +64,7 @@ Session validation, logout, and manager access are on [Sessions and manager acce
 
 An auth collection opts into verification, login alerts, login OTP, passwordless login, and email changes with the third `AuthCollection.define()` argument.
 
-Without a transport, these flows are disabled and their request endpoints return `503 email_not_configured`. [Email](/docs/email/) owns the flags, defaults, transport, routes, budgets, and local testing.
+Without a transport, these flows are disabled and their request endpoints return `503 email_not_configured`; login OTP returns it after a correct password. [Email](/docs/email/) owns the flags, defaults, transport, routes, budgets, and local testing.
 
 ## Common mistakes
 

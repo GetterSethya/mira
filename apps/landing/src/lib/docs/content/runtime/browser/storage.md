@@ -37,18 +37,28 @@ OPFS survives reloads, but the browser can still evict it under quota pressure.
 
 The page records that a durable boot succeeded in `localStorage` and `sessionStorage` under `mira:opfs-initialized:<appId>`. The value is a JSON marker with `version: 1`, `databaseName`, `kind`, an optional PGlite `serverVersion`, `instanceId`, and the `filesWritten`/`filesChangedAt` file-tracking fields.
 
-On boot, `createBrowserClient` reads the marker and probes the presence of the driver `opfs/` directory (SQLite) or `idb://` store (PGlite) and the app `files/<appId>/` namespace without creating either. The table covers readable, unreadable, disagreeing, and foreign cases.
+On boot, `createBrowserClient` reads the marker and probes the driver `opfs/` directory (SQLite) or `idb://` store (PGlite) and the app `files/<appId>/` namespace without creating either. These checks run in order; the first match wins.
 
-| Marker | Database store | `files/<appId>/` | Decision |
-|---|---|---|---|
-| present | entries | any | existing: start the workers, upgrade a marker that lacks a kind or PGlite version |
-| present | empty or absent | any | evicted: open no database, reject with `BrowserEvictionDetectedError`; call `reset()` and reload |
-| absent | entries | any | adopt: start the workers, write the marker after `ready` |
-| absent | empty or absent | entries | evicted: surviving files are evidence of a prior app; call `reset()` and reload |
-| absent | empty or absent | empty or absent | first boot: start the workers, write the marker after `ready` |
-| unreadable, SQLite, database present | entries | any | adopt and serve; `storageWarning` |
+| # | Check | Outcome |
+|---:|---|---|
+| 1 | Marker storage is unavailable | `BrowserEvictionCheckError`: message names the unavailable marker storage; no Reset |
+| 2 | Probe fails or times out | `BrowserEvictionCheckError`: reload for a timeout; other probe errors report the error; no Reset |
+| 3 | Another store family is present | `BrowserEvictionCheckError`: use the matching preset or clear site data; no Reset |
+| 4 | Another app may already name this database and a database is present | `BrowserEvictionCheckError`: use your own database name or clear site data; no Reset |
+| 5 | Marker unreadable with disagreeing markers, no database, or a PGlite version requirement | `BrowserEvictionCheckError`: reload or clear site data; no Reset |
+| 6 | Marker kind is neither `"unknown"` nor the adapter kind | `BrowserEvictionCheckError`: use the matching preset or clear site data; no Reset |
+| 7 | Marker names a different database | `BrowserEvictionCheckError`: reload or clear site data; no Reset |
+| 8 | Marker present, database present | existing: start the workers; upgrade a marker that lacks a kind or PGlite version |
+| 9 | Marker present, no database | evicted: `BrowserEvictionDetectedError`; call `reset()` and reload |
+| 10 | No marker, database present | adopt: start the workers, write the marker after `ready` |
+| 11 | No marker, no database, files present | evicted: surviving files are evidence of a prior app; call `reset()` and reload |
+| 12 | No marker, no database, no files | first boot: start the workers, write the marker after `ready` |
 
-For an unreadable marker without a database, a failed probe, a foreign store, or a mismatch, reload. If the error names clear site data, clear it; Reset is not offered. See the boot errors on [Browser setup](/docs/runtime/browser/setup/).
+An unreadable marker over a present SQLite database with no version requirement is the one non-error read failure: it adopts and serves with `storageWarning`. An existing PGlite store with no recorded version stays existing; when the runtime reports a version, the marker records it.
+
+An existing store whose app declares file fields, whose marker says it wrote files, and whose files are missing serves with a split `storageWarning`.
+
+After `ready`, a PGlite store that cannot report its runtime version fails with `BrowserEvictionCheckError`. A `serverVersion` mismatch fails with `BrowserDatabaseVersionMismatchError` and offers `reset()`.
 
 For an evicted boot, the request worker only reports the preset kind and is terminated, and the SQLite worker receives no port. Collection requests, file routes, and telemetry have no client to run through.
 
