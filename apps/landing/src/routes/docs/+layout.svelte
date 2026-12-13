@@ -4,6 +4,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/stores';
   import GitHubLink from '$lib/components/GitHubLink.svelte';
+  import NoticeBar from '$lib/components/NoticeBar.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import DocsSearch from '$lib/docs/DocsSearch.svelte';
   import DocsPageIcon from '$lib/docs/DocsPageIcon.svelte';
@@ -163,6 +164,8 @@
 </svelte:head>
 
 <a class="docs-skip" href="#content">Skip to content</a>
+
+<NoticeBar />
 
 <div class="docs-shell" class:drawer-open={open}>
   <header class="docs-header">
