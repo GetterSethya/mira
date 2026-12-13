@@ -49,7 +49,9 @@ On boot, `createBrowserClient` reads the marker and probes the presence of the d
 | unreadable, SQLite, database present, no disagreeing marker | entries | any | adopt and serve; `storageWarning` |
 | unreadable, no database, or PGlite unreadable | any | any | `BrowserEvictionCheckError`; message names reload or clear site data; no Reset |
 | failed probe | any | any | `BrowserEvictionCheckError`; message names reload or clear site data; no Reset |
-| readable marker with a different database or kind mismatch | any | any | boot check error; message names reload or clear site data |
+| readable marker with a different database | any | any | boot check error; message names reload or clear site data |
+| readable marker with a kind mismatch | any | any | boot check error; message names reload or clear site data |
+| foreign store or app marker | any | any | boot check error; message names reload or clear site data |
 | readable marker with a PGlite serverVersion mismatch | any | any | `BrowserDatabaseVersionMismatchError`; `reset()` provided |
 
 An evicted boot opens no database. The request worker only reports the preset kind and is terminated, and the SQLite worker receives no port. Collection requests, file routes, and telemetry have no client to run through.

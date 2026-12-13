@@ -25,7 +25,7 @@ console.log(page.items, page.nextCursor)
 
 `getList` takes a filter callback narrowed to the collection's field names and value types. The client serializes the callback to a `FilterNode`, and the server ANDs it with the collection's `list` rule.
 
-The comparison surface is `.eq`, `.neq`, `.gt`, `.gte`, `.lt`, `.lte`, `.in`, `.like`, `.null`, `.notNull`, and `.between`. `.between(lo, hi)` is shorthand for `.gte(lo)` and `.lte(hi)`. There is no `contains` or `startsWith` helper: `.like` passes your pattern through untouched, so add the `%` wildcards yourself.
+The comparison surface is `.eq`, `.neq`, `.gt`, `.gte`, `.lt`, `.lte`, `.in`, `.like`, `.null`, `.notNull`, and `.between`. `.between(lo, hi)` is shorthand for `.gte(lo)` and `.lte(hi)`. There is no `contains` or `startsWith` helper: `.like` passes your pattern through as written, so add the `%` wildcards yourself.
 
 A comparison value must be a string, a number, a boolean, or `null`. A string sent to an integer, number, boolean, or bigint field is validated, and a malformed value returns `422` before the driver.
 
@@ -75,7 +75,7 @@ Base and auth collections return `id`, `created`, and `updated` whether or not y
 
 Text sort order follows the database collation. ASCII values sort the same on SQLite and PostgreSQL, while mixed case and non-ASCII values follow the deployment's locale.
 
-`expand` fills related records under `expand.<field>`. The target collection's `view` rule applies to the join, so expanding a record you cannot read yields nothing, and a missing relation looks the same. [Relations](/docs/core/indexes-relations/#relations) owns the join field.
+`expand` fills related records under `expand.<field>`. The target collection's `view` rule applies to the join, so expanding a record you cannot read yields nothing, and a missing relation returns nothing. [Relations](/docs/core/indexes-relations/#relations) owns the join field.
 
 ## Cursor pagination
 

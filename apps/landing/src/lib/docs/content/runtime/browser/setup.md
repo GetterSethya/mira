@@ -54,8 +54,6 @@ For PGlite, swap in `PgliteBrowserDatabase.fromWorker(init)` from `@gettersethya
 
 Only SQLite WASM in OPFS mode needs a second worker entry: `startSqliteWorker(self, { dbName: "example" })` from the sqlite-wasm subpath.
 
-`fromWorker` reads the page `databaseKind` and `databaseName`, and rejects a mismatch with `BrowserDatabaseKindMismatchError` or `BrowserDatabaseNameMismatchError` before `ready`. It rejects a mismatch before changing the store.
-
 `makeBrowserApp` adds only the web handler, the ready probe, the telemetry routes, and the lifecycle. The builder owns composition, including `migrations` and auth collections.
 
 ## Database presets
@@ -71,6 +69,8 @@ If a store or probe check fails, boot rejects with `BrowserEvictionCheckError` a
 
 A marker write failure keeps the app serving with `storageWarning` only when every storage write fails. [Browser storage](/docs/runtime/browser/storage/) owns recovery.
 
+### Descriptor and locks
+
 The page passes a descriptor that matches the preset. The descriptor sets the Web Lock and the kind:
 
 ```ts
@@ -82,7 +82,7 @@ const bridge = await createBrowserClient({
 })
 ```
 
-### Locks
+`fromWorker` reads the page `databaseKind` and `databaseName`, and rejects a mismatch with `BrowserDatabaseKindMismatchError` or `BrowserDatabaseNameMismatchError` before `ready`. It rejects a mismatch before changing the store.
 
 A durable preset without a descriptor fails with `BrowserDatabaseLockRequiredError`. OPFS files and a PGlite IndexedDB store open only with the lock.
 

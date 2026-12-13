@@ -114,7 +114,7 @@ Note: See [Relations](/docs/core/indexes-relations/#relations) for the expand jo
 Stores: an auto-incrementing `integer`, hidden from ordinary responses
 Options: see [common options](#common-options)
 Example: `Field.seqId()`
-Note: A view collection maps the cursor column with `Field.integer().view()`; `Field.seqId()` has no `.view()`.
+Note: See [View fields](#view-fields) for the cursor mapping.
 :::
 :::
 
