@@ -58,6 +58,13 @@ function packageManagerLine(line: string, manager: (typeof packageManagers)[numb
   const indent = line.slice(0, line.length - line.trimStart().length)
   const trimmed = line.trimStart()
 
+  const init = /^pnpm init$/.exec(trimmed)
+  if (init) {
+    if (manager === "npm") return `${indent}npm init -y`
+    if (manager === "yarn") return `${indent}yarn init -y`
+    return `${indent}bun init -y`
+  }
+
   const add = /^pnpm add (.*)$/.exec(trimmed)
   if (add) {
     const rest = add[1]
@@ -75,6 +82,22 @@ function packageManagerLine(line: string, manager: (typeof packageManagers)[numb
     if (manager === "npm") return `${indent}npx ${target}`
     if (manager === "yarn") return `${indent}yarn dlx ${target}`
     return `${indent}bunx ${target}`
+  }
+
+  const exec = /^pnpm exec (.*)$/.exec(trimmed)
+  if (exec) {
+    const target = exec[1]
+    if (manager === "npm") return `${indent}npx ${target}`
+    if (manager === "yarn") return `${indent}yarn ${target}`
+    return `${indent}bunx ${target}`
+  }
+
+  const tsx = /^pnpm tsx (.*)$/.exec(trimmed)
+  if (tsx) {
+    const target = tsx[1]
+    if (manager === "npm") return `${indent}npx tsx ${target}`
+    if (manager === "yarn") return `${indent}yarn tsx ${target}`
+    return `${indent}bun ${target}`
   }
 
   return line
@@ -114,7 +137,11 @@ function renderCode(lang: string, code: string, highlighter: Awaited<ReturnType<
   })
 }
 
-function renderInstallBlock(code: string, highlighter: Awaited<ReturnType<typeof getHighlighter>>) {
+function renderInstallBlock(
+  code: string,
+  label: string,
+  highlighter: Awaited<ReturnType<typeof getHighlighter>>
+) {
   const variants = installVariants(code)
 
   const options = packageManagers.map((manager) => `<option value="${manager}">${manager}</option>`).join("")
@@ -130,8 +157,8 @@ function renderInstallBlock(code: string, highlighter: Awaited<ReturnType<typeof
     )
     .join("")
 
-  return `<div class="code-block code-block--install" data-code-block data-language="install" role="group" aria-label="Install commands">${codeBar(
-    "Install",
+  return `<div class="code-block code-block--install" data-code-block data-language="install" role="group" aria-label="${label} commands">${codeBar(
+    label,
     select
   )}${panels}</div>`
 }
@@ -189,7 +216,8 @@ async function makeRenderer(anchorPrefix: string, depth: number | undefined) {
     const lang = info[0] ?? "text"
 
     if (lang === "install") {
-      return renderInstallBlock(token.content, highlighter)
+      const label = info.slice(1).join(" ") || "Install"
+      return renderInstallBlock(token.content, label, highlighter)
     }
 
     const label = languageLabels[lang] ?? "Code"

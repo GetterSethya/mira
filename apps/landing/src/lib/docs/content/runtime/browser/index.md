@@ -20,38 +20,49 @@ OPFS database or IndexedDB store
 
 An in-tab backend is a real `MiraApp` built with the public builder and adapted by `makeBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request)` returning a `Promise<Response>`. The adapter calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
 
-There is no `serve()` and no `extend()`. `BrowserPlatform` deliberately throws `BrowserServeUnsupportedError` if a listener is requested, because a browser cannot bind a port. There is also no Service Worker in this slice: it cannot own an OPFS database and it cannot mint an `HttpOnly` cookie.
+There is no `serve()` and no `extend()`. `BrowserPlatform` throws `BrowserServeUnsupportedError` if a listener is requested; a browser cannot bind a port. There is also no Service Worker in the browser runtime: it cannot own an OPFS database and it cannot set an `HttpOnly` cookie.
 
-Several PGlite apps can share one origin. PGlite uses a separate IndexedDB store and a per-database Web Lock (`mira-browser-db-<databaseName>`) for each logical database, so different PGlite databases boot side by side while two tabs of one database still exclude each other. SQLite WASM on OPFS is different: the driver access-handle pool is shared and exclusive per origin, so only one SQLite OPFS database can be open at a time and its lock stays origin-wide. A second SQLite tab fails immediately with `BrowserLockUnavailableError` ("already open in another tab") and its workers never start. Every client also holds an app lock (`mira-browser-app-<appId>`), so a second tab of the same app id is refused even under a different database name. A SQLite app and a PGlite app still do not share an origin: cross-family exclusion is checked by the boot probes, so open one family first.
+### Workers and locks
 
-## Architecture
+| Worker | Owns |
+|---|---|
+| Page | The request worker, the SQLite worker, and the `MessageChannel`. Transfers one port to each and acquires the Web Lock first. |
+| Request worker | The Mira service layer. One request per app instance runs at a time. |
+| SQLite worker | The OPFS access-handle pool. Starts only in OPFS mode. |
 
-The page owns the request worker and, for SQLite OPFS, the SQLite worker and the `MessageChannel`. It transfers one port to the request worker and one to the SQLite worker, and it acquires the Web Lock before starting either worker. PGlite needs no second worker; it runs inside the request worker.
+Lock names, the second-tab failure, and cross-family exclusion are on [Browser setup](/docs/runtime/browser/setup/).
 
-The request worker owns the Mira service layer and serializes requests: one request per app instance runs at a time. The SQLite worker owns the OPFS access-handle pool. Memory mode starts no SQLite worker and moves no OPFS data.
+### Bridge and routes
 
 The bridge sends method, URL, header pairs, and a byte body in both directions. A `Request` object is not structured-cloneable, so the worker rebuilds one per message. Text, JSON, and binary bodies are byte-identical through the bridge. Streaming is not supported, and the body limit is 10 MiB on both sides.
 
 Mounted routes are list, view, create, update, delete, and `POST`, `PATCH`, and `DELETE /api/collections/:name/bulk`. A collection with a file field also mounts `GET /api/files/:collection/:id/:filename` and `POST /api/files/token`. With bearer auth, the four password session routes are also mounted. Schema introspection is not exposed in the browser: import your collection definitions in the app.
-
-Console telemetry is the default. To keep logs and spans across reloads, opt in with `.telemetry(browserSharedTelemetry())`: the shared store creates `logs` and `spans` in the application database, capped at 10,000 log rows and 5,000 span rows, oldest first. Read persisted telemetry through `BrowserClient.telemetry`, not the admin HTTP routes, which stay unmounted.
 
 ## Requirements and limits
 
 | Requirement | Detail |
 |---|---|
 | Secure context | HTTPS or localhost. Web Crypto, OPFS, and Web Locks are unavailable elsewhere, so a `file://` page is unsupported. |
-| Hostname | `localhost`, `127.0.0.1`, or `[::1]`. `allowPublicOrigin: true` suppresses the hostname check only; it is an accident guard, not a boundary. |
-| Browser | Chromium 121+ is the policy floor because sync access handles and Web Locks exist there. The tested build is Chrome 158. |
-| Database | Origin-local and browser-only. SQLite WASM persists in OPFS; PGlite persists in IndexedDB. There is no export or import path, and OPFS is an access-handle pool, not a single file. |
+| Hostname | `localhost`, `127.0.0.1`, or `[::1]`. `allowPublicOrigin: true` suppresses the hostname check; it guards against an accidental public origin. |
+| Browser | Chromium 121+ is the policy floor because sync access handles and Web Locks exist there. |
+| Database | Origin-local and browser-only. SQLite WASM persists in OPFS; PGlite persists in IndexedDB. There is no export or import path, and OPFS is an access-handle pool. |
 | App id | `appId` must match `[a-z0-9-]{1,32}` and is used as the database label and diagnostic name. |
 
-Chromium-only support is a documented limit, not a claim of cross-browser parity. Also not available in this slice: S3-compatible storage (`BrowserStorage` is OPFS-backed, or an in-memory tree in memory mode), thumbnails (the browser platform supplies the no-op thumbnail service, so original bytes are returned), SMTP and email-driven auth, the dashboard SPA and admin HTTP routes including `/api/_schema` and `/api/_telemetry/*`, and crons. One tab owns each database through its Web Lock and one tab owns each app id.
+Chromium is the only supported browser family. These features are not available in the browser runtime:
 
+- S3-compatible storage. [Storage](/docs/storage/s3/) owns the server backend.
+- Thumbnails. [Browser files](/docs/runtime/browser/files/) owns the no-op thumbnail service.
+- SMTP and email-driven auth. [Email](/docs/email/) owns the transport.
+- The dashboard SPA and admin HTTP routes, including `/api/_schema` and `/api/_telemetry/*`. [Dashboard](/docs/plugins/dashboard/) owns the admin surface.
+- Crons. [Cron](/docs/cron/) owns scheduling.
+
+## Telemetry
+
+Console telemetry is the default. To keep logs and spans across reloads, opt in with `.telemetry(browserSharedTelemetry())`: the shared store creates `logs` and `spans` in the application database, capped at 10,000 log rows and 5,000 span rows, oldest first. Read persisted telemetry through `BrowserClient.telemetry`; the admin HTTP routes stay unmounted.
 
 ## Security model
 
-The in-tab backend is a local-first runtime: the device user owns the data and the origin is the trust boundary. It is not a multi-tenant server, and it does not defend the user from code running in the same origin. Show a persistent banner that says so, and do not load untrusted scripts: this slice is for local-first apps, docs playgrounds, and test harnesses. The full threat model, CSP, and isolation options are on the [Browser security](/docs/runtime/browser/security/) page.
+The origin is the trust boundary, and the runtime does not defend against same-origin script. [Browser security](/docs/runtime/browser/security/) owns the threat model, banner, CSP, and isolation options.
 
 ## Support
 
@@ -60,6 +71,10 @@ The in-tab backend is a local-first runtime: the device user owns the data and t
 
 ## Continue
 
-- [Browser setup](/docs/runtime/browser/setup/): install a preset, start the workers, and host the WASM assets.
-- [Browser storage](/docs/runtime/browser/storage/): OPFS and IndexedDB persistence, files, quotas, eviction, and Reset.
+- [Browser setup](/docs/runtime/browser/setup/): install a preset and start the request worker.
+- [Browser hosting](/docs/runtime/browser/hosting/): build output, engine assets, and the versioned host contract.
+- [Browser auth](/docs/runtime/browser/auth/): bearer login and browser password storage.
+- [Browser storage](/docs/runtime/browser/storage/): OPFS and IndexedDB persistence, quotas, eviction, and Reset.
+- [Browser files](/docs/runtime/browser/files/): uploads, limits, allowlists, protected reads, and thumbnails.
+- [Browser security](/docs/runtime/browser/security/): the threat model, CSP, and isolation options.
 - [Client SDK](/docs/client-sdk/): the client that targets a real server, and the server mode with an explicit bearer token.

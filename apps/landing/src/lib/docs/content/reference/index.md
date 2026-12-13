@@ -1,4 +1,4 @@
-This section is the lookup layer: the HTTP surface and the generated symbol index. The guides teach the model and the decisions; these pages hold the exhaustive rows you check once you know what you are building.
+This section is the lookup layer: the HTTP surface and the generated symbol index. The guides teach the model and the decisions. These pages hold the exhaustive rows you check once you know what you are building.
 
 ## How the docs are checked
 
@@ -6,9 +6,24 @@ This section is the lookup layer: the HTTP surface and the generated symbol inde
 pnpm --filter @gettersethya/mira-landing check:docs
 ```
 
-Every landing build runs this check before the site is built. It verifies that each nav entry has exactly one content file, that every page opens with a goal paragraph, that task and concept pages follow their template, that every docs link and anchor resolves, that no banned example name leaks into a page, and that each support block matches its generator.
+Every landing build runs this check before the site is built. The check verifies:
 
-Each runtime and database preset page carries a `::: support <id>` directive. The block is rendered from `support-matrix.ts` at build time, so it cannot drift from the source lists. The check also verifies every directive, every listed package, every preset source file, and every version string against the manifest or CI workflow. Run `pnpm --filter @gettersethya/mira-landing docs:matrix` after editing the data. The check does not execute code examples or judge prose; the review reads each page against the source contracts recorded in the nav.
+- each nav entry has exactly one content file
+- every page opens with a goal paragraph
+- task and concept pages follow their template
+- every docs link and anchor resolves
+- no banned example name leaks into a page
+- each support block matches its generator
+
+Each runtime and database preset page carries a `::: support <id>` directive. The block renders from `support-matrix.ts` at build time. The check also verifies every directive, listed package, preset source file, and version string against the manifest or CI workflow.
+
+Run this command after editing the data:
+
+```bash
+pnpm --filter @gettersethya/mira-landing docs:matrix
+```
+
+The check does not execute code examples or judge prose. The review reads each page against the source contracts recorded in the nav.
 
 ## What lives where
 

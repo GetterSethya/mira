@@ -498,15 +498,23 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         title: "Collections",
         kind: "concept",
         summary:
-          "Define base, auth, and view collections, their options and indexes, relations, and the table each one generates.",
+          "Define base, auth, and view collections, their options, and the table each one generates.",
+        ...source.collections
+      },
+      {
+        path: "core/indexes-relations",
+        title: "Indexes and relations",
+        kind: "reference",
+        summary:
+          "Declare single-column, composite, and unique indexes, then store and expand relations.",
         ...source.collections
       },
       {
         path: "core/fields",
         title: "Fields",
-        kind: "concept",
+        kind: "reference",
         summary:
-          "Pick a `Field.*` builder, set its options, and see the system fields, view fields, and annotations it serializes.",
+          "Look up every `Field.*` builder, its common options, defaults, error kinds, system fields, and annotations.",
         ...source.fields
       },
       {
@@ -521,6 +529,14 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         title: "Auth and sessions",
         kind: "concept",
         summary: "Add users who can register, log in, and carry a session across requests.",
+        ...source.auth
+      },
+      {
+        path: "core/sessions",
+        title: "Sessions and manager access",
+        kind: "reference",
+        summary:
+          "Look up token claims, validation, logout, and the `manage` rule for auth collections.",
         ...source.auth
       },
       {
@@ -577,14 +593,38 @@ export const docsSections: ReadonlyArray<DocsPage> = [
             title: "Browser setup",
             kind: "task",
             summary:
-              "Install the browser preset, build the worker and WASM assets, and host the app.",
+              "Install the browser preset, start the request worker, and choose a database preset.",
+            ...source.browser
+          },
+          {
+            path: "runtime/browser/hosting",
+            title: "Hosting",
+            kind: "reference",
+            summary:
+              "Build the worker and engine assets, then serve them under a versioned immutable prefix.",
+            ...source.browser
+          },
+          {
+            path: "runtime/browser/auth",
+            title: "Browser auth",
+            kind: "reference",
+            summary:
+              "Use bearer login and PBKDF2-SHA256 password storage in the in-tab backend.",
             ...source.browser
           },
           {
             path: "runtime/browser/storage",
             title: "Storage and eviction",
             kind: "task",
-            summary: "Persist the database, upload files, and survive quotas, eviction, and a reset.",
+            summary: "Persist the database and survive quotas, eviction, and a reset.",
+            ...source.browser
+          },
+          {
+            path: "runtime/browser/files",
+            title: "Browser files",
+            kind: "reference",
+            summary:
+              "Store uploads in OPFS with MIME and size limits, protected reads, and thumbnails.",
             ...source.browser
           },
           {
@@ -713,7 +753,15 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         path: "plugins/dashboard",
         title: "Dashboard",
         kind: "task",
-        summary: "Install the admin dashboard, register the first superadmin, and call its API.",
+        summary: "Install the admin dashboard and register the first superadmin.",
+        ...source.dashboard
+      },
+      {
+        path: "plugins/dashboard-api",
+        title: "Dashboard API",
+        kind: "reference",
+        summary:
+          "Look up dashboard routes, auth rules, config keys, email test codes, crons, and generated snippets.",
         ...source.dashboard
       }
     ]
@@ -761,7 +809,17 @@ export const docsSections: ReadonlyArray<DocsPage> = [
     title: "Email",
     kind: "task",
     summary: "Select an SMTP transport, opt in per auth collection, and customize the email flows.",
-    ...source.email
+    ...source.email,
+    children: [
+      {
+        path: "email/limits",
+        title: "Limits and security",
+        kind: "reference",
+        summary:
+          "Look up challenge formats, request and send policies, budgets, plugin hooks, and client IP handling.",
+        ...source.email
+      }
+    ]
   }),
   defineDocsPage({
     path: "operations",
@@ -775,7 +833,15 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         title: "Configuration",
         kind: "task",
         summary:
-          "Set the builder, boot sequence, `_config`, port, CORS, migrations, rate limits, and telemetry.",
+          "Set the builder, boot sequence, `_config`, port, migrations, and rate limits.",
+        ...source.configuration
+      },
+      {
+        path: "operations/telemetry",
+        title: "Telemetry",
+        kind: "reference",
+        summary:
+          "Store logs and spans, choose dedicated or shared storage, batch writes, and run retention.",
         ...source.configuration
       },
       {
@@ -783,7 +849,7 @@ export const docsSections: ReadonlyArray<DocsPage> = [
         title: "Security and deployment",
         kind: "task",
         summary:
-          "Harden JWT, CORS, admin access, single-role deployments, and the production checklist.",
+          "Harden CORS, admin access, single-role deployments, and the production checklist.",
         ...source.security
       }
     ]

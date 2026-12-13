@@ -17,7 +17,13 @@ import { PostgresDatabase } from "@gettersethya/mira"
 
 `PostgresDatabase` runs PostgreSQL 15+ through `@effect/sql-pg` 4.0.0 on Node and Bun. 17.12 is the validated version and CI target, and 18.7 is also tested. The support policy floor stays 15.
 
-The URL is `Redacted` and is not logged. The driver parses `connect_timeout`, `application_name`, `sslmode`, and `options`; `ssl: true` is a convenience for a URL that omits `sslmode`. `maxConnections` defaults to 10, `idleTimeout` controls pool idle retirement, and `prepare` defaults to true. Set `prepare: false` for a transaction-mode or statement-mode pooler such as PgBouncer that cannot keep named prepared statements.
+The URL is `Redacted` and is not logged. The driver parses `connect_timeout`, `application_name`, `sslmode`, and `options`. `ssl: true` is a convenience for a URL that omits `sslmode`.
+
+- `maxConnections` defaults to 10.
+- `idleTimeout` controls pool idle retirement.
+- `prepare` defaults to true.
+
+Set `prepare: false` for a transaction-mode or statement-mode pooler such as PgBouncer that cannot keep named prepared statements.
 
 The preset runs `SELECT 1` at boot, so a malformed URL, bad password, refused TLS handshake, or unreachable host fails before the app serves.
 
@@ -34,7 +40,9 @@ Table, column, view, and index-field names over 63 bytes fail preflight with `Un
 
 Collection migrations run in one transaction with `READ COMMITTED`, a transaction-scoped `pg_advisory_xact_lock`, and a five-second `lock_timeout` for the DDL. Replicas booting together serialize on the advisory lock instead of racing `CREATE TABLE`.
 
-`Migrator.plan` and `Migrator.status` take a non-blocking preview lock and fail with `MigrationBusyError` while a migration runs. A role or URL `lock_timeout` set before the transaction can cancel the lock wait with SQLSTATE `55P03`; a `statement_timeout` can cancel it with `57014`. Give the migration role a wait budget long enough for the lock.
+`Migrator.plan` and `Migrator.status` take a non-blocking preview lock and fail with `MigrationBusyError` while a migration runs.
+
+A role or URL `lock_timeout` set before the transaction can cancel the lock wait with SQLSTATE `55P03`. A `statement_timeout` can cancel it with `57014`. Give the migration role a wait budget long enough for the lock.
 
 For a deploy job, set `migrateAtStartup: false` and run the exported `Migrator` before starting replicas:
 
@@ -60,9 +68,13 @@ const migrate = Effect.gen(function* () {
 await Effect.runPromise(migrate)
 ```
 
-`buildServiceLayer()` already includes `MigratorLive`, so the job resolves only the `Migrator` tag. `app.collections` is the final served set: app, plugin, and admin collections with rules applied. The flag disables collection migrations only. The internal stores and shared telemetry still run their idempotent bootstrap DDL on every boot, and the stores serialize their own boot through the dialect's advisory lock.
+`buildServiceLayer()` already includes `MigratorLive`, so the job resolves only the `Migrator` tag. `app.collections` is the final served set: app, plugin, and admin collections with rules applied.
 
-PostgreSQL does not scan `pg_catalog` for untracked objects. An untracked view that depends on a dropped column makes `DROP COLUMN` or `ALTER COLUMN TYPE` fail at the statement, and the transaction rolls back with the existing table and view intact. A desired view whose name already exists outside Mira fails `CREATE VIEW`, because PostgreSQL has no `CREATE VIEW IF NOT EXISTS`. Track the view in Mira, or remove or rename it before migrating.
+The flag disables collection migrations only. The internal stores and shared telemetry still run their idempotent bootstrap DDL on every boot, and the stores serialize their own boot through the dialect's advisory lock.
+
+PostgreSQL does not scan `pg_catalog` for untracked objects. An untracked view that depends on a dropped column makes `DROP COLUMN` or `ALTER COLUMN TYPE` fail at the statement, and the transaction rolls back with the existing table and view intact.
+
+A desired view whose name already exists outside Mira fails `CREATE VIEW`, because PostgreSQL has no `CREATE VIEW IF NOT EXISTS`. Track the view in Mira, or remove or rename it before migrating.
 
 ## Support
 

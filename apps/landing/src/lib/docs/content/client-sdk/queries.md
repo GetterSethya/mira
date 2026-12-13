@@ -66,7 +66,9 @@ do {
 } while (cursor !== null)
 ```
 
-The `cursor` option is whatever the previous page returned as `nextCursor`, and the client sends it as the `after` parameter. The value is opaque: SQLite and libSQL return a number, PostgreSQL and PGlite return a decimal string for `BIGINT`, and MySQL and MariaDB return a decimal string above 2^53. Pass it back unchanged, and do not convert a string cursor to a number.
+The `cursor` option is whatever the previous page returned as `nextCursor`, and the client sends it as the `after` parameter. The value is opaque: SQLite and libSQL return a number, PostgreSQL and PGlite return a decimal string for `BIGINT`, and MySQL and MariaDB return a decimal string above 2^53.
+
+Pass it back unchanged, and do not convert a string cursor to a number.
 
 Sorted pagination is supported for non-nullable sort fields. A sorted cursor on a nullable field, or a cursor whose row was deleted, returns a `422` validation error. A final page with exactly `limit` rows returns `null`, and a numeric cursor is exact only below 2^53. Text sort order follows the database collation.
 

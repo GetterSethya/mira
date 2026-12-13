@@ -26,7 +26,9 @@ Mira.builder()
 
 Rules are server-only. `defineRule(Collection, (R) => ({ ... }))` returns a binding that holds the per-action expressions, and `.rules([...])` attaches the bindings to the builder. The builder also needs `.platform()`, `.database()`, `.storage()`, and `.build()` before `.serve()`; those calls are omitted above to keep the rule wiring visible.
 
-A detached `defineRule` result does nothing until it is passed to `.rules([...])`. The bindings merge into the collection schemas as `x-rules`. The builder rejects a second binding for the same collection and throws when a binding names a collection that is not in `.collections([...])`. Any action you omit stays closed. The definition side is on [Collections](/docs/core/collections/) and [Fields](/docs/core/fields/).
+A detached `defineRule` result does nothing until it is passed to `.rules([...])`. The bindings merge into the collection schemas as `x-rules`.
+
+The builder rejects a second binding for the same collection and throws when a binding names a collection that is not in `.collections([...])`. Any action you omit stays closed. The definition side is on [Collections](/docs/core/collections/) and [Fields](/docs/core/fields/).
 
 ## Actions and manage
 
@@ -43,19 +45,32 @@ Each key in the rule map is one action, and each action evaluates the rule again
 
 `manage` is auth-only. Base collections type it as `never` and view collections expose only `list` and `view`, so declaring it anywhere else is a compile error.
 
-It is additive: it never grants create or update on its own. The base rule still decides whether the request is allowed, and `manage` has no effect on list, view, or delete. On create it is evaluated against the payload with `emailVerified` forced to `false`, so the field it guards cannot satisfy the rule. On update it is evaluated against the stored row. What a matching manager may then write is on [Auth and sessions](/docs/core/auth/).
+`manage` is additive. It never grants create or update on its own. The base rule still decides whether the request is allowed. `manage` has no effect on list, view, or delete.
+
+On create and update, `manage` evaluates separately:
+
+- On create, against the payload with `emailVerified` forced to `false`, so the field it guards cannot satisfy the rule.
+- On update, against the stored row.
+
+What a matching manager may then write is on [Auth and sessions](/docs/core/auth/).
 
 ## Operands
 
 `R` is a `RuleBuilder` narrowed to the collection: `R.field()` accepts only declared field names and types each comparison to the field. Base collections expose `id`, `seqId`, `created`, and `updated`; auth collections add `email`, `emailVerified`, and `selfId()`.
 
-- `R.field("status")`: a record column, chainable with `.eq`, `.neq`, `.gt`, `.gte`, `.lt`, `.lte`, `.in`, `.startsWith`, `.contains`. Comparisons take an operand, so wrap raw values in `R.literal`. `startsWith` and `contains` compile to `LIKE` with a concatenated `%` pattern.
-- `R.literal(value)`: a bound value. Every literal becomes a SQL parameter and is never interpolated into SQL.
-- `R.subquery(Comments, "post").where((Q) => Q.field("author").eq(R.authId(Users)))`: an `IN (SELECT ...)` operand. The callback is scoped to the target collection's fields. Assume a `Comments` collection exists.
-- `R.authId(Users)`: the authenticated user's `id`. `R.auth(Users, "emailVerified")`: a field from the authenticated user's record. `R.authCollection()`: the collection name of the authenticated user. `R.selfId()`: `authId` for the collection the rule belongs to, available only inside auth-collection rules.
-- `R.request("header" | "query" | "body", key)`: a request value. `body` is meaningful only for create and update; in list, view, and delete rules it resolves to `null` and never matches.
-- `R.now()`, `R.dateAdd(operand, -30, "day")`, `R.dateDiff(left, right, "day")`: timestamp operands.
-- `R.public()`: always true, compiled to `1 = 1`. `R.and(...)`, `R.or(...)`, `R.not(...)`: boolean combinators whose sub-expressions are parenthesised.
+| Operand | Returns | Notes |
+|---|---|---|
+| `R.field("status")` | record column | Chain `.eq`, `.neq`, `.gt`, `.gte`, `.lt`, `.lte`, `.in`, `.startsWith`, `.contains`. Wrap raw values in `R.literal`. `startsWith` and `contains` compile to `LIKE` with `%`. |
+| `R.literal(value)` | bound value | Every literal becomes a SQL parameter and is never interpolated. |
+| `R.subquery(Comments, "post").where(...)` | `IN (SELECT ...)` | The callback is scoped to the target collection's fields. |
+| `R.authId(Users)` | authenticated user's `id` | A type and field reference, not a session check. |
+| `R.auth(Users, "emailVerified")` | auth record field | Pair with `R.authCollection()` when the app has more than one auth collection. |
+| `R.authCollection()` | auth collection name | |
+| `R.selfId()` | `authId` for the rule's collection | Auth-collection rules only. |
+| `R.request("header" \| "query" \| "body", key)` | request value | `body` is meaningful only for create and update; it resolves to `null` in list, view, and delete. |
+| `R.now()`, `R.dateAdd(...)`, `R.dateDiff(...)` | timestamp operands | |
+| `R.public()` | always true | Compiles to `1 = 1`. |
+| `R.and(...)`, `R.or(...)`, `R.not(...)` | boolean combinator | Sub-expressions are parenthesised. |
 
 The collection argument on `R.authId` and `R.auth` is a type and field reference, not a check that the session came from that collection. Pair it with `R.authCollection()` when the app has more than one auth collection.
 
@@ -63,14 +78,17 @@ The collection argument on `R.authId` and `R.auth` is a type and field reference
 
 A rule is looked up by action, compiled, and then bound in this order:
 
-1. `list` compiles to a `WHERE` clause ANDed with your filter and cursor. The sort is applied to the rows that survive. A missing rule is `403`, and a rule that evaluates false omits the row rather than rejecting the page.
-2. `view` ANDs the rule with `t.id = ?`. A missing rule is `403`, and a false rule returns `404`, so an invisible record is indistinguishable from a missing one.
+1. `list` compiles to a `WHERE` clause ANDed with your filter and cursor. The sort is applied to the rows that survive.
+2. `view` ANDs the rule with `t.id = ?`. A false rule makes an invisible record indistinguishable from a missing one.
 3. `create` evaluates the rule against the validated payload with `SELECT 1 WHERE ...` before inserting.
 4. `update` checks the stored row by id before writing. `R.request("body", ...)` sees the merged patch, not the stored row.
 5. `delete` checks the stored row by id.
-6. `manage` is evaluated together with `create` and `update` on auth collections. It never replaces the base action rule.
+6. `manage` is evaluated together with `create` and `update` on auth collections.
 
-The missing-rule check for update and delete runs before any row is loaded, so a closed action cannot leak existence. A rule that references the authenticated user fails closed with `403` when the request has no session. A body reference in a list, view, or delete rule can never match, and the server logs one warning per collection and action at startup.
+The missing-rule check for update and delete runs before any row is loaded, so a closed action cannot leak existence.
+
+- A rule that references the authenticated user returns `403` when the request has no session.
+- A body reference in a list, view, or delete rule can never match, and the server logs one warning per collection and action at startup.
 
 The `view` rule above compiles to roughly:
 
@@ -80,7 +98,9 @@ WHERE (t.author = ?) AND (t.id = ?)
 
 ### Admin bypass
 
-Admin bypass is a plugin concern. `ctx.admin` skips rule compilation entirely, though validation still applies. It is granted only when the presented token belongs to a collection a plugin declared as an admin collection. The dashboard's `_superadmin` is the built-in example. An app with no such plugin has an empty admin set and no bypass at all. Adding ordinary app collections to that list would disable their rules, so do not. Deployment risk is on [Security and deployment](/docs/operations/security/).
+Admin bypass is a plugin concern. `ctx.admin` skips rule compilation, though validation still applies. It is granted only to a token from a plugin-declared admin collection; the dashboard's `_superadmin` is the built-in example, and an app with no such plugin has no bypass.
+
+Adding ordinary collections to that list disables their rules, so do not. [Security and deployment](/docs/operations/security/) owns the risk.
 
 ## Common mistakes
 

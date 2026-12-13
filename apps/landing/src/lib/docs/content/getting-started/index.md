@@ -2,20 +2,27 @@ Install Mira, write one `server.ts` file, and run a server that answers list and
 
 ## At a glance
 
-- You need Node 20+ or Bun 1.3.14+, `pnpm`, and an empty directory. [Before you start](#before-you-start)
+- You need Node 20+ or Bun 1.3.14+, a package manager, and an empty directory. [Before you start](#before-you-start)
 
 ## Before you start
 
 ```install
 pnpm init
-pnpm pkg set type=module
 pnpm add @gettersethya/mira effect@4.0.0
 pnpm add -D tsx
 ```
 
+Add `"type": "module"` to `package.json` so Node loads the file as ESM:
+
+```json
+{
+  "type": "module"
+}
+```
+
 `@gettersethya/mira` pulls the client and collection packages with it, so one install covers the server. `effect` is a peer dependency in the `~4.0.0` range for this alpha, so install `effect@4.0.0` explicitly.
 
-You need Node 20 or newer (Node 24 is the tested and CI runtime), or Bun 1.3.14 or newer (1.4.2 is the tested baseline), plus `pnpm`, in an empty directory. When you split code into your own modules, relative imports end in `.js` even though the file on disk is `.ts`. ESM resolution requires the extension, and `tsx` maps it back to the source.
+You need Node 20 or newer (Node 24 is the tested and CI runtime), or Bun 1.3.14 or newer (1.4.2 is the tested baseline), plus pnpm, npm, yarn, or Bun, in an empty directory. When you split code into your own modules, relative imports end in `.js` even though the file on disk is `.ts`. ESM resolution requires the extension, and `tsx` maps it back to the source.
 
 ## 1. Write one file
 
@@ -58,7 +65,7 @@ Mira.builder()
 
 ## 2. Run it
 
-```bash
+```install Run
 pnpm tsx server.ts
 ```
 

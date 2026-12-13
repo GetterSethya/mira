@@ -12,7 +12,7 @@ export const disqualifiers: ReadonlyArray<DocsDisqualifier> = [
   { path: "runtime/bun", anchor: "moving-between-runtimes" },
   { path: "runtime/browser", anchor: "security-model" },
   { path: "runtime/browser/setup", anchor: "worker-and-wasm-assets" },
-  { path: "runtime/browser/storage", anchor: "quotas-and-eviction" },
+  { path: "runtime/browser/storage", anchor: "eviction" },
   { path: "runtime/browser/security", anchor: "security-model" },
   { path: "database", anchor: "choose-a-database" },
   { path: "database/sqlite-wasm", anchor: "support" },
