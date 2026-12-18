@@ -964,20 +964,20 @@ function migrateStatement(
 
         if (dialect.preflightPlan !== undefined) {
           const exists = yield* tableExists(ddlExecutor, dialect, schemaTable)
-          let preflightStored: Record<string, CollectionSchema> = {}
-          let runPreflight = true
-          if (exists) {
-            const read = yield* Effect.result(readStoredSchemas(ddlExecutor, dialect, schemaTable))
-            if (read._tag === "Success") {
-              preflightStored = read.success
-            } else {
-              // A malformed metadata table is diagnosed by the system-table
-              // bootstrap below. Do not turn its SQL error into a preflight
-              // error or skip the bootstrap.
-              runPreflight = false
-            }
-          }
-          if (runPreflight) {
+          const readStored: {
+            readonly stored: Record<string, CollectionSchema>
+            readonly readable: boolean
+          } = exists
+            ? yield* readStoredSchemas(ddlExecutor, dialect, schemaTable).pipe(
+                Effect.map((stored) => ({ stored, readable: true })),
+                // A malformed metadata table is diagnosed by the system-table
+                // bootstrap below. Do not turn its SQL error into a preflight
+                // error or skip the bootstrap.
+                Effect.orElseSucceed(() => ({ stored: {}, readable: false }))
+              )
+            : { stored: {}, readable: true }
+          const preflightStored = readStored.stored
+          if (readStored.readable) {
             const preflightSteps = computePlan(schemas, preflightStored, planOptionsFor(dialect, options)).steps
             yield* dialect.preflightPlan(
               preflightSteps,

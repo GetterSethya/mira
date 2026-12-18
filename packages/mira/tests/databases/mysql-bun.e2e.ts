@@ -80,8 +80,8 @@ const program = Effect.gen(function* () {
 })
 
 try {
-  await Effect.runPromise(reset.pipe(Effect.provide(database.layer)))
-  const rows = await Effect.runPromise(program.pipe(Effect.provide(layer)))
+  await reset.pipe(Effect.provide(database.layer), Effect.runPromise)
+  const rows = await program.pipe(Effect.provide(layer), Effect.runPromise)
 
   const first = rows[0]
   const second = rows[1]

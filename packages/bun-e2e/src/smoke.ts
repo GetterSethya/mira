@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { SMTPServer } from "smtp-server"
-import { Context, Data, Effect, Layer, Result, Schema, Stream } from "effect"
+import { Cause, Context, Data, Effect, Layer, Result, Schema, Stream } from "effect"
 import type { Scope } from "effect"
 import { SqlClient } from "effect/sql"
 import {
@@ -443,12 +443,17 @@ const encodeSmokeResult = Schema.encodeSync(
   )
 )
 
-await Effect.runPromise(program).then(
-  (result) => {
-    console.log(encodeSmokeResult({ ok: true, ...result }))
-  },
-  (error) => {
-    console.error(error)
-    process.exitCode = 1
-  }
+await program.pipe(
+  Effect.tap((result) =>
+    Effect.sync(() => {
+      console.log(encodeSmokeResult({ ok: true, ...result }))
+    })
+  ),
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.squash(cause))
+      process.exitCode = 1
+    })
+  ),
+  Effect.runPromise
 )

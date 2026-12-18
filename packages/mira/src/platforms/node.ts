@@ -31,8 +31,9 @@ export const NodePlatformLayer = Layer.mergeAll(
 
 /**
  * Node.js platform preset combining the platform layer with auth services.
- * Also supplies the lazy Photon thumbnail backend and re-exports `NodeRuntime`
- * for custom main functions.
+ * Also supplies the Photon thumbnail backend, which statically imports
+ * `@cf-wasm/photon/node` and initializes its WASM module when this module
+ * loads, and re-exports `NodeRuntime` for custom main functions.
  *
  * @example
  * Mira.builder()

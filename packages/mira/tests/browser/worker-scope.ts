@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { expect, vi } from "vitest"
 
 import type { WorkerScope } from "@/browser/worker.js"
@@ -15,8 +16,9 @@ export const makeScope = () => {
 }
 
 /** Wait until the worker posts at least one message (no fixed tick). */
-export const flushMessages = async (messages: ReadonlyArray<unknown>): Promise<void> => {
-  await vi.waitFor(() => {
-    expect(messages.length).toBeGreaterThan(0)
-  })
-}
+export const flushMessages = (messages: ReadonlyArray<unknown>) =>
+  Effect.promise(() =>
+    vi.waitFor(() => {
+      expect(messages.length).toBeGreaterThan(0)
+    })
+  )

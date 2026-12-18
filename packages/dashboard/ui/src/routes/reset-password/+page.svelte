@@ -19,8 +19,6 @@
   const isSuperadminReset = $derived(collection === "_superadmin")
   const canReset = $derived(isSuperadminReset && token.length > 0)
 
-  let error = $state("")
-
   type ResetMutationArgs = {
     password: string
     passwordConfirm: string
@@ -41,24 +39,28 @@
     },
 
     onError: () => {
-      error = "This reset link is invalid or has expired. Request a new one."
       toast.error("Password reset failed")
     }
   }))
+
+  const error = $derived(
+    resetMutation.isError ? "This reset link is invalid or has expired. Request a new one." : ""
+  )
 
   const form = createAppForm(() => ({
     defaultValues: { password: "", passwordConfirm: "" },
     validators: { onChange: Schema.toStandardSchemaV1(ResetPasswordSchema) },
     onSubmit: async ({ value }) => {
-      if (value.password !== value.passwordConfirm) {
-        error = "Passwords do not match."
-        return
-      }
-
-      error = ""
+      if (value.password !== value.passwordConfirm) return
+      resetMutation.reset()
       await resetMutation.mutateAsync(value)
     }
   }))
+
+  const passwordMismatch = $derived(
+    form.state.values.passwordConfirm.length > 0 &&
+      form.state.values.password !== form.state.values.passwordConfirm
+  )
 </script>
 
 <div class="min-h-screen flex items-center justify-center bg-background p-4">
@@ -135,7 +137,9 @@
             {/snippet}
           </form.Field>
 
-          {#if error}
+          {#if passwordMismatch}
+            <p class="text-sm text-destructive">Passwords do not match.</p>
+          {:else if error}
             <p class="text-sm text-destructive">{error}</p>
           {/if}
 

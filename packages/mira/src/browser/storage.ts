@@ -6,6 +6,7 @@
  * layer from the DOM-free policy. It does not know the database mode and does
  * not define the upload ceiling.
  */
+import type { Stream } from "effect"
 import { Effect, Layer } from "effect"
 
 import type { MiraStorage } from "@/app/types.js"
@@ -51,21 +52,22 @@ export const makeBrowserStorage = (options: BrowserStorageOptions) => {
     layer: Layer.succeed(
       FileStorage,
       FileStorage.of({
-        upload: store.upload,
-        delete: store.delete,
-        url: store.url,
-        read: store.read,
-        exists: store.exists,
-        list: store.list
+        upload: <E>(key: string, stream: Stream.Stream<Uint8Array, E>, mimeType: string) =>
+          store.upload(key, stream, mimeType),
+        delete: (key) => store.delete(key),
+        url: (key) => store.url(key),
+        read: (key) => store.read(key),
+        exists: (key) => store.exists(key),
+        list: (prefix) => store.list(prefix)
       })
     ),
     browser: {
       appId: options.appId,
       durable: options.durable,
-      filesPresent: async () => (await Effect.runPromise(store.list(""))).length > 0,
+      filesPresent: () => store.list("").pipe(Effect.map((files) => files.length > 0)),
       filesRevision: () => store.revision()
     },
-    clearFiles: async () => ({ deleted: await Effect.runPromise(store.clear()) })
+    clearFiles: () => store.clear().pipe(Effect.map((deleted) => ({ deleted })))
   }
 
   return { storage, store }

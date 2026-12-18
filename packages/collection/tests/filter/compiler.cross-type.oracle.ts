@@ -51,7 +51,7 @@
  * and e2e suites' contract.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
-import { Effect } from "effect"
+import { Cause, Effect, Exit, Option } from "effect"
 import fc from "fast-check"
 import { DatabaseSync } from "node:sqlite"
 
@@ -357,18 +357,26 @@ const allStates = (history: History) => {
 const statesFor = (history: History, declared: ReadonlyArray<string>) =>
   allStates(history).filter((state) => declared.includes(state))
 
-const compile = (node: FilterNode) => {
-  try {
-    return Effect.runSync(
-      Effect.match(filterNodeToWhereClause(node, SCHEMA, "oracle", OPTIONS), {
-        onFailure: (error) => ({ ok: false as const, tag: error._tag }),
-        onSuccess: (where) => ({ ok: true as const, where })
-      })
-    )
-  } catch {
-    return { ok: false as const, tag: "defect" }
-  }
-}
+const compile = (node: FilterNode) =>
+  Effect.gen(function* () {
+    const program = yield* Effect.try({
+      try: () => filterNodeToWhereClause(node, SCHEMA, "oracle", OPTIONS),
+      catch: () => ({ ok: false as const, tag: "defect" })
+    })
+    if (!Effect.isEffect(program)) return { ok: false as const, tag: "defect" }
+    const exit = yield* Effect.exit(program)
+    if (Exit.isSuccess(exit)) return { ok: true as const, where: exit.value }
+    const failure = Cause.findErrorOption(exit.cause)
+    return Option.isSome(failure)
+      ? { ok: false as const, tag: failure.value._tag }
+      : { ok: false as const, tag: "defect" }
+  })
+
+const selectRows = (where: { sql: string; params: ReadonlyArray<unknown> }, rows: ReadonlyArray<Row>) =>
+  Effect.try({
+    try: () => execute(where, rows),
+    catch: (error) => describeError(error)
+  })
 
 const toSqlParams = (params: ReadonlyArray<unknown>) =>
   params.map((value) => {
@@ -510,18 +518,20 @@ oracleProperty({
       "boolean-cast"
     ]),
   model: (history) => selectedIds(history),
-  driver: async (history, observe) => {
-    const result = compile(history.node)
-    if (!result.ok) {
-      observe("selected-ids", null)
-      return
-    }
-    try {
-      observe("selected-ids", execute(result.where, history.rows))
-    } catch (error) {
-      observe("selected-ids", describeError(error))
-    }
-  },
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* compile(history.node)
+        if (!result.ok) {
+          observe("selected-ids", null)
+          return
+        }
+        yield* Effect.match(selectRows(result.where, history.rows), {
+          onFailure: (error) => observe("selected-ids", error),
+          onSuccess: (ids) => observe("selected-ids", ids)
+        })
+      })
+    ),
   check: (_history, trace, expected) => {
     const actual = trace.find((entry) => entry.checkpoint === "selected-ids")?.value
     return differs("selected-ids", "A5", actual, expected) ?? pass

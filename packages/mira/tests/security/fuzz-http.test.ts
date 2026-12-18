@@ -91,17 +91,19 @@ function nestedNotFilter(depth: number) {
   return '{"op":"not","node":'.repeat(depth) + '{"op":"eq","field":"title","value":"x"}' + "}".repeat(depth)
 }
 
-async function signHs256(secret: string, payload: Record<string, unknown>): Promise<string> {
-  const enc = new TextEncoder()
-  const b64Text = (data: string) => Buffer.from(data, "utf8").toString("base64url")
-  const b64Bytes = (data: Uint8Array) => Buffer.from(data).toString("base64url")
-  const header = b64Text(toJsonText({ alg: "HS256", typ: "JWT" }))
-  const body = b64Text(toJsonText(payload))
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign"
-  ])
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`${header}.${body}`))
-  return `${header}.${body}.${b64Bytes(new Uint8Array(sig))}`
+function signHs256(secret: string, payload: Record<string, unknown>) {
+  return Effect.gen(function* () {
+    const enc = new TextEncoder()
+    const b64Text = (data: string) => Buffer.from(data, "utf8").toString("base64url")
+    const b64Bytes = (data: Uint8Array) => Buffer.from(data).toString("base64url")
+    const header = b64Text(toJsonText({ alg: "HS256", typ: "JWT" }))
+    const body = b64Text(toJsonText(payload))
+    const key = yield* Effect.promise(() =>
+      crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+    )
+    const sig = yield* Effect.promise(() => crypto.subtle.sign("HMAC", key, enc.encode(`${header}.${body}`)))
+    return `${header}.${body}.${b64Bytes(new Uint8Array(sig))}`
+  })
 }
 
 describe("fuzz-defect: non-scalar filter value must be rejected with 422", () => {
@@ -473,9 +475,9 @@ describe("fuzz-secure: header abuse", () => {
       yield* serveRouter()
 
       const algNone = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${Buffer.from('{"sub":"x","col":"users"}').toString("base64url")}.`
-      const wrongSecret = yield* Effect.promise(() => signHs256("not-the-secret", { sub: uid, col: "users" }))
-      const numericCol = yield* Effect.promise(() => signHs256("security-audit-secret", { sub: uid, col: 123 }))
-      const numericSub = yield* Effect.promise(() => signHs256("security-audit-secret", { sub: 123, col: "users" }))
+      const wrongSecret = yield* signHs256("not-the-secret", { sub: uid, col: "users" })
+      const numericCol = yield* signHs256("security-audit-secret", { sub: uid, col: 123 })
+      const numericSub = yield* signHs256("security-audit-secret", { sub: 123, col: "users" })
       const nonAuthCol = yield* signJwt({ sub: uid, col: "posts" }, "security-audit-secret").pipe(Effect.orDie)
 
       const headers: Array<[string, string]> = [
@@ -550,7 +552,7 @@ describe("fuzz-secure: error shape consistency", () => {
 process.on("exit", () => {
   try {
     rmSync(fuzzBaseDir, { recursive: true, force: true })
-  } catch {
-    /* ignore */
+  } catch (error) {
+    console.warn(`fuzz temp cleanup failed: ${String(error)}`)
   }
 })

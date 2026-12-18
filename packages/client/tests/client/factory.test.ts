@@ -1,6 +1,8 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-collection"
 import { Field } from "@gettersethya/mira-collection"
-import { afterAll, beforeEach, describe, expect, it } from "vitest"
+import { Effect } from "effect"
+import { afterAll, beforeEach, describe, it } from "@effect/vitest"
+import { expect } from "vitest"
 
 import { createMiraClient } from "@/client/factory.js"
 
@@ -19,9 +21,9 @@ const Tasks: AnyCollectionDef = {
 const originalFetch = globalThis.fetch
 const captured: Array<RequestInit | undefined> = []
 
-const fetchStub: typeof globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+const fetchStub: typeof globalThis.fetch = (_input, init) => {
   captured.push(init)
-  return Response.json({ items: [], nextCursor: null }, { status: 200 })
+  return Promise.resolve(Response.json({ items: [], nextCursor: null }, { status: 200 }))
 }
 
 globalThis.fetch = fetchStub
@@ -35,25 +37,29 @@ beforeEach(() => {
 })
 
 describe("createMiraClient credentials", () => {
-  it("browser mode sends credentials: 'include' on every request", async () => {
-    const client = createMiraClient("http://localhost:8989", { type: "browser" }).withCollections({
-      tasks: Tasks
+  it.effect("browser mode sends credentials: 'include' on every request", () =>
+    Effect.gen(function* () {
+      const client = createMiraClient("http://localhost:8989", { type: "browser" }).withCollections({
+        tasks: Tasks
+      })
+
+      yield* Effect.promise(() => client.tasks.getList().raw())
+
+      expect(captured.length).toBe(1)
+      expect(captured[0]?.credentials).toBe("include")
     })
+  )
 
-    await client.tasks.getList().raw()
+  it.effect("server mode does not force credentials (uses default)", () =>
+    Effect.gen(function* () {
+      const client = createMiraClient("http://localhost:8989", { type: "server" }).withCollections({
+        tasks: Tasks
+      })
 
-    expect(captured.length).toBe(1)
-    expect(captured[0]?.credentials).toBe("include")
-  })
+      yield* Effect.promise(() => client.tasks.getList().raw())
 
-  it("server mode does not force credentials (uses default)", async () => {
-    const client = createMiraClient("http://localhost:8989", { type: "server" }).withCollections({
-      tasks: Tasks
+      expect(captured.length).toBe(1)
+      expect(captured[0]?.credentials).toBeUndefined()
     })
-
-    await client.tasks.getList().raw()
-
-    expect(captured.length).toBe(1)
-    expect(captured[0]?.credentials).toBeUndefined()
-  })
+  )
 })

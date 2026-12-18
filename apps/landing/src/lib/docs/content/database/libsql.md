@@ -31,7 +31,7 @@ LibsqlDatabase({
 
 `authToken` is a `Redacted` value, so wrap the token from your environment instead of passing a plain string.
 
-The tested set is `@effect/sql-libsql` 4.0.0, `@libsql/client` 0.18.0, and sqld `v0.24.33` on SQLite 3.47.0. The driver loads only when the preset is built, so importing `@gettersethya/mira` does not load the native addon. `@libsql/client` ships platform-native binaries.
+The tested set is `@effect/sql-libsql` 4.0.0, `@libsql/client` 0.18.0, and sqld `v0.24.33` on SQLite 3.47.0. The driver is imported statically, so loading `@gettersethya/mira` also loads the driver and the native `@libsql/client` addon even when the app never builds `LibsqlDatabase`. `@libsql/client` ships platform-native binaries.
 
 ## Remote Turso and sqld
 

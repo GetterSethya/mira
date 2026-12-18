@@ -41,7 +41,7 @@ import { HttpRouter } from "effect/http"
 import { NodeFileSystem, NodeHttpServer, NodePath, NodeRuntime } from "@effect/platform-node"
 import { SqlClient } from "effect/sql"
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Data, Effect, Layer, Schedule, Schema } from "effect"
+import { Cause, Data, Effect, Layer, Schedule, Schema } from "effect"
 import { createServer } from "node:http"
 import { AuthCollection, BaseCollection, Field, FilterNodeSchema } from "@gettersethya/mira-client"
 import { defineRule, applyRulesToCollections } from "@/app/index.js"
@@ -300,8 +300,8 @@ async function req(
   let body: unknown = null
   try {
     body = await res.json()
-  } catch {
-    /* 204 or non-JSON */
+  } catch (error) {
+    if (res.status !== 204) console.warn(`Non-JSON response from ${path}: ${String(error)}`)
   }
   return { status: res.status, body }
 }
@@ -309,14 +309,17 @@ async function req(
 class ServerNotReadyError extends Data.TaggedError("ServerNotReadyError")<{ cause: unknown }> {}
 
 async function waitForServer(): Promise<void> {
-  await Effect.runPromise(
-    Effect.retry(
-      Effect.tryPromise({
-        try: () => fetch(`${BASE}/api/collections/posts`).then(() => undefined),
-        catch: (e) => new ServerNotReadyError({ cause: e })
-      }),
-      Schedule.max([Schedule.recurs(49), Schedule.spaced("200 millis")])
-    ).pipe(Effect.mapError((e) => new ServerNotReadyError({ cause: e })))
+  await Effect.retry(
+    Effect.tryPromise({
+      try: async () => {
+        await fetch(`${BASE}/api/collections/posts`)
+      },
+      catch: (e) => new ServerNotReadyError({ cause: e })
+    }),
+    Schedule.max([Schedule.recurs(49), Schedule.spaced("200 millis")])
+  ).pipe(
+    Effect.mapError((e) => new ServerNotReadyError({ cause: e })),
+    Effect.runPromise
   )
 }
 
@@ -574,10 +577,12 @@ async function runTests(): Promise<void> {
 
 const program = Effect.gen(function* () {
   yield* Effect.forkDetach(Layer.launch(appLayer))
-  yield* Effect.promise(() =>
-    runTests().catch((e: unknown) => {
-      console.error("[tests] Fatal:", e)
-    })
+  yield* Effect.promise(() => runTests()).pipe(
+    Effect.catchCause((cause) =>
+      Effect.sync(() => {
+        console.error("[tests] Fatal:", Cause.squash(cause))
+      })
+    )
   )
 }).pipe(
   Effect.ensuring(

@@ -11,12 +11,18 @@ importers:
 
   .:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 4.0.0
+        version: 4.0.0(effect@4.0.0)(redis@6.3.0)
       '@effect/tsgo':
         specifier: 0.74.1
         version: 0.74.1
       '@electric-sql/pglite':
         specifier: ~0.5.17
         version: 0.5.17
+      '@gettersethya/mira':
+        specifier: workspace:*
+        version: link:packages/mira
       '@tanstack/eslint-plugin-oracles':
         specifier: ^0.0.1
         version: 0.0.1(eslint@9.39.5(jiti@2.7.0))
@@ -29,6 +35,9 @@ importers:
       '@typescript-eslint/parser':
         specifier: ^8.74.0
         version: 8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)
+      effect:
+        specifier: 4.0.0
+        version: 4.0.0
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)
@@ -470,12 +479,18 @@ importers:
       '@effect/sql-pg':
         specifier: 4.0.0
         version: 4.0.0(effect@4.0.0)
+      '@effect/sql-pglite':
+        specifier: 4.0.0
+        version: 4.0.0(effect@4.0.0)
       '@effect/sql-sqlite-bun':
         specifier: 4.0.0
         version: 4.0.0(effect@4.0.0)
       '@effect/sql-sqlite-node':
         specifier: 4.0.0
         version: 4.0.0(effect@4.0.0)
+      '@electric-sql/pglite':
+        specifier: 0.5.17
+        version: 0.5.17
       '@gettersethya/mira-client':
         specifier: workspace:*
         version: link:../client
@@ -498,9 +513,6 @@ importers:
         specifier: ^10.5.0
         version: 10.5.0
     devDependencies:
-      '@effect/sql-pglite':
-        specifier: 4.0.0
-        version: 4.0.0(effect@4.0.0)
       '@effect/sql-sqlite-wasm':
         specifier: 4.0.0
         version: 4.0.0(@effect/wa-sqlite@0.1.2)(effect@4.0.0)
@@ -510,9 +522,6 @@ importers:
       '@effect/wa-sqlite':
         specifier: 0.1.2
         version: 0.1.2
-      '@electric-sql/pglite':
-        specifier: 0.5.17
-        version: 0.5.17
       '@types/bun':
         specifier: ^1.4.2
         version: 1.4.4
@@ -552,6 +561,9 @@ importers:
 
   packages/tanstack-adapter:
     devDependencies:
+      '@effect/vitest':
+        specifier: ^4.0.0
+        version: 4.0.0(effect@4.0.0)(vitest@5.0.3(@types/node@25.9.1)(vite@8.0.14(@types/node@25.9.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)))
       '@gettersethya/mira-client':
         specifier: workspace:*
         version: link:../client

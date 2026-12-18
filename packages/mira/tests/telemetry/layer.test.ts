@@ -78,21 +78,21 @@ describe("makeTelemetryLayerForClient", () => {
     }).pipe(Effect.provide(makeLayer()))
   )
 
-  it("also logs to console when logConsole is true", async () => {
+  it.effect("also logs to console when logConsole is true", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {})
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* Effect.logInfo("console check")
-        yield* (yield* TelemetryFlush).flush
-      }).pipe(Effect.provide(makeLayer(true)))
-    )
+    return Effect.gen(function* () {
+      yield* Effect.logInfo("console check")
+      yield* (yield* TelemetryFlush).flush
 
-    const calls = spy.mock.calls.slice()
-    spy.mockRestore()
-    const call = calls.find((candidate) =>
-      decodeConsoleLogLine(candidate[0]).pipe(Option.exists((line) => line.message === "console check"))
+      const calls = spy.mock.calls.slice()
+      const call = calls.find((candidate) =>
+        decodeConsoleLogLine(candidate[0]).pipe(Option.exists((line) => line.message === "console check"))
+      )
+      expect(call).toBeDefined()
+    }).pipe(
+      Effect.provide(makeLayer(true)),
+      Effect.ensuring(Effect.sync(() => spy.mockRestore()))
     )
-    expect(call).toBeDefined()
   })
 
   it.effect("writes span rows and JSON attributes", () =>
@@ -136,32 +136,26 @@ describe("makeTelemetryLayerForClient", () => {
     }).pipe(Effect.provide(makeLayer()))
   )
 
-  it("drains queued logs when the scope closes", async () => {
+  it.effect("drains queued logs when the scope closes", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-telemetry-drain-"))
     const filename = join(dir, "telemetry.db")
     const database = SqliteDatabase({ filename })
     const store = makeSqlTelemetryStoreLayer({ dedicated: true }).pipe(Layer.provide(database.layer))
     const layer = makeTelemetryLayerForClient().pipe(Layer.provideMerge(store), Layer.provide(NodeCryptoLayer))
 
-    try {
-      await Effect.runPromise(
-        Effect.forEach(Array.from({ length: 500 }), (_, index) => Effect.logInfo(`drain-${index}`), {
-          discard: true
-        }).pipe(Effect.provide(layer), Effect.scoped)
-      )
+    return Effect.gen(function* () {
+      yield* Effect.forEach(Array.from({ length: 500 }), (_, index) => Effect.logInfo(`drain-${index}`), {
+        discard: true
+      }).pipe(Effect.provide(layer), Effect.scoped)
 
-      const count = await Effect.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient
-          const rows = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM logs`
-          return Number(rows[0]?.count ?? 0)
-        }).pipe(Effect.provide(database.layer), Effect.scoped)
-      )
+      const count = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const rows = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM logs`
+        return Number(rows[0]?.count ?? 0)
+      }).pipe(Effect.provide(database.layer), Effect.scoped)
 
       expect(count).toBe(500)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    }).pipe(Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true }))))
   }, 20_000)
 
   it.effect("batches rows with flushBatchSize", () =>
@@ -178,23 +172,21 @@ describe("makeTelemetryLayerForClient", () => {
     }).pipe(Effect.provide(makeLayer(false, { flushBatchSize: 10 })))
   )
 
-  it("flushes a partial SQL batch after flushInterval", async () => {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* Effect.logInfo("interval-sql")
-        let rows = yield* queryLogs<{ message: string }>(
+  it.live("flushes a partial SQL batch after flushInterval", () =>
+    Effect.gen(function* () {
+      yield* Effect.logInfo("interval-sql")
+      let rows = yield* queryLogs<{ message: string }>(
+        "SELECT message FROM logs WHERE message = 'interval-sql'"
+      )
+      for (let attempt = 0; attempt < 40 && rows.length === 0; attempt++) {
+        yield* Effect.sleep("10 millis")
+        rows = yield* queryLogs<{ message: string }>(
           "SELECT message FROM logs WHERE message = 'interval-sql'"
         )
-        for (let attempt = 0; attempt < 40 && rows.length === 0; attempt++) {
-          yield* Effect.sleep("10 millis")
-          rows = yield* queryLogs<{ message: string }>(
-            "SELECT message FROM logs WHERE message = 'interval-sql'"
-          )
-        }
-        expect(rows).toHaveLength(1)
-      }).pipe(Effect.provide(makeLayer(false, { flushBatchSize: 100, flushInterval: "50 millis" })), Effect.scoped)
-    )
-  })
+      }
+      expect(rows).toHaveLength(1)
+    }).pipe(Effect.provide(makeLayer(false, { flushBatchSize: 100, flushInterval: "50 millis" })), Effect.scoped)
+  )
 })
 
 describe("logCleanupCronDef", () => {

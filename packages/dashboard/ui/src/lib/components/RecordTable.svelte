@@ -20,6 +20,7 @@
 </script>
 
 <script lang="ts">
+  import { createMutation } from "@tanstack/svelte-query"
   import * as Table from "$lib/components/ui/table/index.js"
   import { Button } from "$lib/components/ui/button/index.js"
   import { Checkbox } from "$lib/components/ui/checkbox/index.js"
@@ -157,13 +158,38 @@
     return value ? "Yes" : "No"
   }
 
-  let runningActionId = $state<string | null>(null)
   let progress = $state<{ done: number; total: number } | null>(null)
   let confirmAction = $state<BulkAction | null>(null)
   let deleteId = $state<string | null>(null)
-  let deleting = $state(false)
 
-  const bulkRunning = $derived(runningActionId !== null)
+  const deleteMutation = createMutation(() => ({
+    mutationFn: (id: string) => onDelete(id),
+    onError: () => {
+      toast.error("Failed to delete record")
+    },
+    onSettled: () => {
+      deleteId = null
+    }
+  }))
+
+  const bulkMutation = createMutation(() => ({
+    mutationFn: async (input: { action: BulkAction; ctx: BulkActionContext }) => {
+      await input.action.run(input.ctx)
+    },
+    onError: () => {
+      toast.error("Action failed")
+    },
+    onSettled: () => {
+      progress = null
+      selectedIds = new SvelteSet()
+      onSelectionChange?.(new Set())
+    }
+  }))
+
+  const runningActionId = $derived(
+    bulkMutation.isPending ? bulkMutation.variables?.action.id ?? null : null
+  )
+  const bulkRunning = $derived(bulkMutation.isPending)
   const selectedCount = $derived(selectedIds.size)
   const allSelected = $derived(
     hasBulk && records.length > 0 && records.every((r) => selectedIds.has(recordId(r)))
@@ -214,34 +240,24 @@
     }
   }
 
+  function runAction(action: BulkAction) {
+    progress = null
+    bulkMutation.mutate({ action, ctx: makeCtx() })
+  }
+
   function requestRun(action: BulkAction) {
-    if (bulkRunning || action.disabled) return
+    if (bulkMutation.isPending || action.disabled) return
     if (action.confirm) {
       confirmAction = action
       return
     }
-    void executeAction(action)
-  }
-
-  async function executeAction(action: BulkAction) {
-    runningActionId = action.id
-    progress = null
-    try {
-      await action.run(makeCtx())
-    } catch {
-      toast.error("Action failed")
-    } finally {
-      runningActionId = null
-      progress = null
-      selectedIds = new SvelteSet()
-      onSelectionChange?.(new Set())
-    }
+    runAction(action)
   }
 
   function confirmRun() {
     const action = confirmAction
     confirmAction = null
-    if (action) void executeAction(action)
+    if (action) runAction(action)
   }
 
   const confirmText = $derived.by(() => {
@@ -335,12 +351,9 @@
     }
   }
 
-  async function confirmDelete() {
+  function confirmDelete() {
     if (!deleteId) return
-    deleting = true
-    await onDelete(deleteId)
-    deleting = false
-    deleteId = null
+    deleteMutation.mutate(deleteId)
   }
 
   async function copyId(id: string) {
@@ -615,9 +628,9 @@
       <AlertDialog.Action
         class="bg-destructive text-destructive-foreground hover:bg-destructive/90 !h-11 sm:!h-9"
         onclick={confirmDelete}
-        disabled={deleting}
+        disabled={deleteMutation.isPending}
       >
-        {deleting ? "Deleting…" : "Delete"}
+        {deleteMutation.isPending ? "Deleting…" : "Delete"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

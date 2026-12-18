@@ -1,19 +1,43 @@
 # Linting
 
-`pnpm lint` runs Oxlint over the collection, client, and mira packages. The
-shared configuration is `.oxlintrc.json`; package scripts pass it explicitly so
-each workspace package resolves the same rules.
+`pnpm lint` runs Oxlint over the workspace, including package `src`/`tests`
+and root scripts. The shared configuration is `.oxlintrc.json`; package scripts
+pass it explicitly so each workspace package resolves the same rules.
 
 ## Custom rules
 
 `tooling/oxlint-plugin-mira.ts` adds two project rules:
 
-- `mira/no-unnecessary-return-type` flags primitive return annotations on
-  non-exported functions when the body already makes the type obvious. Public
-  exports are exempt because their annotation is the API contract.
+- `mira/no-unnecessary-return-type` flags primitive and `Promise` return
+  annotations on non-exported functions when the body already makes the type
+  obvious. Public exports are exempt because their annotation is the API
+  contract.
 - `mira/no-unnecessary-comment` flags comments that only restate code, comment
   out code, or carry no information. Comments that explain intent, trade-offs,
   or non-obvious constraints are allowed.
+
+## Strict package policy
+
+`tooling/oxlint-plugin-strict.ts` adds the strict rules enabled in the `.oxlintrc.json` overrides for package `src`/`tests` and root `scripts/**/*.ts`:
+
+- `strict/no-runtime-bridge` rejects sync, fork, callback, and runtime-creation bridges; platform runtime bridges are limited to `packages/mira/src/platforms/**`.
+- `strict/no-top-level-await` rejects top-level `await` and `for await`.
+- `strict/no-deep-nested-if` reports if statements nested three or more levels deep within a function.
+- `strict/no-manual-tag-literal` rejects hand-written literal `tag` type properties; use `_tag`.
+- `strict/no-global-timers` rejects `setTimeout`, `setInterval`, `Bun.sleep`, global-object timer calls, aliases, and `node:timers/promises`.
+- `strict/no-promise-chaining` rejects `.then()`, `.catch()`, and `.finally()` accesses except on Effect namespace imports. It is enabled globally for all TypeScript and TSX files.
+- `strict/no-empty-try-catch` rejects empty `try`, `catch`, and `finally` blocks, including comment-only blocks. It is enabled globally for all TypeScript and TSX files.
+- `strict/no-dynamic-import` rejects dynamic `import()` expressions.
+- `strict/no-direct-run-promise` allows direct `Effect.runPromise` only in the client SDK Promise boundary modules, platform bootstrap modules, root script entrypoints, and oracle test driver adapters.
+- `strict/no-run-promise-wrapper` rejects `Effect.runPromise(effect.pipe(...))` wrappers; add the runner to the end of the pipe chain instead.
+
+## Svelte rules
+
+Oxlint does not parse `.svelte` files, so `tooling/lint-svelte-effects.ts` parses each `.svelte` and `.svelte.ts` script block with the TypeScript AST and enforces these rules as part of `pnpm lint`:
+
+- `svelte/no-async-effect` rejects async functions, `await`, and Promise chaining inside `$effect` and `$effect.pre`. Use `$derived`, TanStack Query, or an explicit event handler for async state instead.
+- `svelte/no-manual-async-state` rejects `$state` variables that hand-roll async lifecycle state (`loading`, `pending`, `fetching`, `error`, `success`, `saving`, `submitting`, `deleting`, `adding`, `submitted`, `saved`, `failed`, `busy`, and their `is`/`has`/`was` variants). Use TanStack Query or TanStack Mutation state (`isPending`, `isFetching`, `isError`, `isSuccess`, `data`, `error`) or derive it with `$derived`.
+- `svelte/no-empty-try-catch` rejects empty `try`, `catch`, and `finally` blocks in Svelte script blocks, matching the global Oxlint rule.
 
 ## Escape hatches
 

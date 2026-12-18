@@ -36,20 +36,11 @@ import { LocalFileStorage } from "@/storage/local-preset.js"
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
 import { TelemetryStore } from "@/telemetry/store.js"
 
-function closeEffect<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, never> {
-  // The built app layer is closed at runtime; the test graph widens R through
-  // plugin/cron config, so this helper restores the closed run type. The cast is
-  // the only way to drop an `any` requirement channel that TypeScript rejects
-  // assigning to `never` directly.
-  // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion, typescript/consistent-type-assertions
-  return effect as Effect.Effect<A, E, never>
-}
-
 const enabled = process.env["MIRA_LIBSQL_E2E"] === "1"
 const describeE2E = enabled ? describe : describe.skip
 const url = process.env["MIRA_LIBSQL_URL"] ?? "http://127.0.0.1:18080"
 
-const delay = (millis: number) => Effect.promise(() => new Promise((resolve) => setTimeout(resolve, millis)))
+const delay = (millis: number) => Effect.sleep(`${millis} millis`)
 
 const IdItemSchema = Schema.Struct({ id: Schema.String })
 const TitleItemSchema = Schema.Struct({ title: Schema.String })
@@ -190,126 +181,124 @@ describeE2E("libSQL remote sqld", () => {
       const router = makeCollectionRouter([Posts, Locked, Users])
       const serveRouter = Effect.flatMap(HttpRouter.toHttpEffect(HttpRouter.addAll(router)), HttpServer.serveEffect())
 
-      return closeEffect(
-        Effect.gen(function* () {
-          yield* waitForServer
-          const sql = yield* SqlClient.SqlClient
-          for (const table of ["e2e_posts", "e2e_locked", "e2e_users"]) {
-            yield* sql.unsafe(`DELETE FROM "${table}"`).pipe(Effect.ignore)
-          }
-          yield* serveRouter
+      return Effect.gen(function* () {
+        yield* waitForServer
+        const sql = yield* SqlClient.SqlClient
+        for (const table of ["e2e_posts", "e2e_locked", "e2e_users"]) {
+          yield* sql.unsafe(`DELETE FROM "${table}"`).pipe(Effect.ignore)
+        }
+        yield* serveRouter
 
-          const created = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_posts").pipe(
-              HttpClientRequest.bodyJsonUnsafe({ title: "one", published: true })
-            )
+        const created = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_posts").pipe(
+            HttpClientRequest.bodyJsonUnsafe({ title: "one", published: true })
           )
-          expect(created.status).toBe(201)
-          const first = yield* json(created, IdItemSchema)
+        )
+        expect(created.status).toBe(201)
+        const first = yield* json(created, IdItemSchema)
 
-          const second = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_posts").pipe(
-              HttpClientRequest.bodyJsonUnsafe({ title: "two" })
-            )
+        const second = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_posts").pipe(
+            HttpClientRequest.bodyJsonUnsafe({ title: "two" })
           )
-          expect(second.status).toBe(201)
+        )
+        expect(second.status).toBe(201)
 
-          const filtered = yield* HttpClient.get(
-            `/api/collections/e2e_posts?filter=${encodeURIComponent(
-              encodeFilter({ op: "eq", field: "title", value: "two" })
-            )}`
+        const filtered = yield* HttpClient.get(
+          `/api/collections/e2e_posts?filter=${encodeURIComponent(
+            encodeFilter({ op: "eq", field: "title", value: "two" })
+          )}`
+        )
+        expect(filtered.status).toBe(200)
+        const filteredBody = yield* json(filtered, TitleItemsSchema)
+        expect(filteredBody.items.map((row) => row.title)).toEqual(["two"])
+
+        const caseFold = yield* HttpClient.get(filterTreeQuery({ op: "like", field: "title", value: "TWO" }))
+        expect(caseFold.status).toBe(200)
+        const caseFoldBody = yield* json(caseFold, TitleItemsSchema)
+        expect(caseFoldBody.items.map((row) => row.title)).toEqual(["two"])
+
+        const emptyIn = yield* HttpClient.get(filterTreeQuery({ op: "in", field: "title", values: [] }))
+        expect(emptyIn.status).toBe(200)
+        const emptyInBody = yield* json(emptyIn, TitleItemsSchema)
+        expect(emptyInBody.items).toEqual([])
+
+        const nestedTree: FilterNode = {
+          op: "and",
+          left: { op: "neq", field: "title", value: "one" },
+          right: { op: "eq", field: "title", value: "two" }
+        }
+        const nested = yield* HttpClient.get(filterTreeQuery(nestedTree))
+        expect(nested.status).toBe(200)
+        const nestedBody = yield* json(nested, TitleItemsSchema)
+        expect(nestedBody.items.map((row) => row.title)).toEqual(["two"])
+
+        const sorted = yield* HttpClient.get("/api/collections/e2e_posts?sort=title&order=asc")
+        expect(sorted.status).toBe(200)
+        const sortedBody = yield* json(sorted, TitleItemsSchema)
+        expect(sortedBody.items.map((row) => row.title)).toEqual(["one", "two"])
+
+        const page = yield* HttpClient.get("/api/collections/e2e_posts?limit=1&sort=title&order=asc")
+        const pageBody = yield* json(
+          page,
+          Schema.Struct({ items: Schema.Array(IdItemSchema), nextCursor: Schema.NullOr(Schema.Finite) })
+        )
+        expect(pageBody.items).toHaveLength(1)
+        expect(pageBody.nextCursor).not.toBeNull()
+        const next = yield* HttpClient.get(
+          `/api/collections/e2e_posts?limit=1&sort=title&order=asc&after=${pageBody.nextCursor}`
+        )
+        const nextBody = yield* json(next, IdItemsSchema)
+        expect(nextBody.items[0]?.id).not.toBe(pageBody.items[0]?.id)
+
+        const updated = yield* HttpClient.execute(
+          HttpClientRequest.patch(`/api/collections/e2e_posts/${first.id}`).pipe(
+            HttpClientRequest.bodyJsonUnsafe({ title: "one-updated" })
           )
-          expect(filtered.status).toBe(200)
-          const filteredBody = yield* json(filtered, TitleItemsSchema)
-          expect(filteredBody.items.map((row) => row.title)).toEqual(["two"])
+        )
+        expect(updated.status).toBe(200)
 
-          const caseFold = yield* HttpClient.get(filterTreeQuery({ op: "like", field: "title", value: "TWO" }))
-          expect(caseFold.status).toBe(200)
-          const caseFoldBody = yield* json(caseFold, TitleItemsSchema)
-          expect(caseFoldBody.items.map((row) => row.title)).toEqual(["two"])
-
-          const emptyIn = yield* HttpClient.get(filterTreeQuery({ op: "in", field: "title", values: [] }))
-          expect(emptyIn.status).toBe(200)
-          const emptyInBody = yield* json(emptyIn, TitleItemsSchema)
-          expect(emptyInBody.items).toEqual([])
-
-          const nestedTree: FilterNode = {
-            op: "and",
-            left: { op: "neq", field: "title", value: "one" },
-            right: { op: "eq", field: "title", value: "two" }
-          }
-          const nested = yield* HttpClient.get(filterTreeQuery(nestedTree))
-          expect(nested.status).toBe(200)
-          const nestedBody = yield* json(nested, TitleItemsSchema)
-          expect(nestedBody.items.map((row) => row.title)).toEqual(["two"])
-
-          const sorted = yield* HttpClient.get("/api/collections/e2e_posts?sort=title&order=asc")
-          expect(sorted.status).toBe(200)
-          const sortedBody = yield* json(sorted, TitleItemsSchema)
-          expect(sortedBody.items.map((row) => row.title)).toEqual(["one", "two"])
-
-          const page = yield* HttpClient.get("/api/collections/e2e_posts?limit=1&sort=title&order=asc")
-          const pageBody = yield* json(
-            page,
-            Schema.Struct({ items: Schema.Array(IdItemSchema), nextCursor: Schema.NullOr(Schema.Finite) })
+        const bulk = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_posts/bulk").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              records: [{ title: "bulk-1" }, { title: "bulk-2" }]
+            })
           )
-          expect(pageBody.items).toHaveLength(1)
-          expect(pageBody.nextCursor).not.toBeNull()
-          const next = yield* HttpClient.get(
-            `/api/collections/e2e_posts?limit=1&sort=title&order=asc&after=${pageBody.nextCursor}`
-          )
-          const nextBody = yield* json(next, IdItemsSchema)
-          expect(nextBody.items[0]?.id).not.toBe(pageBody.items[0]?.id)
+        )
+        expect(bulk.status).toBe(201)
+        expect((yield* json(bulk, Schema.Struct({ records: Schema.Array(Schema.Unknown) }))).records).toHaveLength(2)
 
-          const updated = yield* HttpClient.execute(
-            HttpClientRequest.patch(`/api/collections/e2e_posts/${first.id}`).pipe(
-              HttpClientRequest.bodyJsonUnsafe({ title: "one-updated" })
-            )
+        const denied = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_locked").pipe(
+            HttpClientRequest.bodyJsonUnsafe({ title: "nope" })
           )
-          expect(updated.status).toBe(200)
+        )
+        expect(denied.status).toBe(403)
 
-          const bulk = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_posts/bulk").pipe(
-              HttpClientRequest.bodyJsonUnsafe({
-                records: [{ title: "bulk-1" }, { title: "bulk-2" }]
-              })
-            )
+        const user = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_users").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              email: "e2e@example.com",
+              password: "correct-password",
+              passwordConfirm: "correct-password"
+            })
           )
-          expect(bulk.status).toBe(201)
-          expect((yield* json(bulk, Schema.Struct({ records: Schema.Array(Schema.Unknown) }))).records).toHaveLength(2)
+        )
+        expect(user.status).toBe(201)
 
-          const denied = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_locked").pipe(
-              HttpClientRequest.bodyJsonUnsafe({ title: "nope" })
-            )
+        const login = yield* HttpClient.execute(
+          HttpClientRequest.post("/api/collections/e2e_users/auth-with-password").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              email: "e2e@example.com",
+              password: "correct-password"
+            })
           )
-          expect(denied.status).toBe(403)
-
-          const user = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_users").pipe(
-              HttpClientRequest.bodyJsonUnsafe({
-                email: "e2e@example.com",
-                password: "correct-password",
-                passwordConfirm: "correct-password"
-              })
-            )
-          )
-          expect(user.status).toBe(201)
-
-          const login = yield* HttpClient.execute(
-            HttpClientRequest.post("/api/collections/e2e_users/auth-with-password").pipe(
-              HttpClientRequest.bodyJsonUnsafe({
-                email: "e2e@example.com",
-                password: "correct-password"
-              })
-            )
-          )
-          expect(login.status).toBe(200)
-          expect(typeof (yield* json(login, Schema.Struct({ token: Schema.optional(Schema.String) }))).token).toBe(
-            "string"
-          )
-        }).pipe(Effect.provide(app.buildServiceLayer().pipe(Layer.provideMerge(NodeHttpServer.layerTest))))
-      )
+        )
+        expect(login.status).toBe(200)
+        expect(typeof (yield* json(login, Schema.Struct({ token: Schema.optional(Schema.String) }))).token).toBe(
+          "string"
+        )
+      }).pipe(Effect.provide(app.buildServiceLayer().pipe(Layer.provideMerge(NodeHttpServer.layerTest))))
     },
     60_000
   )
@@ -489,7 +478,7 @@ describeE2E("libSQL remote sqld", () => {
     60_000
   )
 
-  it("persists remote shared telemetry and retention", async () => {
+  it.live("persists remote shared telemetry and retention", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-libsql-e2e-telemetry-"))
     const app = Mira.builder()
       .platform(NodePlatform)
@@ -559,10 +548,10 @@ describeE2E("libSQL remote sqld", () => {
       expect(deleted.logs).toBeGreaterThanOrEqual(1)
     }).pipe(Effect.provide(app.buildServiceLayer()), Effect.scoped)
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 60_000)
 
-  it("boots internal auth, session, rate-limit, and config stores", async () => {
+  it.effect("boots internal auth, session, rate-limit, and config stores", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-libsql-e2e-stores-"))
     const app = Mira.builder()
       .platform(NodePlatform)
@@ -604,6 +593,6 @@ describeE2E("libSQL remote sqld", () => {
       expect(result).toEqual({ ok: true, counts: [1] })
     }).pipe(Effect.provide(app.buildServiceLayer()), Effect.scoped)
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 60_000)
 })

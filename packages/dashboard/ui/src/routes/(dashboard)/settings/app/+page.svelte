@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query"
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query"
   import { run, dashboardApi, DashboardApiError } from "$lib/dashboard-api.js"
   import { mira } from "$lib/mira.js"
   import * as Card from "$lib/components/ui/card/index.js"
@@ -36,9 +36,7 @@
     log_retention_days: ""
   })
   let revealed = $state<Record<string, boolean>>({})
-  let saving = $state(false)
   let testTo = $state("")
-  let sendingTest = $state(false)
 
   /** Seed the form once; later refetches must not clobber in-flight edits. */
   let seeded = $state(false)
@@ -77,55 +75,58 @@
     toast.success(`${key} copied`)
   }
 
-  async function save() {
-    if (!valid || saving) return
-    saving = true
-    try {
-      const payload: Record<string, string> = {
-        app_name: form["app_name"].trim(),
-        application_url: form["application_url"].trim(),
-        port: String(Number(form["port"])),
-        log_retention_days: String(Number(form["log_retention_days"]))
-      }
-      await run(dashboardApi.updateConfig(payload))
-      await queryClient.invalidateQueries({ queryKey: ["config"] })
-      toast.success("Config saved — restart the server to apply")
-    } catch {
-      toast.error("Failed to save config")
-    } finally {
-      saving = false
+  function save() {
+    if (!valid || saveMutation.isPending) return
+    const payload: Record<string, string> = {
+      app_name: form["app_name"].trim(),
+      application_url: form["application_url"].trim(),
+      port: String(Number(form["port"])),
+      log_retention_days: String(Number(form["log_retention_days"]))
     }
+    saveMutation.mutate(payload)
   }
 
-  async function sendTestEmail() {
-    if (sendingTest || testToInvalid) return
-    sendingTest = true
-    try {
-      // The route only accepts the authenticated superadmin's own address.
-      const target = testToValue.length > 0 ? testToValue : ownEmail
-      await run(dashboardApi.emailTest(target.length > 0 ? target : undefined))
+  const saveMutation = createMutation(() => ({
+    mutationFn: (payload: Record<string, string>) => run(dashboardApi.updateConfig(payload)),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["config"] })
+      toast.success("Config saved - restart the server to apply")
+    },
+    onError: () => {
+      toast.error("Failed to save config")
+    }
+  }))
+
+  function sendTestEmail() {
+    if (testEmailMutation.isPending || testToInvalid) return
+    // The route only accepts the authenticated superadmin's own address.
+    const target = testToValue.length > 0 ? testToValue : ownEmail
+    testEmailMutation.mutate(target)
+  }
+
+  const testEmailMutation = createMutation(() => ({
+    mutationFn: (target: string) => run(dashboardApi.emailTest(target.length > 0 ? target : undefined)),
+    onSuccess: () => {
       toast.success("Test email sent")
-    } catch (error) {
+    },
+    onError: (error) => {
       if (error instanceof DashboardApiError) {
         if (error.status === 403) toast.error("You can only send a test email to your own address")
         else if (error.status === 429) {
           const seconds = error.retryAfterSeconds
           toast.error(
             seconds === undefined
-              ? "Too many test emails — try again later"
-              : `Too many test emails — try again in ${seconds}s`
+              ? "Too many test emails - try again later"
+              : `Too many test emails - try again in ${seconds}s`
           )
-        }
-        else if (error.status === 503) toast.error("Email is not configured on this server")
+        } else if (error.status === 503) toast.error("Email is not configured on this server")
         else if (error.status === 502) toast.error("The email server could not deliver the message")
         else toast.error("Failed to send test email")
       } else {
         toast.error("Failed to send test email")
       }
-    } finally {
-      sendingTest = false
     }
-  }
+  }))
 
   function reset() {
     seeded = false
@@ -357,10 +358,10 @@
               variant="outline"
               class="h-11"
               onclick={sendTestEmail}
-              disabled={sendingTest || testToInvalid}
+              disabled={testEmailMutation.isPending || testToInvalid}
             >
-              {#if sendingTest}<Spinner />{/if}
-              {sendingTest ? "Sending…" : "Send test email"}
+              {#if testEmailMutation.isPending}<Spinner />{/if}
+              {testEmailMutation.isPending ? "Sending…" : "Send test email"}
             </Button>
           </div>
           <Field.Description>
@@ -404,10 +405,10 @@
     >
       <p class="text-xs text-muted-foreground">Changes apply after a server restart.</p>
       <div class="flex items-center gap-2">
-        <Button variant="outline" onclick={reset} disabled={saving}>Reset</Button>
-        <Button onclick={save} disabled={!valid || saving}>
-          {#if saving}<Spinner />{/if}
-          {saving ? "Saving…" : "Save changes"}
+        <Button variant="outline" onclick={reset} disabled={saveMutation.isPending}>Reset</Button>
+        <Button onclick={save} disabled={!valid || saveMutation.isPending}>
+          {#if saveMutation.isPending}<Spinner />{/if}
+          {saveMutation.isPending ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </div>

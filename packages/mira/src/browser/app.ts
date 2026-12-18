@@ -1,7 +1,9 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import { Context, Layer } from "effect"
+import { Context, Deferred, Effect, Layer, Semaphore } from "effect"
 import type { RuleBinding } from "@/app/define-rule.js"
 import type { WebHandlerOptions } from "@/app/app.js"
+import type { BrowserAppDescriptor } from "@/app/types.js"
+import type { FileStorageError } from "@/storage/storage.js"
 
 import { applyRulesToCollections, Mira } from "@/app/index.js"
 import type { MigrateOptions } from "@/migrator/types.js"
@@ -16,6 +18,10 @@ import { checkDatabaseBinding } from "@/browser/database-plan.js"
 import { assertBrowserFileCollections } from "@/browser/guards.js"
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import { makeBrowserStorage } from "@/browser/storage.js"
+import type {
+  BrowserDatabaseVersionMismatchError,
+  BrowserEvictionCheckError
+} from "@/browser/eviction-adapter.js"
 import { makeMemoryFileTree } from "@/storage/memory-tree.js"
 import { makeDegradedTelemetryLayerWithWarning } from "@/telemetry/degraded.js"
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
@@ -24,8 +30,17 @@ import type {
   TelemetryLogPage,
   TelemetrySpanPage
 } from "@/telemetry/store.js"
+import { errorMessage } from "@/errors/cause.js"
 import { emailOptionsOf } from "@/http/auth-email.js"
 import { BrowserBootError } from "@/http/bridge.js"
+import type {
+  BridgeBodyTooLargeError,
+  BridgeMessageError,
+  BridgeWorkerError,
+  BrowserDisposedError,
+  BrowserRequestAbortedError,
+  BrowserRequestTimeoutError
+} from "@/http/bridge.js"
 import { MAX_BRIDGE_BODY_BYTES } from "@/http/bridge.js"
 import {
   assertBrowserHost,
@@ -34,6 +49,11 @@ import {
   BrowserDatabaseNameMismatchError,
   BrowserTelemetryUnavailableError,
   BrowserUnsupportedFeatureError
+} from "@/browser/host.js"
+import type {
+  BrowserStorageQuotaError,
+  BrowserTelemetryQuotaError,
+  BrowserTelemetryRequestError
 } from "@/browser/host.js"
 import {
   DEFAULT_RETENTION_DAYS,
@@ -72,12 +92,43 @@ export interface BrowserTelemetryOptions {
   readonly mode?: "console" | "shared"
 }
 
+/**
+ * Every failure a page-side bridge call can surface.
+ *
+ * The request worker's error envelope, the client's own guards, the telemetry
+ * routes, and the storage quota share one union so a failed call crosses the
+ * page boundary without widening the error channel to `unknown`.
+ */
+export type BrowserBridgeFailure =
+  | BridgeBodyTooLargeError
+  | BridgeMessageError
+  | BridgeWorkerError
+  | BrowserBootError
+  | BrowserDisposedError
+  | BrowserRequestTimeoutError
+  | BrowserRequestAbortedError
+  | BrowserStorageQuotaError
+  | BrowserTelemetryQuotaError
+  | BrowserTelemetryUnavailableError
+  | BrowserTelemetryRequestError
+
+/**
+ * A bridge failure plus the two eviction guards that `ready` can raise before
+ * the first request is served.
+ */
+export type BrowserPageFailure =
+  | BrowserBridgeFailure
+  | BrowserEvictionCheckError
+  | BrowserDatabaseVersionMismatchError
+
 /** Page-facing telemetry handle for the in-tab backend. */
 export interface BrowserTelemetry {
-  logs(query?: Partial<BrowserTelemetryQuery>): Promise<TelemetryLogPage>
-  spans(query?: Partial<BrowserTelemetryQuery>): Promise<TelemetrySpanPage>
+  logs(query?: Partial<BrowserTelemetryQuery>): Effect.Effect<TelemetryLogPage, BrowserPageFailure>
+  spans(query?: Partial<BrowserTelemetryQuery>): Effect.Effect<TelemetrySpanPage, BrowserPageFailure>
   /** Delete rows older than `olderThanDays` (default: 30). */
-  maintain(options?: { readonly olderThanDays?: number }): Promise<TelemetryDeleteResult>
+  maintain(options?: {
+    readonly olderThanDays?: number
+  }): Effect.Effect<TelemetryDeleteResult, BrowserPageFailure>
 }
 
 const RESERVED_COLLECTION_NAMES: ReadonlySet<string> = new Set([
@@ -145,41 +196,38 @@ export interface BrowserApp {
   /** True when at least one collection declares a file field. */
   readonly hasFiles?: boolean
   /** True when `files/<appId>/` has at least one entry. */
-  readonly filesPresent?: () => Promise<boolean>
+  readonly filesPresent?: () => Effect.Effect<boolean, FileStorageError>
   /** Monotonic counter incremented by a file change. */
   readonly filesRevision?: () => number
   /**
    * Start the handler layer and resolve the runtime database version, when the
    * preset has one. The request worker calls this only after `proceed`.
    */
-  start(): Promise<string | undefined>
+  start(): Effect.Effect<string | undefined, BrowserBootError>
   /** Lazy compatibility getter over `start()`. */
-  readonly ready: Promise<void>
-  fetch(request: Request): Promise<Response>
-  dispose(): Promise<void>
+  readonly ready: Effect.Effect<void, BrowserBootError>
+  fetch(request: Request): Effect.Effect<Response, BrowserBootError>
+  dispose(): Effect.Effect<void>
   readonly telemetry: BrowserTelemetry
   /**
    * Delete every file under `files/<appId>/`, including files referenced by
    * surviving records, and return the deleted count. Recovery action for a
    * full file budget; it does not clear the database.
    */
-  clearFiles(): Promise<{ readonly deleted: number }>
+  clearFiles(): Effect.Effect<
+    { readonly deleted: number },
+    FileStorageError | BrowserUnsupportedFeatureError
+  >
 }
 
-/** Minimal structural view of a built app, so the adapter is not generic. */
+/**
+ * Minimal structural view of a built app, so the adapter is not generic.
+ *
+ * The builder's browser descriptor already carries Effect-returning storage
+ * calls, so the facade adds only the web handler and the lifecycle.
+ */
 export interface BrowserAppSource {
-  readonly browser:
-    | {
-        readonly appId: string
-        readonly databaseKind: string
-        readonly durable: boolean
-        readonly hasAuth: boolean
-        readonly hasFiles: boolean
-        readonly clearFiles?: () => Promise<{ readonly deleted: number }>
-        readonly filesPresent?: () => Promise<boolean>
-        readonly filesRevision?: () => number
-      }
-    | undefined
+  readonly browser: BrowserAppDescriptor | undefined
   buildWebHandler(options?: WebHandlerOptions): BrowserWebHandler
 }
 
@@ -242,66 +290,83 @@ export const makeBrowserApp = (
     ...(pglite ? { databaseVersion: true } : {})
   })
 
-  const invoke = (request: Request) => webHandler.handler(request, Context.empty())
-  let started: Promise<string | undefined> | undefined
-  const start = (): Promise<string | undefined> => {
-    if (started !== undefined) return started
-    started = invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
-      .then((response) => {
-        if (response.status !== 200) {
-          throw new BrowserBootError({
-            message: `The request worker failed to boot (${response.status}).`
-          })
-        }
-        if (!pglite) return undefined
-        return invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/database-version`))
-          .then(async (versionResponse) => {
-            if (!versionResponse.ok) return undefined
-            const version = await versionResponse.text()
-            return version.length > 0 ? version : undefined
-          })
-          .catch(() => undefined)
-      })
-    started.catch(() => undefined)
-    return started
-  }
+  const invoke = (request: Request) =>
+    Effect.tryPromise({
+      try: () => webHandler.handler(request, Context.empty()),
+      catch: (cause) => new BrowserBootError({ message: errorMessage(cause) })
+    })
 
-  const telemetryToken = internalTelemetryToken
-  const readTelemetry = async (path: "logs" | "spans", query: BrowserTelemetryQuery) => {
-    if (telemetryToken === undefined) throw unsupportedTelemetry()
-    const response = await invoke(
-      new Request(telemetryUrl(path, query), {
-        headers: { "x-mira-telemetry-token": telemetryToken }
+  const startCell = Deferred.makeUnsafe<string | undefined, BrowserBootError>()
+  const startGate = Semaphore.makeUnsafe(1)
+
+  const startProgram = () =>
+    Effect.gen(function* () {
+      const response = yield* invoke(new Request(`${TELEMETRY_ORIGIN}/__mira/ready`))
+      if (response.status !== 200) {
+        return yield* new BrowserBootError({
+          message: `The request worker failed to boot (${response.status}).`
+        })
+      }
+      if (!pglite) return undefined
+      return yield* Effect.gen(function* () {
+        const versionResponse = yield* invoke(
+          new Request(`${TELEMETRY_ORIGIN}/__mira/database-version`)
+        )
+        if (!versionResponse.ok) return undefined
+        const version = yield* Effect.promise(() => versionResponse.text())
+        return version.length > 0 ? version : undefined
+      }).pipe(Effect.catchCause(() => Effect.undefined))
+    })
+
+  const start = () =>
+    startGate.withPermit(
+      Effect.gen(function* () {
+        if (yield* Deferred.isDone(startCell)) return yield* Deferred.await(startCell)
+        return yield* startProgram().pipe(
+          Effect.tap((result) => Deferred.succeed(startCell, result)),
+          Effect.catchTag("BrowserBootError", (error) =>
+            Effect.flatMap(Deferred.fail(startCell, error), () => Effect.fail(error))
+          )
+        )
       })
     )
-    if (!response.ok) throw await telemetryFailure(response)
-    return response.text()
-  }
+
+  const telemetryToken = internalTelemetryToken
+  const readTelemetry = (path: "logs" | "spans", query: BrowserTelemetryQuery) =>
+    Effect.gen(function* () {
+      if (telemetryToken === undefined) return yield* unsupportedTelemetry()
+      const response = yield* invoke(
+        new Request(telemetryUrl(path, query), {
+          headers: { "x-mira-telemetry-token": telemetryToken }
+        })
+      )
+      if (!response.ok) {
+        const error = yield* telemetryFailure(response)
+        return yield* error
+      }
+      return yield* Effect.promise(() => response.text())
+    })
 
   const clearFiles = descriptor.clearFiles
+  const filesPresent = descriptor.filesPresent
   return {
     appId: descriptor.appId,
     databaseKind: descriptor.databaseKind,
     hasFiles: descriptor.hasFiles,
-    ...(descriptor.filesPresent === undefined
-      ? {}
-      : { filesPresent: descriptor.filesPresent }),
+    ...(filesPresent === undefined ? {} : { filesPresent }),
     ...(descriptor.filesRevision === undefined
       ? {}
       : { filesRevision: descriptor.filesRevision }),
     start,
     get ready() {
-      return start().then(() => undefined)
+      return start().pipe(Effect.asVoid)
     },
-    fetch: async (request) => {
-      await start()
-      return invoke(request)
-    },
-    dispose: () => webHandler.dispose(),
+    fetch: (request) => Effect.flatMap(start(), () => invoke(request)),
+    dispose: () => Effect.promise(() => webHandler.dispose()),
     clearFiles:
       clearFiles ??
       (() =>
-        Promise.reject(
+        Effect.fail(
           new BrowserUnsupportedFeatureError({
             feature: "clear-files",
             message: "The app has no browser file storage to clear."
@@ -310,26 +375,34 @@ export const makeBrowserApp = (
     telemetry:
       telemetryMode === "shared" && telemetryToken !== undefined
         ? {
-            logs: async (query) =>
-              toLogPage(await readTelemetry("logs", resolveTelemetryQuery(query, LOG_QUERY))),
-            spans: async (query) =>
-              toSpanPage(await readTelemetry("spans", resolveTelemetryQuery(query, SPAN_QUERY))),
-            maintain: async (options) => {
-              const days = options?.olderThanDays ?? DEFAULT_RETENTION_DAYS
-              const response = await invoke(
-                new Request(telemetryUrl("maintain", undefined, days), {
-                  method: "POST",
-                  headers: { "x-mira-telemetry-token": telemetryToken }
-                })
-              )
-              if (!response.ok) throw await telemetryFailure(response)
-              return toMaintainResult(await response.text())
-            }
+            logs: (query) =>
+              readTelemetry("logs", resolveTelemetryQuery(query, LOG_QUERY)).pipe(
+                Effect.map(toLogPage)
+              ),
+            spans: (query) =>
+              readTelemetry("spans", resolveTelemetryQuery(query, SPAN_QUERY)).pipe(
+                Effect.map(toSpanPage)
+              ),
+            maintain: (options) =>
+              Effect.gen(function* () {
+                const days = options?.olderThanDays ?? DEFAULT_RETENTION_DAYS
+                const response = yield* invoke(
+                  new Request(telemetryUrl("maintain", undefined, days), {
+                    method: "POST",
+                    headers: { "x-mira-telemetry-token": telemetryToken }
+                  })
+                )
+                if (!response.ok) {
+                  const error = yield* telemetryFailure(response)
+                  return yield* error
+                }
+                return toMaintainResult(yield* Effect.promise(() => response.text()))
+              })
           }
         : {
-            logs: () => Promise.reject(unsupportedTelemetry()),
-            spans: () => Promise.reject(unsupportedTelemetry()),
-            maintain: () => Promise.reject(unsupportedTelemetry())
+            logs: () => Effect.fail(unsupportedTelemetry()),
+            spans: () => Effect.fail(unsupportedTelemetry()),
+            maintain: () => Effect.fail(unsupportedTelemetry())
           }
   }
 }
@@ -447,7 +520,7 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
     ...(config.databaseKind === undefined ? {} : { kind: config.databaseKind }),
     ...(config.databaseName === undefined ? {} : { name: config.databaseName })
   })
-  if (binding?.tag === "kind") {
+  if (binding?._tag === "kind") {
     throw new BrowserDatabaseKindMismatchError({
       expected: binding.expected,
       received: binding.received,
@@ -456,7 +529,7 @@ export const createBrowserApp = (config: CreateBrowserAppConfig): BrowserApp => 
         "Use the matching page helper."
     })
   }
-  if (binding?.tag === "name") {
+  if (binding?._tag === "name") {
     throw new BrowserDatabaseNameMismatchError({
       expected: binding.expected,
       received: binding.received,

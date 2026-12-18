@@ -587,46 +587,51 @@ export function makeCollectionRouter(
       const record = yield* svc
         .create(col, body, ctx)
         .pipe(cleanupOnPreWriteRejection(uploadedKeys), catchCollectionErrors)
-      if (col.schema["x-collection-kind"] === "auth" && ctx.admin !== true && emailOptionsOf(col).verification) {
+
+      const verificationResponse = Effect.gen(function* () {
         const email = yield* EmailService
         const address = record["email"]
-        if (email.enabled && typeof address === "string") {
-          const verification = yield* requestEmailVerification(col, address, clientIp(req)).pipe(
-            Effect.map((result) => ({ kind: "issued" as const, ...result })),
-            Effect.catchTags({
-              RateLimitedError: (error) =>
-                Effect.succeed({
-                  kind: "deferred" as const,
-                  retryAfterSeconds: error.retryAfterSeconds
-                }),
-              RateLimitUnavailableError: () => Effect.succeed({ kind: "deferred" as const }),
-              EmailNotConfiguredError: () => Effect.succeed({ kind: "deferred" as const }),
-              EmailFlowDisabledError: () => Effect.succeed({ kind: "deferred" as const })
-            }),
-            Effect.mapError(() => HttpServerResponse.jsonUnsafe({ error: "internal_error" }, { status: 500 }))
-          )
-          if (verification.kind === "issued") {
-            return HttpServerResponse.jsonUnsafe(
-              {
-                ...record,
-                emailVerification: {
-                  challengeId: verification.challengeId,
-                  expiresAt: verification.expiresAt
-                }
-              },
-              { status: 201 }
-            )
-          }
-          const retryAfterSeconds = "retryAfterSeconds" in verification ? verification.retryAfterSeconds : undefined
+        if (!email.enabled || typeof address !== "string") return null
+        const verification = yield* requestEmailVerification(col, address, clientIp(req)).pipe(
+          Effect.map((result) => ({ kind: "issued" as const, ...result })),
+          Effect.catchTags({
+            RateLimitedError: (error) =>
+              Effect.succeed({
+                kind: "deferred" as const,
+                retryAfterSeconds: error.retryAfterSeconds
+              }),
+            RateLimitUnavailableError: () => Effect.succeed({ kind: "deferred" as const }),
+            EmailNotConfiguredError: () => Effect.succeed({ kind: "deferred" as const }),
+            EmailFlowDisabledError: () => Effect.succeed({ kind: "deferred" as const })
+          }),
+          Effect.mapError(() => HttpServerResponse.jsonUnsafe({ error: "internal_error" }, { status: 500 }))
+        )
+        if (verification.kind === "issued") {
           return HttpServerResponse.jsonUnsafe(
             {
               ...record,
-              verificationDeferred: true,
-              ...(retryAfterSeconds === undefined ? {} : { verificationRetryAfterSeconds: retryAfterSeconds })
+              emailVerification: {
+                challengeId: verification.challengeId,
+                expiresAt: verification.expiresAt
+              }
             },
             { status: 201 }
           )
         }
+        const retryAfterSeconds = "retryAfterSeconds" in verification ? verification.retryAfterSeconds : undefined
+        return HttpServerResponse.jsonUnsafe(
+          {
+            ...record,
+            verificationDeferred: true,
+            ...(retryAfterSeconds === undefined ? {} : { verificationRetryAfterSeconds: retryAfterSeconds })
+          },
+          { status: 201 }
+        )
+      })
+
+      if (col.schema["x-collection-kind"] === "auth" && ctx.admin !== true && emailOptionsOf(col).verification) {
+        const verification = yield* verificationResponse
+        if (verification !== null) return verification
       }
       return HttpServerResponse.jsonUnsafe(record, { status: 201 })
     })

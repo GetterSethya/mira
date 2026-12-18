@@ -55,83 +55,100 @@ export const hashPassword = (plain: string) => Effect.flatMap(AuthService, (auth
 export const verifyPassword = (plain: string, stored: string) =>
   Effect.flatMap(AuthService, (auth) => auth.verifyPassword(plain, stored))
 
+const encodeSecret = (secret: string) => new TextEncoder().encode(secret)
+
+const signSessionJwt = (
+  payload: JwtPayload,
+  secret: string,
+  options: SessionTokenOptions | undefined
+) => {
+  const claims: Record<string, unknown> = {
+    sub: payload.sub,
+    col: payload.col,
+    typ: "session"
+  }
+  if (options?.pwf !== undefined) claims["pwf"] = options.pwf
+  if (options?.gen !== undefined) claims["gen"] = options.gen
+  return new jose.SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("72h")
+    .setJti(crypto.randomUUID())
+    .sign(encodeSecret(secret))
+}
+
+const signFileJwt = (payload: FileTokenPayload, secret: string) =>
+  new jose.SignJWT({ sub: payload.sub, col: payload.col, filecol: payload.filecol, typ: "file" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(encodeSecret(secret))
+
+const decodeFileClaims = (payload: jose.JWTPayload): FileTokenPayload => {
+  if (payload["typ"] !== "file") {
+    throw new Error("Not a file token")
+  }
+  const sub = payload.sub
+  const col = payload["col"]
+  const filecol = payload["filecol"]
+  if (typeof sub !== "string" || typeof col !== "string" || typeof filecol !== "string") {
+    throw new Error("Missing sub, col, or filecol in file token")
+  }
+  return { sub, col, filecol }
+}
+
+const decodeSessionClaims = (payload: jose.JWTPayload): VerifiedJwt => {
+  if (payload["typ"] !== "session") {
+    throw new Error("Not a session token")
+  }
+  const sub = payload.sub
+  const col = payload["col"]
+  if (typeof sub !== "string" || typeof col !== "string") {
+    throw new Error("Missing sub or col in JWT")
+  }
+  const jti = typeof payload["jti"] === "string" ? payload["jti"] : null
+  const exp = typeof payload.exp === "number" ? payload.exp : null
+  const pwf = typeof payload["pwf"] === "string" ? payload["pwf"] : null
+  const gen = typeof payload["gen"] === "number" ? payload["gen"] : null
+  return { sub, col, jti, exp, pwf, gen }
+}
+
+const verifyAndDecode = <A>(
+  token: string,
+  secret: string,
+  decodeClaims: (payload: jose.JWTPayload) => A
+) =>
+  Effect.gen(function* () {
+    const verified = yield* Effect.tryPromise({
+      try: () => jose.jwtVerify(token, encodeSecret(secret)),
+      catch: (e) => new AuthError({ reason: String(e) })
+    })
+    return yield* Effect.try({
+      try: () => decodeClaims(verified.payload),
+      catch: (e) => new AuthError({ reason: String(e) })
+    })
+  })
+
 export function signJwt(payload: JwtPayload, secret: string, options?: SessionTokenOptions) {
   return Effect.tryPromise({
-    try: async () => {
-      const encoder = new TextEncoder()
-      const claims: Record<string, unknown> = {
-        sub: payload.sub,
-        col: payload.col,
-        typ: "session"
-      }
-      if (options?.pwf !== undefined) claims["pwf"] = options.pwf
-      if (options?.gen !== undefined) claims["gen"] = options.gen
-      return await new jose.SignJWT(claims)
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime("72h")
-        .setJti(crypto.randomUUID())
-        .sign(encoder.encode(secret))
-    },
+    try: () => signSessionJwt(payload, secret, options),
     catch: (e) => new AuthError({ reason: String(e) })
   })
 }
 
 export function signFileToken(payload: FileTokenPayload, secret: string) {
   return Effect.tryPromise({
-    try: async () => {
-      const encoder = new TextEncoder()
-      return await new jose.SignJWT({ sub: payload.sub, col: payload.col, filecol: payload.filecol, typ: "file" })
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime("5m")
-        .sign(encoder.encode(secret))
-    },
+    try: () => signFileJwt(payload, secret),
     catch: (e) => new AuthError({ reason: String(e) })
   })
 }
 
 export function verifyFileToken(token: string, secret: string) {
-  return Effect.tryPromise({
-    try: async () => {
-      const encoder = new TextEncoder()
-      const { payload } = await jose.jwtVerify(token, encoder.encode(secret))
-      if (payload["typ"] !== "file") {
-        throw new Error("Not a file token")
-      }
-      const sub = payload.sub
-      const col = payload["col"]
-      const filecol = payload["filecol"]
-      if (typeof sub !== "string" || typeof col !== "string" || typeof filecol !== "string") {
-        throw new Error("Missing sub, col, or filecol in file token")
-      }
-      return { sub, col, filecol }
-    },
-    catch: (e) => new AuthError({ reason: String(e) })
-  })
+  return verifyAndDecode(token, secret, decodeFileClaims)
 }
 
 export function verifyJwt(token: string, secret: string) {
-  return Effect.tryPromise({
-    try: async () => {
-      const encoder = new TextEncoder()
-      const { payload } = await jose.jwtVerify(token, encoder.encode(secret))
-      if (payload["typ"] !== "session") {
-        throw new Error("Not a session token")
-      }
-      const sub = payload.sub
-      const col = payload["col"]
-      if (typeof sub !== "string" || typeof col !== "string") {
-        throw new Error("Missing sub or col in JWT")
-      }
-      const jti = typeof payload["jti"] === "string" ? payload["jti"] : null
-      const exp = typeof payload.exp === "number" ? payload.exp : null
-      const pwf = typeof payload["pwf"] === "string" ? payload["pwf"] : null
-      const gen = typeof payload["gen"] === "number" ? payload["gen"] : null
-      return { sub, col, jti, exp, pwf, gen }
-    },
-    catch: (e) => new AuthError({ reason: String(e) })
-  })
+  return verifyAndDecode(token, secret, decodeSessionClaims)
 }
 
 // ---------------------------------------------------------------------------

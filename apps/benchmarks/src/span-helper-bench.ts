@@ -20,7 +20,7 @@ import { withSpanWhenEnabled } from "../../../packages/mira/src/telemetry/span.j
 
 const iterations = 100_000
 
-function sessionPost(session: Session, method: string, params?: object): Promise<unknown> {
+function sessionPost(session: Session, method: string, params?: object) {
   return new Promise((resolve, reject) => {
     const callback = (error: Error | null, result: unknown) => {
       if (error !== null) reject(error)
@@ -61,7 +61,7 @@ const newSpan = withSpanWhenEnabled("bench.span", { kind: "internal" }, { captur
 
 async function time(program: Effect.Effect<void>): Promise<number> {
   const start = performance.now()
-  await Effect.runPromise(program.pipe(Effect.withTracerEnabled(false)))
+  await program.pipe(Effect.withTracerEnabled(false), Effect.runPromise)
   return performance.now() - start
 }
 

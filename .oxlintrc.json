@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
   "extends": ["./node_modules/@effect/tsgo/oxlint-presets/recommended.json"],
   "plugins": ["import", "typescript", "unicorn", "oxc"],
-  "jsPlugins": ["./tooling/oxlint-plugin-mira.ts"],
+  "jsPlugins": ["./tooling/oxlint-plugin-mira.ts", "./tooling/oxlint-plugin-strict.ts"],
   "options": {
     "typeAware": true
   },
@@ -37,6 +37,8 @@
     "import/no-relative-parent-imports": "error",
     "mira/no-unnecessary-comment": "error",
     "mira/no-unnecessary-return-type": "error",
+    "strict/no-promise-chaining": "error",
+    "strict/no-empty-try-catch": "error",
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -88,5 +90,62 @@
     "**/*.tsbuildinfo",
     "**/.svelte-kit/**",
     "packages/dashboard/ui/**"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "packages/*/src/**/*.ts",
+        "packages/*/src/**/*.tsx",
+        "packages/*/tests/**/*.ts",
+        "packages/*/tests/**/*.tsx"
+      ],
+      "excludeFiles": [
+        "packages/bun-e2e/**",
+        "packages/mira/tests/browser/e2e/**",
+        "packages/mira/tests/databases/pglite-bun.e2e.ts",
+        "packages/mira/tests/databases/postgres-bun.e2e.ts",
+        "packages/mira/tests/databases/mysql-bun.e2e.ts",
+        "packages/mira/tests/databases/pglite-bun-holder.ts"
+      ],
+      "rules": {
+        "effecttsgo/async-function": "error",
+        "effecttsgo/global-timers": "error",
+        "strict/no-runtime-bridge": "error",
+        "strict/no-top-level-await": "error",
+        "strict/no-deep-nested-if": "error",
+        "strict/no-manual-tag-literal": "error",
+        "strict/no-global-timers": "error",
+        "strict/no-dynamic-import": "error",
+        "strict/no-direct-run-promise": "error",
+        "strict/no-run-promise-wrapper": "error"
+      }
+    },
+    {
+      "files": ["scripts/**/*.ts"],
+      "rules": {
+        "effecttsgo/async-function": "error",
+        "effecttsgo/global-timers": "error",
+        "strict/no-runtime-bridge": "error",
+        "strict/no-top-level-await": "error",
+        "strict/no-deep-nested-if": "error",
+        "strict/no-manual-tag-literal": "error",
+        "strict/no-global-timers": "error",
+        "strict/no-dynamic-import": "error",
+        "strict/no-direct-run-promise": "error",
+        "strict/no-run-promise-wrapper": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/mira/src/platforms/browser-runtime.ts",
+        "packages/mira/src/platforms/browser.ts",
+        "packages/mira/src/platforms/bun.ts",
+        "packages/mira/src/platforms/node-cli.ts",
+        "packages/mira/src/platforms/node.ts"
+      ],
+      "rules": {
+        "strict/no-runtime-bridge": "off"
+      }
+    }
   ]
 }

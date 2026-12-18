@@ -1,6 +1,6 @@
 import "./style.css"
 
-import type { BrowserClient } from "@gettersethya/mira/browser/client"
+import type { BrowserClient, BrowserStorageResetError } from "@gettersethya/mira/browser/client"
 import {
   DEFAULT_BROWSER_FILE_OVERHEAD_BYTES,
   DEFAULT_BROWSER_MAX_FILE_BYTES,
@@ -12,9 +12,12 @@ import {
   isBrowserEvictionDetectedError,
   isBrowserStorageQuotaError
 } from "@gettersethya/mira/browser/client"
-import { Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import { DEMO_DATABASE_NAME, resolveDatabaseName } from "./database-name.js"
+
+/** DOM and UI code is the intentional Promise boundary for the Effect client. */
+const runEffect = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
 // Vite emits each worker as its own chunk; `?worker&url` gives the emitted URL.
 const workerUrls = import.meta.glob<string>("./*worker.ts", {
@@ -239,10 +242,10 @@ const clearSignedInState = (message: string) => {
 const showEviction = (error: {
   readonly appId: string
   readonly message: string
-  readonly reset: () => Promise<void>
+  readonly reset: () => Effect.Effect<void, BrowserStorageResetError>
 }) => {
   evictionActive = true
-  pendingReset = error.reset
+  pendingReset = () => runEffect(error.reset())
   client = undefined
   statusElement.textContent = "Storage evicted."
   storageMessageElement.textContent =
@@ -262,10 +265,10 @@ const showVersionMismatch = (error: {
   readonly message: string
   readonly storedVersion: string
   readonly runtimeVersion: string
-  readonly reset: () => Promise<void>
+  readonly reset: () => Effect.Effect<void, BrowserStorageResetError>
 }) => {
   evictionActive = true
-  pendingReset = error.reset
+  pendingReset = () => runEffect(error.reset())
   client = undefined
   statusElement.textContent = "Storage version mismatch."
   storageMessageElement.textContent =
@@ -314,7 +317,8 @@ const showBootError = (error: unknown) => {
 const showQuotaError = (error: { readonly message: string }) => {
   evictionActive = true
   pendingReset = undefined
-  void client?.dispose()
+  const disposed = client
+  if (disposed !== undefined) void runEffect(disposed.dispose())
   client = undefined
   statusElement.textContent = "Storage quota exceeded."
   storageMessageElement.textContent =
@@ -381,8 +385,8 @@ const apiFetch = async (path: string, init: RequestInit = {}, authenticated = tr
   if (typeof init.body === "string") headers.set("content-type", "application/json")
   if (authenticated && token !== undefined) headers.set("authorization", `Bearer ${token}`)
 
-  return active.fetch(
-    new Request(new URL(path, window.location.origin), { ...init, headers })
+  return runEffect(
+    active.fetch(new Request(new URL(path, window.location.origin), { ...init, headers }))
   )
 }
 
@@ -446,8 +450,8 @@ const readTelemetry = async () => {
   }
   try {
     const [logs, spans] = await Promise.all([
-      active.telemetry.logs({ limit: 1000 }),
-      active.telemetry.spans({ limit: 5 })
+      runEffect(active.telemetry.logs({ limit: 1000 })),
+      runEffect(active.telemetry.spans({ limit: 5 }))
     ])
     const newest = logs.items[0]?.message ?? "(none)"
     const oldestId = logs.items.at(-1)?.id ?? "(none)"
@@ -469,7 +473,7 @@ const runRetention = async () => {
     telemetryElement.textContent = "The browser client is not ready yet."
     return
   }
-  const deleted = await active.telemetry.maintain({ olderThanDays: 0 })
+  const deleted = await runEffect(active.telemetry.maintain({ olderThanDays: 0 }))
   telemetryElement.textContent =
     `Retention deleted ${deleted.logs} logs and ${deleted.spans} spans.`
 }
@@ -670,11 +674,13 @@ const readAttachment = async (withToken: boolean) => {
       return
     }
   }
-  const response = await active.fetchFile(
-    "posts",
-    id,
-    key,
-    fileToken === undefined ? {} : { token: fileToken }
+  const response = await runEffect(
+    active.fetchFile(
+      "posts",
+      id,
+      key,
+      fileToken === undefined ? {} : { token: fileToken }
+    )
   )
   const contentType = response.headers.get("content-type") ?? "application/octet-stream"
   if (!response.ok) {
@@ -786,7 +792,7 @@ const clearFiles = async () => {
     setFileStatus("Clear files canceled.")
     return
   }
-  const result = await active.clearFiles()
+  const result = await runEffect(active.clearFiles())
   clearFileContent()
   lastAttachmentKey = undefined
   setFileStatus(`Cleared ${result.deleted} file(s) from the app file namespace.`)
@@ -873,18 +879,20 @@ const boot = async () => {
   try {
     // No ready or dispose override: the database plan supplies 60 s / 15 s for
     // PGlite and 20 s / 5 s for SQLite. Pass one only to override the preset.
-    const created = await createBrowserClient({
-      appId: demoAppId,
-      databaseName,
-      evictionDetection: verifyMode ? "off" : "on",
-      requestWorkerUrl,
-      ...(database === undefined ? {} : { database }),
-      ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
-      ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
-    })
+    const created = await runEffect(
+      createBrowserClient({
+        appId: demoAppId,
+        databaseName,
+        evictionDetection: verifyMode ? "off" : "on",
+        requestWorkerUrl,
+        ...(database === undefined ? {} : { database }),
+        ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
+        ...(maxStoreBytes === undefined ? {} : { maxStoreBytes })
+      })
+    )
     client = created
     window.__miraBootTimeouts = created.timeouts
-    await created.ready
+    await runEffect(created.ready)
     if (created.databaseVersion !== undefined) {
       window.__miraDatabaseVersion = created.databaseVersion
     }
@@ -969,7 +977,8 @@ resetStorageButton.addEventListener("click", () => {
 reloadStorageButton.addEventListener("click", reloadStorage)
 
 window.__miraDispose = async () => {
-  await client?.dispose()
+  const active = client
+  if (active !== undefined) await runEffect(active.dispose())
 }
 
 if (search.get("patchTest") === "1") {
@@ -984,7 +993,8 @@ if (search.get("patchTest") === "1") {
 }
 
 window.addEventListener("pagehide", () => {
-  void client?.dispose()
+  const active = client
+  if (active !== undefined) void runEffect(active.dispose())
 })
 
 banner.textContent =
@@ -1001,7 +1011,8 @@ if (verifyMode) {
       return { status: response.status, body: await response.text() }
     },
     dispose: async () => {
-      await client?.dispose()
+      const active = client
+      if (active !== undefined) await runEffect(active.dispose())
     }
   }
 }
@@ -1015,12 +1026,18 @@ if (search.get("presetTest") === "1") {
       return { status: response.status, body: await response.text() }
     },
     dispose: async () => {
-      await client?.dispose()
+      const active = client
+      if (active !== undefined) await runEffect(active.dispose())
     }
   }
 }
 
-bootPromise.catch((error: unknown) => {
-  showBootError(error)
-  console.error(error)
-})
+const handleBootFailure = async () => {
+  try {
+    await bootPromise
+  } catch (error: unknown) {
+    showBootError(error)
+    console.error(error)
+  }
+}
+void handleBootFailure()

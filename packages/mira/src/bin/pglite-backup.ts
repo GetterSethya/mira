@@ -2,6 +2,8 @@
 import { existsSync, mkdirSync } from "node:fs"
 import { dirname } from "node:path"
 
+import { Effect } from "effect"
+
 import {
   backupPglite,
   restorePglite,
@@ -16,6 +18,7 @@ import {
   resolveMiraVersion,
   resolvePgliteEngineVersion
 } from "@/databases/pglite-version.js"
+import { runCliProgram } from "@/platforms/node-cli.js"
 
 const USAGE = `Usage:
   mira-pglite-backup backup <dataDir> <outputFile> [--output-force] [--recover-stale] [--allow-version-mismatch] [--allow-unsafe-filesystem] [--instance-id <id>] [--metadata <schemaTable>:<migrationsTable>]
@@ -57,18 +60,18 @@ const parse = (argv: ReadonlyArray<string>): Parsed | undefined => {
       positionals.push(...rest.slice(index + 1))
       break
     }
-    if (arg.startsWith("--")) {
-      if (valueFlags.has(arg)) {
-        const next = rest[index + 1]
-        if (next === undefined) return undefined
-        values.set(arg, next)
-        index += 1
-      } else {
-        flags.add(arg)
-      }
+    if (!arg.startsWith("--")) {
+      positionals.push(arg)
       continue
     }
-    positionals.push(arg)
+    if (!valueFlags.has(arg)) {
+      flags.add(arg)
+      continue
+    }
+    const next = rest[index + 1]
+    if (next === undefined) return undefined
+    values.set(arg, next)
+    index += 1
   }
   return { command, positionals, flags, values }
 }
@@ -89,36 +92,35 @@ const knownFlags = new Set([
   "--json"
 ])
 
-const resume = async (dataDir: string, flags: ReadonlySet<string>) => {
-  if (!existsSync(`${dataDir}.restore-journal`)) return fail(`no restore journal at ${dataDir}.restore-journal`)
-  const outcome = await resumePgliteRestore(dataDir, {
-    cleanupPrevious: flags.has("--cleanup-previous"),
-    continueSwap: flags.has("--continue-swap")
-  })
-  if (outcome._tag === "ok") {
-    console.log(`restore resumed: ${outcome.result.dataDir}`)
-    return
-  }
-  fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
-}
-
-const main = async () => {
-  if (process.argv.length <= 2 || process.argv.includes("--help")) {
-    console.log(USAGE)
-    return
-  }
-  const parsed = parse(process.argv.slice(2))
-  if (parsed === undefined) {
-    fail(USAGE, 2)
-    return
-  }
-  for (const flag of [...parsed.flags, ...parsed.values.keys()]) {
-    if (!knownFlags.has(flag)) {
-      fail(`unknown flag: ${flag}`, 2)
+const runResume = (dataDir: string, flags: ReadonlySet<string>) =>
+  Effect.gen(function* () {
+    if (!existsSync(`${dataDir}.restore-journal`)) {
+      fail(`no restore journal at ${dataDir}.restore-journal`)
       return
     }
-  }
-  if (parsed.command === "backup") {
+    const outcome = yield* resumePgliteRestore(dataDir, {
+      cleanupPrevious: flags.has("--cleanup-previous"),
+      continueSwap: flags.has("--continue-swap")
+    })
+    if (outcome._tag === "ok") {
+      console.log(`restore resumed: ${outcome.result.dataDir}`)
+      return
+    }
+    fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
+  })
+
+const runResumeCommand = (parsed: Parsed) =>
+  Effect.gen(function* () {
+    const [dataDir] = parsed.positionals
+    if (dataDir === undefined || parsed.positionals.length !== 1) {
+      fail(USAGE, 2)
+      return
+    }
+    return yield* runResume(dataDir, parsed.flags)
+  })
+
+const runBackup = (parsed: Parsed) =>
+  Effect.gen(function* () {
     if (parsed.positionals.length !== 2) {
       fail(USAGE, 2)
       return
@@ -133,7 +135,7 @@ const main = async () => {
     }
     mkdirSync(dirname(outputFile), { recursive: true })
     const instanceId = parsed.values.get("--instance-id")
-    const outcome = await backupPglite({
+    const outcome = yield* backupPglite({
       dataDir,
       outputFile,
       outputForce: parsed.flags.has("--output-force"),
@@ -148,18 +150,11 @@ const main = async () => {
       return
     }
     fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
-    return
-  }
-  if (parsed.command === "restore") {
-    if (parsed.flags.has("--resume")) {
-      const [dataDir] = parsed.positionals
-      if (dataDir === undefined || parsed.positionals.length !== 1) {
-        fail(USAGE, 2)
-        return
-      }
-      await resume(dataDir, parsed.flags)
-      return
-    }
+  })
+
+const runRestore = (parsed: Parsed) =>
+  Effect.gen(function* () {
+    if (parsed.flags.has("--resume")) return yield* runResumeCommand(parsed)
     if (parsed.positionals.length !== 2) {
       fail(USAGE, 2)
       return
@@ -173,7 +168,7 @@ const main = async () => {
       return
     }
     const instanceId = parsed.values.get("--instance-id")
-    const outcome = await restorePglite({
+    const outcome = yield* restorePglite({
       dumpFile,
       dataDir,
       replace: parsed.flags.has("--replace"),
@@ -189,23 +184,25 @@ const main = async () => {
       return
     }
     fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
-    return
-  }
-  if (parsed.command === "verify") {
+  })
+
+const runVerify = (parsed: Parsed) =>
+  Effect.gen(function* () {
     const [dumpFile] = parsed.positionals
     if (dumpFile === undefined || parsed.positionals.length !== 1) {
       fail(USAGE, 2)
       return
     }
-    const outcome = await verifyPgliteDump(dumpFile)
+    const outcome = yield* verifyPgliteDump(dumpFile)
     if (outcome._tag === "ok") {
       console.log(parsed.flags.has("--json") ? `{"ok":true}` : "verify ok")
       return
     }
     fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
-    return
-  }
-  if (parsed.command === "version") {
+  })
+
+const runVersion = (parsed: Parsed) =>
+  Effect.sync(() => {
     const [dataDir] = parsed.positionals
     if (dataDir === undefined || parsed.positionals.length !== 1) {
       fail(USAGE, 2)
@@ -221,9 +218,28 @@ const main = async () => {
         `path=${pgliteMarkerPath(dataDir)}`
       ].join(" ")
     )
+  })
+
+const main = Effect.gen(function* () {
+  if (process.argv.length <= 2 || process.argv.includes("--help")) {
+    console.log(USAGE)
     return
   }
+  const parsed = parse(process.argv.slice(2))
+  if (parsed === undefined) {
+    fail(USAGE, 2)
+    return
+  }
+  for (const flag of [...parsed.flags, ...parsed.values.keys()]) {
+    if (knownFlags.has(flag)) continue
+    fail(`unknown flag: ${flag}`, 2)
+    return
+  }
+  if (parsed.command === "backup") return yield* runBackup(parsed)
+  if (parsed.command === "restore") return yield* runRestore(parsed)
+  if (parsed.command === "verify") return yield* runVerify(parsed)
+  if (parsed.command === "version") return yield* runVersion(parsed)
   fail(`unknown command: ${parsed.command}`, 2)
-}
+})
 
-await main()
+runCliProgram(main)

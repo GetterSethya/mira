@@ -103,12 +103,14 @@ describe("PgliteDatabase preset", () => {
     }).pipe(Effect.timeout(60_000))
   )
 
-  it("settles a hung close after the timeout", async () => {
-    const started = Date.now()
-    const closed = await settlePgliteClose(() => new Promise<void>(() => {}), 50)
-    expect(closed).toBe(false)
-    expect(Date.now() - started).toBeGreaterThanOrEqual(40)
-  })
+  it.live("settles a hung close after the timeout", () =>
+    Effect.gen(function* () {
+      const started = Date.now()
+      const closed = yield* settlePgliteClose(() => new Promise<void>(() => {}), 50)
+      expect(closed).toBe(false)
+      expect(Date.now() - started).toBeGreaterThanOrEqual(40)
+    })
+  )
 
   it.live("reports the locked reason for an in-process layer", () => {
     const dir = nextDir()

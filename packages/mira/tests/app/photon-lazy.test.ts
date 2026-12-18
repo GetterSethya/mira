@@ -15,9 +15,9 @@ import { LocalFileStorage } from "@/storage/local-preset.js"
 import { ThumbnailService } from "@/thumbnail/types.js"
 
 /**
- * Counts module evaluations of the Photon backend. The factory only runs when
- * something imports `@cf-wasm/photon/node`, so the counter is a direct probe of
- * whether the app builder paid Photon's module-init cost.
+ * Counts module evaluations of the Photon backend. Static imports load
+ * `@cf-wasm/photon/node` once when the thumbnail module graph loads; the
+ * counter verifies building another app does not evaluate it again.
  */
 const photon = vi.hoisted(() => ({ loads: 0 }))
 
@@ -58,18 +58,19 @@ const acceptsPng = (collections: ReadonlyArray<AnyCollectionDef>) => {
   )
 }
 
-describe("lazy Photon loading", () => {
-  it.effect("never imports Photon when no collection has a file field", () =>
+describe("static Photon loading", () => {
+  it.effect("loads Photon once at module import and not again when no collection has a file field", () =>
     Effect.gen(function* () {
       const loadsBefore = photon.loads
+      expect(loadsBefore).toBe(1)
       expect(yield* acceptsPng([Posts])).toBe(false)
       expect(photon.loads).toBe(loadsBefore)
     }))
 
-  it.effect("imports Photon only when a file field selects the backend", () =>
+  it.effect("does not reload Photon when a file field selects the backend", () =>
     Effect.gen(function* () {
       const loadsBefore = photon.loads
       expect(yield* acceptsPng([Posts, Attachments])).toBe(true)
-      expect(photon.loads).toBe(loadsBefore + 1)
+      expect(photon.loads).toBe(loadsBefore)
     }))
 })

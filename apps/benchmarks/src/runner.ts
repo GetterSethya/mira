@@ -132,6 +132,13 @@ const runLoad = async (
   }
 }
 
+const isTransientProbeError = (error: unknown) =>
+  error instanceof TypeError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "TimeoutError" || error.name === "AbortError"))
+
 const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => string) => {
   const deadline = performance.now() + 30_000
   while (performance.now() < deadline) {
@@ -146,12 +153,17 @@ const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => st
         await response.arrayBuffer()
         return
       }
-    } catch {
-      // Server is still booting.
+    } catch (error) {
+      if (!isTransientProbeError(error)) throw error
     }
     await sleep(5)
   }
   throw new Error(`Timed out waiting for ${baseUrl}:\n${logs()}`)
+}
+
+const sleepFalse = async () => {
+  await sleep(5_000)
+  return false
 }
 
 const stopServer = async (child: ChildProcess) => {
@@ -159,7 +171,7 @@ const stopServer = async (child: ChildProcess) => {
   child.kill("SIGTERM")
   const exited = await Promise.race([
     new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
-    sleep(5_000).then(() => false)
+    sleepFalse()
   ])
   if (!exited && child.exitCode === null) {
     child.kill("SIGKILL")
@@ -277,9 +289,8 @@ const runOnce = async (platform: PlatformName): Promise<PlatformRun> => {
     await stopServer(child)
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    } catch {
-      // Windows can keep a handle briefly after the child exits. The next run
-      // uses a fresh temp directory, so a leftover directory is harmless.
+    } catch (error) {
+      console.warn(`benchmark temp cleanup failed: ${String(error)}`)
     }
   }
 }

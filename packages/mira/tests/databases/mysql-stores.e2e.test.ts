@@ -3,7 +3,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect, Layer, Predicate, Redacted, Result, Schedule } from "effect"
 import { SqlClient } from "effect/sql"
 import mysql from "mysql2/promise"
-import type { RowDataPacket } from "mysql2/promise"
+import type { Connection, RowDataPacket } from "mysql2/promise"
 import { expect } from "vitest"
 
 import { AuthChallengeStore, AuthChallengeStoreLive } from "@/auth/index.js"
@@ -48,26 +48,25 @@ const databaseUrl = (url: string, name: string) => {
   return parsed.toString()
 }
 
+const withAdminConnection = <A, E>(url: string, use: (connection: Connection) => Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(
+    Effect.promise(() => mysql.createConnection(adminUrl(url))),
+    use,
+    (connection) => Effect.promise(() => connection.end())
+  )
+
 const createDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-      await connection.query(`CREATE DATABASE \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+      yield* Effect.promise(() => connection.query(`CREATE DATABASE \`${name}\``))
+    })
+  )
 
 const dropDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+  )
 
 const makeLayer = (url: string) => {
   const base = MysqlClient.layer({
@@ -117,29 +116,19 @@ const withEngine = <A, E>(
   )
 
 const readGlobalInnodbWait = (url: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      const [rows] = await connection.query<Array<RowDataPacket>>(
-        "SELECT @@GLOBAL.innodb_lock_wait_timeout AS value"
+  withAdminConnection(url, (connection) =>
+    Effect.gen(function* () {
+      const [rows] = yield* Effect.promise(() =>
+        connection.query<Array<RowDataPacket>>("SELECT @@GLOBAL.innodb_lock_wait_timeout AS value")
       )
       return Number(rows[0]?.["value"])
-    } finally {
-      await connection.end()
-    }
-  })
+    })
+  )
 
 const setGlobalInnodbWait = (url: string, value: number) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(
-        `SET GLOBAL innodb_lock_wait_timeout = ${Math.trunc(value)}`
-      )
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.promise(() => connection.query(`SET GLOBAL innodb_lock_wait_timeout = ${Math.trunc(value)}`))
+  )
 
 for (const engine of engines) {
   const enabled = engine.envUrl !== undefined

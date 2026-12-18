@@ -12,11 +12,11 @@ import {
   statSync,
   writeSync
 } from "node:fs"
-import { createRequire } from "node:module"
 import { hostname } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 
-import { Option, Schema } from "effect"
+import { PGlite } from "@electric-sql/pglite"
+import { Cause, Data, Effect, Option, Schema } from "effect"
 
 import { isError } from "@/errors/cause.js"
 
@@ -59,6 +59,11 @@ interface PgliteEngine {
   readonly query: <A>(sql: string) => Promise<{ readonly rows: ReadonlyArray<A> }>
   readonly syncToFs?: () => Promise<void>
 }
+
+/** An engine call failed; the outcome builders turn it into a refusal message. */
+class PgliteEngineError extends Data.TaggedError("PgliteEngineError")<{
+  readonly cause: unknown
+}> {}
 
 export interface MetadataPair {
   readonly schemaTable: string
@@ -152,6 +157,34 @@ export type RestoreOutcome =
   | { readonly _tag: "ok"; readonly result: RestorePgliteResult }
   | { readonly _tag: "refused"; readonly reason: RestoreRefusal; readonly message: string }
   | { readonly _tag: "failed"; readonly reason: RestoreFailure; readonly message: string }
+
+const refusedRestore = (reason: RestoreRefusal, message: string): RestoreOutcome => ({
+  _tag: "refused",
+  reason,
+  message
+})
+
+const failedRestore = (reason: RestoreFailure, message: string): RestoreOutcome => ({
+  _tag: "failed",
+  reason,
+  message
+})
+
+const okRestore = (result: RestorePgliteResult): RestoreOutcome => ({ _tag: "ok", result })
+
+const refusedBackup = (reason: BackupRefusal, message: string): BackupOutcome => ({
+  _tag: "refused",
+  reason,
+  message
+})
+
+const failedBackup = (reason: BackupFailure, message: string): BackupOutcome => ({
+  _tag: "failed",
+  reason,
+  message
+})
+
+const okBackup = (result: BackupPgliteResult): BackupOutcome => ({ _tag: "ok", result })
 
 const SidecarSchema = Schema.Struct({
   v: Schema.Finite,
@@ -278,54 +311,22 @@ const acquireLock = (
   }
 }
 
-const isPgliteEngine = (value: unknown): value is PgliteEngine => {
-  if (typeof value !== "object" || value === null) return false
-  return (
-    "dumpDataDir" in value &&
-    typeof value.dumpDataDir === "function" &&
-    "close" in value &&
-    typeof value.close === "function" &&
-    "query" in value &&
-    typeof value.query === "function"
-  )
-}
-
-const loadEngine = async (dataDir: string, loadDataDir?: Uint8Array): Promise<PgliteEngine> => {
-  const require = createRequire(import.meta.url)
-  const entry = require.resolve("@electric-sql/pglite")
-  const mod: unknown = await import(entry)
-  if (typeof mod !== "object" || mod === null) throw new Error("PGlite package did not load")
-  const direct = "PGlite" in mod ? mod.PGlite : undefined
-  const fallback = "default" in mod && typeof mod.default === "object" && mod.default !== null && "PGlite" in mod.default
-    ? mod.default.PGlite
-    : undefined
-  const factory = direct ?? fallback
-  if (
-    factory === null ||
-    (typeof factory !== "object" && typeof factory !== "function") ||
-    !("create" in factory)
-  ) {
-    throw new Error("PGlite.create is missing")
-  }
-  const create = factory.create
-  if (typeof create !== "function") throw new Error("PGlite.create is not a function")
-  const created: unknown = await create({
-    dataDir,
-    parsers: pgliteParsers,
-    ...(loadDataDir === undefined ? {} : { loadDataDir: new File([loadDataDir], "dump.gz") })
+const engineCall = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new PgliteEngineError({ cause })
   })
-  if (!isPgliteEngine(created)) throw new Error("PGlite.create returned an unexpected engine shape")
-  return created
-}
 
-const closeEngine = async (engine: PgliteEngine): Promise<boolean> => {
-  try {
-    await engine.close()
-    return true
-  } catch {
-    return false
-  }
-}
+const loadEngine = (dataDir: string, loadDataDir?: Uint8Array) =>
+  engineCall(() =>
+    PGlite.create({
+      dataDir,
+      parsers: pgliteParsers,
+      ...(loadDataDir === undefined ? {} : { loadDataDir: new File([loadDataDir], "dump.gz") })
+    })
+  )
+
+const closeEngine = (engine: PgliteEngine) => Effect.isSuccess(engineCall(() => engine.close()))
 
 const writeFileAtomic = (path: string, bytes: Uint8Array) => {
   const temp = `${path}.${token()}.tmp`
@@ -401,119 +402,165 @@ const verifyRestoredTarget = (target: string, tokenValue: string): boolean => {
   return readPgliteMarker(target).ok
 }
 
-export const verifyPgliteDump = async (dumpFile: string): Promise<RestoreOutcome> => {
-  if (!existsSync(dumpFile)) return { _tag: "refused", reason: "dump-missing", message: `no dump at ${dumpFile}` }
-  const sidecar = readSidecar(dumpFile)
-  if (sidecar === undefined) return { _tag: "refused", reason: "sidecar-missing", message: `no sidecar at ${sidecarPath(dumpFile)}` }
-  if (sidecar.v !== 1) return { _tag: "refused", reason: "version-mismatch", message: "unsupported sidecar version" }
-  const bytes = new Uint8Array(readFileSync(dumpFile))
-  if (bytes.byteLength !== sidecar.dumpBytes) return { _tag: "refused", reason: "size-mismatch", message: "dump size does not match the sidecar" }
-  if (sha256(bytes) !== sidecar.sha256) return { _tag: "refused", reason: "checksum-mismatch", message: "dump checksum does not match the sidecar" }
-  const staging = `${dumpFile}.verify-${token()}`
-  try {
-    mkdirSync(staging, { recursive: true, mode: 0o700 })
-    const engine = await loadEngine(staging, bytes)
-    await engine.query("SELECT 1")
-    if (engine.syncToFs !== undefined) await engine.syncToFs()
-    if (!(await closeEngine(engine))) {
-      return { _tag: "failed", reason: "close-failed", message: "verify staging close failed" }
+export const verifyPgliteDump = (dumpFile: string): Effect.Effect<RestoreOutcome> =>
+  Effect.gen(function* () {
+    if (!existsSync(dumpFile)) return refusedRestore("dump-missing", `no dump at ${dumpFile}`)
+    const sidecar = readSidecar(dumpFile)
+    if (sidecar === undefined) {
+      return refusedRestore("sidecar-missing", `no sidecar at ${sidecarPath(dumpFile)}`)
     }
-    return { _tag: "ok", result: { dataDir: staging, previousDir: undefined, marker: sidecar.marker } }
-  } catch (error) {
-    return { _tag: "failed", reason: "load-failed", message: errorMessage(error) }
-  } finally {
-    rmSync(staging, { recursive: true, force: true, maxRetries: 5 })
-  }
-}
-
-export const backupPglite = async (input: BackupPgliteInput): Promise<BackupOutcome> => {
-  const parsed = parsePgliteDataDir(input.dataDir)
-  if (parsed.kind !== "file") return { _tag: "refused", reason: "source-missing", message: "backup requires a file-backed data directory" }
-  let source
-  try {
-    source = resolveExistingPgliteDataDir(input.dataDir)
-  } catch {
-    return { _tag: "refused", reason: "source-missing", message: `no PGlite data directory at ${input.dataDir}` }
-  }
-  if (!existsSync(join(source.operationalPath, "PG_VERSION"))) {
-    return { _tag: "refused", reason: "source-not-pglite", message: "source has no PG_VERSION" }
-  }
-  if (hasLiveClusterMarker(source.operationalPath)) {
-    return { _tag: "refused", reason: "lock-live", message: "stop the app; do not use --force while a writer is live" }
-  }
-  const kind = checkFilesystem(source.operationalPath, input.allowUnsafeFilesystem)
-  if (kind === undefined) return { _tag: "refused", reason: "unsafe-filesystem", message: "source filesystem is not local" }
-  const output = resolve(input.outputFile)
-  const sidecar = sidecarPath(output)
-  const pathProblem = planBackupPaths(source.operationalPath, output, sidecar)
-  if (pathProblem !== undefined) return { _tag: "refused", reason: "reserved-path", message: pathProblem }
-  if (existsSync(output) && input.outputForce !== true) {
-    return { _tag: "refused", reason: "output-exists", message: "output exists; use --output-force to preserve the previous pair" }
-  }
-  const markerCheck = readPgliteMarker(source.operationalPath)
-  if (!markerCheck.ok) {
-    return {
-      _tag: "refused",
-      reason: "source-not-pglite",
-      message: `source marker is ${markerCheck.issue}; start the app once to adopt the directory before backing it up`
+    if (sidecar.v !== 1) return refusedRestore("version-mismatch", "unsupported sidecar version")
+    const bytes = new Uint8Array(readFileSync(dumpFile))
+    if (bytes.byteLength !== sidecar.dumpBytes) {
+      return refusedRestore("size-mismatch", "dump size does not match the sidecar")
     }
-  }
-  const installed = {
-    engineVersion: resolvePgliteEngineVersion(),
-    postgresVersion: readPglitePgVersion(source.operationalPath),
-    miraVersion: resolveMiraVersion()
-  }
-  const compatible = checkPgliteMarker(markerCheck.marker, installed)
-  if (!compatible.ok) {
-    return { _tag: "refused", reason: "version-mismatch", message: `source marker is incompatible: ${compatible.issue}` }
-  }
-  const lock = acquireLock(source, {
-    recoverStale: input.recoverStale === true,
-    instanceId: input.instanceId,
-    filesystem: kind
+    if (sha256(bytes) !== sidecar.sha256) {
+      return refusedRestore("checksum-mismatch", "dump checksum does not match the sidecar")
+    }
+    const staging = `${dumpFile}.verify-${token()}`
+    return yield* Effect.gen(function* () {
+      mkdirSync(staging, { recursive: true, mode: 0o700 })
+      const engine = yield* loadEngine(staging, bytes)
+      yield* engineCall(() => engine.query("SELECT 1"))
+      if (engine.syncToFs !== undefined) yield* engineCall(() => engine.syncToFs())
+      const closed = yield* closeEngine(engine)
+      if (!closed) return failedRestore("close-failed", "verify staging close failed")
+      return okRestore({ dataDir: staging, previousDir: undefined, marker: sidecar.marker })
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.succeed(failedRestore("load-failed", errorMessage(Cause.squash(cause))))
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          rmSync(staging, { recursive: true, force: true, maxRetries: 5 })
+        })
+      )
+    )
   })
-  if (!lock.ok) return { _tag: "refused", reason: lock.reason, message: "the data directory is locked" }
-  const metadata = input.metadata ?? { schemaTable: DEFAULT_SCHEMA_TABLE, migrationsTable: DEFAULT_MIGRATIONS_TABLE }
-  if (!validateMetadata(metadata)) return { _tag: "refused", reason: "reserved-path", message: "metadata names must be 1-63 identifier characters" }
-  try {
-    const engine = await loadEngine(source.operationalPath)
-    let dump: Blob | File
-    try {
-      if (engine.syncToFs !== undefined) await engine.syncToFs()
-      dump = await engine.dumpDataDir("gzip")
-    } catch (error) {
-      return { _tag: "failed", reason: "dump-failed", message: errorMessage(error) }
+
+export const backupPglite = (input: BackupPgliteInput): Effect.Effect<BackupOutcome> =>
+  Effect.gen(function* () {
+    const parsed = parsePgliteDataDir(input.dataDir)
+    if (parsed.kind !== "file") {
+      return refusedBackup("source-missing", "backup requires a file-backed data directory")
     }
-    if (!(await closeEngine(engine))) {
-      return { _tag: "failed", reason: "close-failed", message: "PGlite did not close; the lock is kept" }
+    const resolvedSource = yield* Effect.sync(() => {
+      try {
+        return { ok: true as const, source: resolveExistingPgliteDataDir(input.dataDir) }
+      } catch {
+        return { ok: false as const }
+      }
+    })
+    if (!resolvedSource.ok) {
+      return refusedBackup("source-missing", `no PGlite data directory at ${input.dataDir}`)
     }
-    const bytes = new Uint8Array(await dump.arrayBuffer())
-    if (existsSync(output) && input.outputForce === true) preservePreviousPair(output)
-    writeFileAtomic(output, bytes)
-    const sidecarValue: Sidecar = {
-      v: 1,
-      format: "pglite-datadir-gzip",
-      dumpBytes: bytes.byteLength,
-      expandedBytes: bytes.byteLength * 4,
-      sha256: sha256(bytes),
-      metadata,
-      marker: markerCheck.marker
+    const source = resolvedSource.source
+    if (!existsSync(join(source.operationalPath, "PG_VERSION"))) {
+      return refusedBackup("source-not-pglite", "source has no PG_VERSION")
     }
-    writeFileAtomic(sidecar, new TextEncoder().encode(encodeSidecar(sidecarValue)))
-    const verified = await verifyPgliteDump(output)
-    if (verified._tag !== "ok") {
-      rmSync(output, { force: true })
-      rmSync(sidecar, { force: true })
-      return { _tag: "failed", reason: "write-failed", message: "the dump did not pass verify; the previous pair was kept" }
+    if (hasLiveClusterMarker(source.operationalPath)) {
+      return refusedBackup(
+        "lock-live",
+        "stop the app; do not use --force while a writer is live"
+      )
     }
-    return {
-      _tag: "ok",
-      result: { outputFile: output, sidecarFile: sidecar, bytes: bytes.byteLength, marker: markerCheck.marker }
+    const kind = checkFilesystem(source.operationalPath, input.allowUnsafeFilesystem)
+    if (kind === undefined) {
+      return refusedBackup("unsafe-filesystem", "source filesystem is not local")
     }
-  } finally {
-    releasePgliteLock(source.lockPath, lock.holder)
-  }
-}
+    const output = resolve(input.outputFile)
+    const sidecar = sidecarPath(output)
+    const pathProblem = planBackupPaths(source.operationalPath, output, sidecar)
+    if (pathProblem !== undefined) return refusedBackup("reserved-path", pathProblem)
+    if (existsSync(output) && input.outputForce !== true) {
+      return refusedBackup(
+        "output-exists",
+        "output exists; use --output-force to preserve the previous pair"
+      )
+    }
+    const markerCheck = readPgliteMarker(source.operationalPath)
+    if (!markerCheck.ok) {
+      return refusedBackup(
+        "source-not-pglite",
+        `source marker is ${markerCheck.issue}; start the app once to adopt the directory before backing it up`
+      )
+    }
+    const installed = {
+      engineVersion: resolvePgliteEngineVersion(),
+      postgresVersion: readPglitePgVersion(source.operationalPath),
+      miraVersion: resolveMiraVersion()
+    }
+    const compatible = checkPgliteMarker(markerCheck.marker, installed)
+    if (!compatible.ok) {
+      return refusedBackup("version-mismatch", `source marker is incompatible: ${compatible.issue}`)
+    }
+    const lock = acquireLock(source, {
+      recoverStale: input.recoverStale === true,
+      instanceId: input.instanceId,
+      filesystem: kind
+    })
+    if (!lock.ok) return refusedBackup(lock.reason, "the data directory is locked")
+    const metadata = input.metadata ?? {
+      schemaTable: DEFAULT_SCHEMA_TABLE,
+      migrationsTable: DEFAULT_MIGRATIONS_TABLE
+    }
+    if (!validateMetadata(metadata)) {
+      return refusedBackup("reserved-path", "metadata names must be 1-63 identifier characters")
+    }
+
+    return yield* Effect.gen(function* () {
+      const engine = yield* loadEngine(source.operationalPath)
+      const dumped = yield* Effect.gen(function* () {
+        if (engine.syncToFs !== undefined) yield* engineCall(() => engine.syncToFs())
+        return yield* engineCall(() => engine.dumpDataDir("gzip"))
+      }).pipe(
+        Effect.match({
+          onFailure: (error: PgliteEngineError) => ({ ok: false as const, message: errorMessage(error.cause) }),
+          onSuccess: (dump: Blob | File) => ({ ok: true as const, dump })
+        })
+      )
+      if (!dumped.ok) {
+        yield* closeEngine(engine)
+        return failedBackup("dump-failed", dumped.message)
+      }
+      if (!(yield* closeEngine(engine))) {
+        return failedBackup("close-failed", "PGlite did not close; the lock is kept")
+      }
+      const bytes = new Uint8Array(yield* Effect.promise(() => dumped.dump.arrayBuffer()))
+      if (existsSync(output) && input.outputForce === true) preservePreviousPair(output)
+      writeFileAtomic(output, bytes)
+      const sidecarValue: Sidecar = {
+        v: 1,
+        format: "pglite-datadir-gzip",
+        dumpBytes: bytes.byteLength,
+        expandedBytes: bytes.byteLength * 4,
+        sha256: sha256(bytes),
+        metadata,
+        marker: markerCheck.marker
+      }
+      writeFileAtomic(sidecar, new TextEncoder().encode(encodeSidecar(sidecarValue)))
+      const verified = yield* verifyPgliteDump(output)
+      if (verified._tag !== "ok") {
+        rmSync(output, { force: true })
+        rmSync(sidecar, { force: true })
+        return failedBackup(
+          "write-failed",
+          "the dump did not pass verify; the previous pair was kept"
+        )
+      }
+      return okBackup({
+        outputFile: output,
+        sidecarFile: sidecar,
+        bytes: bytes.byteLength,
+        marker: markerCheck.marker
+      })
+    }).pipe(
+      Effect.catch((error: PgliteEngineError) =>
+        Effect.succeed(failedBackup("create-failed", errorMessage(error.cause)))
+      ),
+      Effect.ensuring(Effect.sync(() => releasePgliteLock(source.lockPath, lock.holder)))
+    )
+  })
 
 const classifyTarget = (target: string): RestoreRefusal | undefined => {
   if (!existsSync(target)) return undefined
@@ -526,242 +573,313 @@ const classifyTarget = (target: string): RestoreRefusal | undefined => {
   return "target-corrupt-marker"
 }
 
-export const restorePglite = async (input: RestorePgliteInput): Promise<RestoreOutcome> => {
-  if (!existsSync(input.dumpFile)) return { _tag: "refused", reason: "dump-missing", message: `no dump at ${input.dumpFile}` }
-  const sidecar = readSidecar(input.dumpFile)
-  if (sidecar === undefined) return { _tag: "refused", reason: "sidecar-missing", message: "restore requires a sidecar" }
-  const verified = await verifyPgliteDump(input.dumpFile)
-  if (verified._tag === "refused" || verified._tag === "failed") return verified
-  const target = resolve(input.dataDir)
-  if (existsSync(journalPath(target))) return { _tag: "refused", reason: "journal-active", message: "a restore journal exists; run restore --resume first" }
-  const bad = classifyTarget(target)
-  if (bad !== undefined) return { _tag: "refused", reason: bad, message: `target ${target} is not a Mira PGlite directory` }
-  if (existsSync(target) && !input.replace) return { _tag: "refused", reason: "target-non-empty", message: "target exists; use --replace" }
-  if (input.targetMetadata !== undefined && !validateMetadata(input.targetMetadata)) {
-    return { _tag: "refused", reason: "metadata-mismatch", message: "target metadata names are invalid" }
-  }
-  const metadata = input.targetMetadata ?? sidecar.metadata
-  if (metadata.schemaTable !== sidecar.metadata.schemaTable || metadata.migrationsTable !== sidecar.metadata.migrationsTable) {
-    return { _tag: "refused", reason: "metadata-mismatch", message: "target metadata does not match the sidecar" }
-  }
-  const resolved = resolvePgliteLockKey(target)
-  const kind = checkFilesystem(resolved.operationalPath, input.allowUnsafeFilesystem)
-  if (kind === undefined) return { _tag: "refused", reason: "unsafe-filesystem", message: "target filesystem is not local" }
-  const lock = acquireLock(resolved, {
-    recoverStale: input.recoverStale === true,
-    instanceId: input.instanceId,
-    filesystem: kind
-  })
-  if (!lock.ok) return { _tag: "refused", reason: lock.reason, message: "the target is locked" }
-  try {
-    if (!existsSync(target)) mkdirSync(target, { recursive: true, mode: 0o700 })
-    const staging = `${target}.restore-${token()}`
-    const previous = `${target}.previous-${token()}`
-    if (existsSync(staging)) return { _tag: "refused", reason: "staging-exists", message: "staging directory already exists" }
-    mkdirSync(staging, { recursive: true, mode: 0o700 })
-    const journal = {
-      v: 1 as const,
-      token: token(),
-      target: canonical(target),
-      staging: canonical(staging),
-      previous: canonical(previous),
-      phase: "prepared" as const,
-      dumpFile: resolve(input.dumpFile),
-      sidecarFile: sidecarPath(resolve(input.dumpFile)),
-      metadata
+export const restorePglite = (input: RestorePgliteInput): Effect.Effect<RestoreOutcome> =>
+  Effect.gen(function* () {
+    if (!existsSync(input.dumpFile)) {
+      return refusedRestore("dump-missing", `no dump at ${input.dumpFile}`)
     }
-    writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal(journal)))
-    let engine: PgliteEngine | undefined
-    try {
-      engine = await loadEngine(staging, new Uint8Array(readFileSync(input.dumpFile)))
-      await engine.query("SELECT 1")
-      if (engine.syncToFs !== undefined) await engine.syncToFs()
-    } catch (error) {
-      if (engine !== undefined) await closeEngine(engine)
-      rmSync(staging, { recursive: true, force: true })
-      rmSync(journalPath(target), { force: true })
-      return { _tag: "failed", reason: "load-failed", message: errorMessage(error) }
+    const sidecar = readSidecar(input.dumpFile)
+    if (sidecar === undefined) return refusedRestore("sidecar-missing", "restore requires a sidecar")
+    const verified = yield* verifyPgliteDump(input.dumpFile)
+    if (verified._tag === "refused" || verified._tag === "failed") return verified
+    const target = resolve(input.dataDir)
+    if (existsSync(journalPath(target))) {
+      return refusedRestore("journal-active", "a restore journal exists; run restore --resume first")
     }
-    if (!(await closeEngine(engine))) {
-      rmSync(staging, { recursive: true, force: true })
-      rmSync(journalPath(target), { force: true })
-      return { _tag: "failed", reason: "close-failed", message: "staging did not close" }
+    const bad = classifyTarget(target)
+    if (bad !== undefined) {
+      return refusedRestore(bad, `target ${target} is not a Mira PGlite directory`)
     }
-    writeRestoreToken(staging, journal.token)
-    writeJournal(target, journal, "staged")
-    if (existsSync(target)) renameSync(target, previous)
-    writeJournal(target, journal, "target-moved")
-    writeJournal(target, journal, "swapping")
-    renameSync(staging, target)
-    writeJournal(target, journal, "swapped")
-    writePgliteMarker(target, {
-      engineVersion: resolvePgliteEngineVersion() ?? "unknown",
-      postgresVersion: sidecar.marker.postgresVersion,
-      pgVersion: readPglitePgVersion(target) ?? sidecar.marker.pgVersion,
-      miraVersion: resolveMiraVersion(),
-      createdAt: sidecar.marker.createdAt
+    if (existsSync(target) && !input.replace) {
+      return refusedRestore("target-non-empty", "target exists; use --replace")
+    }
+    if (input.targetMetadata !== undefined && !validateMetadata(input.targetMetadata)) {
+      return refusedRestore("metadata-mismatch", "target metadata names are invalid")
+    }
+    const metadata = input.targetMetadata ?? sidecar.metadata
+    if (
+      metadata.schemaTable !== sidecar.metadata.schemaTable ||
+      metadata.migrationsTable !== sidecar.metadata.migrationsTable
+    ) {
+      return refusedRestore("metadata-mismatch", "target metadata does not match the sidecar")
+    }
+    const resolved = resolvePgliteLockKey(target)
+    const kind = checkFilesystem(resolved.operationalPath, input.allowUnsafeFilesystem)
+    if (kind === undefined) {
+      return refusedRestore("unsafe-filesystem", "target filesystem is not local")
+    }
+    const lock = acquireLock(resolved, {
+      recoverStale: input.recoverStale === true,
+      instanceId: input.instanceId,
+      filesystem: kind
     })
-    writeJournal(target, journal, "complete")
-    if (!verifyRestoredTarget(target, journal.token)) {
-      return { _tag: "failed", reason: "verify-failed", message: "restored target did not verify" }
-    }
-    return {
-      _tag: "ok",
-      result: { dataDir: target, previousDir: existsSync(previous) ? previous : undefined, marker: sidecar.marker }
-    }
-  } catch (error) {
-    return { _tag: "failed", reason: "verify-failed", message: errorMessage(error) }
-  } finally {
-    releasePgliteLock(resolved.lockPath, lock.holder)
-  }
+    if (!lock.ok) return refusedRestore(lock.reason, "the target is locked")
+
+    return yield* Effect.gen(function* () {
+      if (!existsSync(target)) mkdirSync(target, { recursive: true, mode: 0o700 })
+      const staging = `${target}.restore-${token()}`
+      const previous = `${target}.previous-${token()}`
+      if (existsSync(staging)) {
+        return refusedRestore("staging-exists", "staging directory already exists")
+      }
+      mkdirSync(staging, { recursive: true, mode: 0o700 })
+      const journal = {
+        v: 1 as const,
+        token: token(),
+        target: canonical(target),
+        staging: canonical(staging),
+        previous: canonical(previous),
+        phase: "prepared" as const,
+        dumpFile: resolve(input.dumpFile),
+        sidecarFile: sidecarPath(resolve(input.dumpFile)),
+        metadata
+      }
+      writeFileAtomic(journalPath(target), new TextEncoder().encode(encodeJournal(journal)))
+
+      const loaded = yield* loadEngine(staging, new Uint8Array(readFileSync(input.dumpFile))).pipe(
+        Effect.match({
+          onFailure: (error: PgliteEngineError) => ({ ok: false as const, message: errorMessage(error.cause) }),
+          onSuccess: (engine: PgliteEngine) => ({ ok: true as const, engine })
+        })
+      )
+      if (!loaded.ok) {
+        rmSync(staging, { recursive: true, force: true })
+        rmSync(journalPath(target), { force: true })
+        return failedRestore("load-failed", loaded.message)
+      }
+      const engine = loaded.engine
+      const checked = yield* Effect.gen(function* () {
+        yield* engineCall(() => engine.query("SELECT 1"))
+        const syncToFs = engine.syncToFs
+        if (syncToFs !== undefined) yield* engineCall(() => syncToFs.call(engine))
+      }).pipe(
+        Effect.match({
+          onFailure: (error: PgliteEngineError) => errorMessage(error.cause),
+          onSuccess: () => undefined
+        })
+      )
+      if (checked !== undefined) {
+        yield* closeEngine(engine)
+        rmSync(staging, { recursive: true, force: true })
+        rmSync(journalPath(target), { force: true })
+        return failedRestore("load-failed", checked)
+      }
+      if (!(yield* closeEngine(engine))) {
+        rmSync(staging, { recursive: true, force: true })
+        rmSync(journalPath(target), { force: true })
+        return failedRestore("close-failed", "staging did not close")
+      }
+      writeRestoreToken(staging, journal.token)
+      writeJournal(target, journal, "staged")
+      if (existsSync(target)) renameSync(target, previous)
+      writeJournal(target, journal, "target-moved")
+      writeJournal(target, journal, "swapping")
+      renameSync(staging, target)
+      writeJournal(target, journal, "swapped")
+      writePgliteMarker(target, {
+        engineVersion: resolvePgliteEngineVersion() ?? "unknown",
+        postgresVersion: sidecar.marker.postgresVersion,
+        pgVersion: readPglitePgVersion(target) ?? sidecar.marker.pgVersion,
+        miraVersion: resolveMiraVersion(),
+        createdAt: sidecar.marker.createdAt
+      })
+      writeJournal(target, journal, "complete")
+      if (!verifyRestoredTarget(target, journal.token)) {
+        return failedRestore("verify-failed", "restored target did not verify")
+      }
+      return okRestore({
+        dataDir: target,
+        previousDir: existsSync(previous) ? previous : undefined,
+        marker: sidecar.marker
+      })
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.succeed(failedRestore("verify-failed", errorMessage(Cause.squash(cause))))
+      ),
+      Effect.ensuring(Effect.sync(() => releasePgliteLock(resolved.lockPath, lock.holder)))
+    )
+  })
+
+export interface ResumePgliteOptions {
+  readonly cleanupPrevious?: boolean
+  readonly continueSwap?: boolean
+  readonly instanceId?: string
 }
 
-export const resumePgliteRestore = async (
-  dataDir: string,
-  options?: { readonly cleanupPrevious?: boolean; readonly continueSwap?: boolean; readonly instanceId?: string }
-): Promise<RestoreOutcome> => {
-  const target = resolve(dataDir)
-  const journal = readJournal(target)
-  if (journal === undefined) {
-    return { _tag: "refused", reason: "journal-invalid", message: `no readable restore journal at ${journalPath(target)}` }
-  }
-  if (journal.phase === "failed") {
-    return {
-      _tag: "failed",
-      reason: "rollback-failed",
-      message: `restore is failed; target ${journal.target}, staging ${journal.staging}, previous ${journal.previous}. Inspect both directories before removing the journal.`
-    }
-  }
-  const resolved = resolvePgliteLockKey(target)
-  const kind = checkFilesystem(resolved.operationalPath, true)
-  if (kind === undefined) return { _tag: "refused", reason: "unsafe-filesystem", message: "target filesystem is not local" }
-  const lock = acquireLock(resolved, {
-    recoverStale: true,
-    instanceId: options?.instanceId,
-    filesystem: kind
-  })
-  if (!lock.ok) return { _tag: "refused", reason: lock.reason, message: "the target is locked" }
+interface ResumeLockedInput {
+  readonly target: string
+  readonly journal: Journal
+  readonly options: ResumePgliteOptions | undefined
+}
+
+const resumeLocked = (input: ResumeLockedInput): RestoreOutcome => {
+  const target = input.target
+  const journal = input.journal
+  const options = input.options
   const staging = journal.staging
   const previous = journal.previous
-  const finish = (marker: PgliteMarker): RestoreOutcome => ({
-    _tag: "ok",
-    result: { dataDir: target, previousDir: existsSync(previous) ? previous : undefined, marker }
-  })
-  try {
-    switch (journal.phase) {
-      case "prepared": {
+  const finish = (marker: PgliteMarker): RestoreOutcome =>
+    okRestore({
+      dataDir: target,
+      previousDir: existsSync(previous) ? previous : undefined,
+      marker
+    })
+
+  switch (journal.phase) {
+    case "prepared": {
+      rmSync(staging, { recursive: true, force: true })
+      rmSync(journalPath(target), { force: true })
+      const marker = readPgliteMarker(target)
+      if (!marker.ok) return failedRestore("verify-failed", "target has no marker after resume")
+      return finish(marker.marker)
+    }
+    case "staged": {
+      if (existsSync(target)) {
         rmSync(staging, { recursive: true, force: true })
         rmSync(journalPath(target), { force: true })
         const marker = readPgliteMarker(target)
-        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after resume" }
+        if (!marker.ok) return failedRestore("verify-failed", "target has no marker after resume")
         return finish(marker.marker)
       }
-      case "staged": {
-        if (existsSync(target)) {
-          rmSync(staging, { recursive: true, force: true })
-          rmSync(journalPath(target), { force: true })
-          const marker = readPgliteMarker(target)
-          if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after resume" }
-          return finish(marker.marker)
+      if (existsSync(previous) && options?.continueSwap !== true) {
+        writeJournal(target, journal, "rolling-back")
+        renameSync(previous, target)
+        writeJournal(target, journal, "failed")
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) {
+          return failedRestore("rollback-failed", "previous directory has no marker")
         }
-        if (existsSync(previous) && !options?.continueSwap) {
-          writeJournal(target, journal, "rolling-back")
-          renameSync(previous, target)
-          writeJournal(target, journal, "failed")
-          const marker = readPgliteMarker(target)
-          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous directory has no marker" }
-          return finish(marker.marker)
-        }
-        if (!existsSync(staging)) {
-          writeJournal(target, journal, "failed")
-          return { _tag: "failed", reason: "rollback-failed", message: "target, staging, and previous are missing" }
-        }
-        writeJournal(target, journal, "target-moved")
+        return finish(marker.marker)
+      }
+      if (!existsSync(staging)) {
+        writeJournal(target, journal, "failed")
+        return failedRestore("rollback-failed", "target, staging, and previous are missing")
+      }
+      writeJournal(target, journal, "target-moved")
+      writeJournal(target, journal, "swapping")
+      renameSync(staging, target)
+      writeJournal(target, journal, "swapped")
+      if (!verifyRestoredTarget(target, journal.token)) {
+        writeJournal(target, journal, "failed")
+        return failedRestore("verify-failed", "swapped target did not verify")
+      }
+      writeJournal(target, journal, "complete")
+      const marker = readPgliteMarker(target)
+      if (!marker.ok) return failedRestore("verify-failed", "target has no marker after swap")
+      return finish(marker.marker)
+    }
+    case "target-moved":
+    case "swapping": {
+      if (existsSync(target) && !verifyRestoredTarget(target, journal.token)) {
+        writeJournal(target, journal, "failed")
+        return failedRestore("verify-failed", "target exists but does not carry the restore token")
+      }
+      if (!existsSync(target) && existsSync(staging)) {
         writeJournal(target, journal, "swapping")
         renameSync(staging, target)
         writeJournal(target, journal, "swapped")
         if (!verifyRestoredTarget(target, journal.token)) {
           writeJournal(target, journal, "failed")
-          return { _tag: "failed", reason: "verify-failed", message: "swapped target did not verify" }
+          return failedRestore("verify-failed", "swapped target did not verify")
         }
-        writeJournal(target, journal, "complete")
-        const marker = readPgliteMarker(target)
-        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after swap" }
-        return finish(marker.marker)
       }
-      case "target-moved":
-      case "swapping": {
-        if (existsSync(target) && !verifyRestoredTarget(target, journal.token)) {
-          writeJournal(target, journal, "failed")
-          return { _tag: "failed", reason: "verify-failed", message: "target exists but does not carry the restore token" }
-        }
-        if (!existsSync(target) && existsSync(staging)) {
-          writeJournal(target, journal, "swapping")
-          renameSync(staging, target)
-          writeJournal(target, journal, "swapped")
-          if (!verifyRestoredTarget(target, journal.token)) {
-            writeJournal(target, journal, "failed")
-            return { _tag: "failed", reason: "verify-failed", message: "swapped target did not verify" }
-          }
-        }
-        if (!existsSync(target) && existsSync(previous)) {
-          writeJournal(target, journal, "rolling-back")
-          renameSync(previous, target)
-          writeJournal(target, journal, "failed")
-          const marker = readPgliteMarker(target)
-          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous directory has no marker" }
-          return finish(marker.marker)
-        }
-        if (!existsSync(target)) {
-          writeJournal(target, journal, "failed")
-          return { _tag: "failed", reason: "rollback-failed", message: "target and previous are both missing" }
-        }
-        writeJournal(target, journal, "complete")
-        const marker = readPgliteMarker(target)
-        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker after swap" }
-        return finish(marker.marker)
-      }
-      case "swapped":
-      case "verified":
-      case "complete": {
-        if (!verifyRestoredTarget(target, journal.token)) {
-          writeJournal(target, journal, "failed")
-          return { _tag: "failed", reason: "verify-failed", message: "target token or marker is missing" }
-        }
-        writeJournal(target, journal, "complete")
-        if (options?.cleanupPrevious === true && existsSync(previous)) {
-          rmSync(previous, { recursive: true, force: true })
-        }
-        if (!existsSync(previous)) rmSync(journalPath(target), { force: true })
-        const marker = readPgliteMarker(target)
-        if (!marker.ok) return { _tag: "failed", reason: "verify-failed", message: "target has no marker" }
-        return finish(marker.marker)
-      }
-      case "rolling-back": {
-        if (existsSync(target) && !existsSync(previous)) {
-          writeJournal(target, journal, "failed")
-          const marker = readPgliteMarker(target)
-          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "target has no marker" }
-          return finish(marker.marker)
-        }
-        if (!existsSync(target) && existsSync(previous)) {
-          renameSync(previous, target)
-          writeJournal(target, journal, "failed")
-          const marker = readPgliteMarker(target)
-          if (!marker.ok) return { _tag: "failed", reason: "rollback-failed", message: "previous has no marker" }
-          return finish(marker.marker)
-        }
+      if (!existsSync(target) && existsSync(previous)) {
+        writeJournal(target, journal, "rolling-back")
+        renameSync(previous, target)
         writeJournal(target, journal, "failed")
-        return { _tag: "failed", reason: "rollback-failed", message: "rolling-back state has both or neither copy" }
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) {
+          return failedRestore("rollback-failed", "previous directory has no marker")
+        }
+        return finish(marker.marker)
       }
-      default: {
+      if (!existsSync(target)) {
         writeJournal(target, journal, "failed")
-        return { _tag: "failed", reason: "rollback-failed", message: `unknown journal phase` }
+        return failedRestore("rollback-failed", "target and previous are both missing")
       }
+      writeJournal(target, journal, "complete")
+      const marker = readPgliteMarker(target)
+      if (!marker.ok) return failedRestore("verify-failed", "target has no marker after swap")
+      return finish(marker.marker)
     }
-  } catch (error) {
-    return { _tag: "failed", reason: "rollback-failed", message: errorMessage(error) }
-  } finally {
-    releasePgliteLock(resolved.lockPath, lock.holder)
+    case "swapped":
+    case "verified":
+    case "complete": {
+      if (!verifyRestoredTarget(target, journal.token)) {
+        writeJournal(target, journal, "failed")
+        return failedRestore("verify-failed", "target token or marker is missing")
+      }
+      writeJournal(target, journal, "complete")
+      if (options?.cleanupPrevious === true && existsSync(previous)) {
+        rmSync(previous, { recursive: true, force: true })
+      }
+      if (!existsSync(previous)) rmSync(journalPath(target), { force: true })
+      const marker = readPgliteMarker(target)
+      if (!marker.ok) return failedRestore("verify-failed", "target has no marker")
+      return finish(marker.marker)
+    }
+    case "rolling-back": {
+      if (existsSync(target) && !existsSync(previous)) {
+        writeJournal(target, journal, "failed")
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return failedRestore("rollback-failed", "target has no marker")
+        return finish(marker.marker)
+      }
+      if (!existsSync(target) && existsSync(previous)) {
+        renameSync(previous, target)
+        writeJournal(target, journal, "failed")
+        const marker = readPgliteMarker(target)
+        if (!marker.ok) return failedRestore("rollback-failed", "previous has no marker")
+        return finish(marker.marker)
+      }
+      writeJournal(target, journal, "failed")
+      return failedRestore(
+        "rollback-failed",
+        "rolling-back state has both or neither copy"
+      )
+    }
+    default: {
+      writeJournal(target, journal, "failed")
+      return failedRestore("rollback-failed", "unknown journal phase")
+    }
   }
 }
+
+export const resumePgliteRestore = (
+  dataDir: string,
+  options?: ResumePgliteOptions
+): Effect.Effect<RestoreOutcome> =>
+  Effect.gen(function* () {
+    const target = resolve(dataDir)
+    const journal = readJournal(target)
+    if (journal === undefined) {
+      return refusedRestore(
+        "journal-invalid",
+        `no readable restore journal at ${journalPath(target)}`
+      )
+    }
+    if (journal.phase === "failed") {
+      return failedRestore(
+        "rollback-failed",
+        `restore is failed; target ${journal.target}, staging ${journal.staging}, previous ${journal.previous}. Inspect both directories before removing the journal.`
+      )
+    }
+    const resolved = resolvePgliteLockKey(target)
+    const kind = checkFilesystem(resolved.operationalPath, true)
+    if (kind === undefined) {
+      return refusedRestore("unsafe-filesystem", "target filesystem is not local")
+    }
+    const lock = acquireLock(resolved, {
+      recoverStale: true,
+      instanceId: options?.instanceId,
+      filesystem: kind
+    })
+    if (!lock.ok) return refusedRestore(lock.reason, "the target is locked")
+
+    return yield* Effect.sync(() => resumeLocked({ target, journal, options })).pipe(
+      Effect.catchCause((cause) =>
+        Effect.succeed(failedRestore("rollback-failed", errorMessage(Cause.squash(cause))))
+      ),
+      Effect.ensuring(Effect.sync(() => releasePgliteLock(resolved.lockPath, lock.holder)))
+    )
+  })

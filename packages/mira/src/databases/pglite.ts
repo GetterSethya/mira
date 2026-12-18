@@ -1,9 +1,9 @@
 import { readdirSync, realpathSync, renameSync } from "node:fs"
 import { hostname } from "node:os"
 
-import type { PgliteClient as PgliteClientModule } from "@effect/sql-pglite"
-import type { PGlite } from "@electric-sql/pglite"
-import { Effect, Layer } from "effect"
+import { PGlite } from "@electric-sql/pglite"
+import { PgliteClient } from "@effect/sql-pglite"
+import { Effect, Exit, Layer } from "effect"
 
 import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
 import { Dialect } from "@/dialect/dialect.js"
@@ -33,7 +33,7 @@ import {
   type ForceUnlockResult
 } from "./pglite-lock.js"
 
-type PgliteClientService = PgliteClientModule.PgliteClient
+type PgliteClientService = PgliteClient.PgliteClient
 
 export interface PgliteDatabaseConfig {
   readonly dataDir?: string | undefined
@@ -131,28 +131,22 @@ const validate = (config: PgliteDatabaseConfig) => {
   }
 }
 
-const loadDrivers = () =>
-  Promise.all([import("@electric-sql/pglite"), import("@effect/sql-pglite")])
-
-export const settlePgliteClose = (close: () => Promise<void>, timeoutMs: number) =>
-  new Promise<boolean>((resolve) => {
-    let settled = false
-    const finish = (closed: boolean) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(closed)
-    }
-    const timer = setTimeout(() => finish(false), timeoutMs)
-    try {
-      close().then(
-        () => finish(true),
-        () => finish(false)
-      )
-    } catch {
-      finish(false)
-    }
-  })
+/**
+ * Resolves `true` when the close promise settles before the timeout, `false`
+ * when it rejects or the timeout wins first. The timeout is an Effect sleep, so
+ * a test clock can drive it.
+ */
+export const settlePgliteClose = (
+  close: () => Promise<void>,
+  timeoutMs: number
+): Effect.Effect<boolean> =>
+  Effect.race(
+    Effect.tryPromise({ try: close, catch: () => false }).pipe(
+      Effect.exit,
+      Effect.map(Exit.isSuccess)
+    ),
+    Effect.sleep(timeoutMs).pipe(Effect.as(false))
+  )
 
 const closePglite = (
   pg: PGlite,
@@ -163,7 +157,7 @@ const closePglite = (
 ) =>
   Effect.gen(function* () {
     if (tracker.current !== "none") return
-    const closed = yield* Effect.promise(() => settlePgliteClose(() => pg.close(), timeoutMs))
+    const closed = yield* settlePgliteClose(() => pg.close(), timeoutMs)
     if (closed) {
       tracker.current = "closed"
       return
@@ -366,113 +360,102 @@ const finalizeMarker = (
 const makeLayer = (
   config: PgliteDatabaseConfig,
   memory: boolean
-): Layer.Layer<DatabaseServices | PgliteClientService, never, never> =>
-  Layer.unwrap(
-    Effect.promise(loadDrivers).pipe(
-      Effect.catchCause((cause) =>
-        failConfig(
-          "Install @electric-sql/pglite and @effect/sql-pglite: pnpm add @electric-sql/pglite @effect/sql-pglite, or bun add @electric-sql/pglite @effect/sql-pglite",
-          cause
+): Layer.Layer<DatabaseServices | PgliteClientService, never, never> => {
+  const acquire = Effect.gen(function* () {
+    const closeTimeoutMs = config.closeTimeoutMs ?? 10_000
+    const tracker: PgliteCloseTracker = { current: "none" }
+
+    if (memory) {
+      if (config.dataDir === undefined || config.dataDir === "") {
+        yield* Effect.logWarning(
+          "[mira:pglite] no dataDir configured; using an in-memory database that will not survive the process"
+        )
+      }
+      const pg = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          PGlite.create({
+            dataDir: "memory://",
+            parsers: pgliteParsers,
+            ...(config.username === undefined ? {} : { username: config.username }),
+            ...(config.database === undefined ? {} : { database: config.database }),
+            ...(config.relaxedDurability === undefined
+              ? {}
+              : { relaxedDurability: config.relaxedDurability })
+          })
+        ).pipe(
+          Effect.catchCause((cause) =>
+            failConfig("PGlite failed to start in memory", cause)
+          )
+        ),
+        (instance) => closePglite(instance, closeTimeoutMs, tracker, "memory://", "memory://")
+      )
+      const client = yield* PgliteClient.fromClient({ liveClient: pg })
+      yield* prepare(client, config, undefined)
+      return client
+    }
+
+    const parsed = parsePgliteDataDir(config.dataDir)
+    if (parsed.kind !== "file") {
+      return yield* failConfig("internal error: file-backed layer received a memory dataDir")
+    }
+    const resolved = resolvePgliteDataDir(parsed.path)
+    const kind = filesystemKind(resolved.operationalPath)
+    if (kind !== "local" && config.allowUnsafeFilesystem !== true) {
+      return yield* failConfig(
+        `PGlite dataDir ${resolved.operationalPath} is on a ${kind} filesystem. Use allowUnsafeFilesystem only for development, or move the directory to a local filesystem.`
+      )
+    }
+
+    yield* Effect.acquireRelease(
+      acquirePgliteLockEffect(resolved.lockPath, resolved.lockKey, {
+        instanceId: config.instanceId ?? hostname(),
+        filesystem: kind,
+        recoverStaleLock: config.recoverStaleLock ?? "never",
+        pendingGraceMs: config.pendingGraceMs ?? 10_000,
+        lockTimeoutMs: config.lockTimeoutMs ?? 30_000
+      }),
+      (holder) => releaseAfterClose(resolved.lockPath, holder, tracker)
+    )
+
+    const markerPlan = yield* preflightMarker(resolved.operationalPath, config)
+
+    const pg = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        PGlite.create({
+          dataDir: resolved.operationalPath,
+          parsers: pgliteParsers,
+          ...(config.username === undefined ? {} : { username: config.username }),
+          ...(config.database === undefined ? {} : { database: config.database }),
+          ...(config.relaxedDurability === undefined
+            ? {}
+            : { relaxedDurability: config.relaxedDurability })
+        })
+      ).pipe(
+        Effect.catchCause((cause) =>
+          failConfig(`PGlite failed to start at ${resolved.operationalPath}`, cause)
         )
       ),
-      Effect.map(([pglite, sql]) => {
-        const acquire = Effect.gen(function* () {
-          const closeTimeoutMs = config.closeTimeoutMs ?? 10_000
-          const tracker: PgliteCloseTracker = { current: "none" }
-
-          if (memory) {
-            if (config.dataDir === undefined || config.dataDir === "") {
-              yield* Effect.logWarning(
-                "[mira:pglite] no dataDir configured; using an in-memory database that will not survive the process"
-              )
-            }
-            const pg = yield* Effect.acquireRelease(
-              Effect.promise(() =>
-                pglite.PGlite.create({
-                  dataDir: "memory://",
-                  parsers: pgliteParsers,
-                  ...(config.username === undefined ? {} : { username: config.username }),
-                  ...(config.database === undefined ? {} : { database: config.database }),
-                  ...(config.relaxedDurability === undefined
-                    ? {}
-                    : { relaxedDurability: config.relaxedDurability })
-                })
-              ).pipe(
-                Effect.catchCause((cause) =>
-                  failConfig("PGlite failed to start in memory", cause)
-                )
-              ),
-              (instance) => closePglite(instance, closeTimeoutMs, tracker, "memory://", "memory://")
-            )
-            const client = yield* sql.PgliteClient.fromClient({ liveClient: pg })
-            yield* prepare(client, config, undefined)
-            return client
-          }
-
-          const parsed = parsePgliteDataDir(config.dataDir)
-          if (parsed.kind !== "file") {
-            return yield* failConfig("internal error: file-backed layer received a memory dataDir")
-          }
-          const resolved = resolvePgliteDataDir(parsed.path)
-          const kind = filesystemKind(resolved.operationalPath)
-          if (kind !== "local" && config.allowUnsafeFilesystem !== true) {
-            return yield* failConfig(
-              `PGlite dataDir ${resolved.operationalPath} is on a ${kind} filesystem. Use allowUnsafeFilesystem only for development, or move the directory to a local filesystem.`
-            )
-          }
-
-          yield* Effect.acquireRelease(
-            acquirePgliteLockEffect(resolved.lockPath, resolved.lockKey, {
-              instanceId: config.instanceId ?? hostname(),
-              filesystem: kind,
-              recoverStaleLock: config.recoverStaleLock ?? "never",
-              pendingGraceMs: config.pendingGraceMs ?? 10_000,
-              lockTimeoutMs: config.lockTimeoutMs ?? 30_000
-            }),
-            (holder) => releaseAfterClose(resolved.lockPath, holder, tracker)
-          )
-
-          const markerPlan = yield* preflightMarker(resolved.operationalPath, config)
-
-          const pg = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              pglite.PGlite.create({
-                dataDir: resolved.operationalPath,
-                parsers: pgliteParsers,
-                ...(config.username === undefined ? {} : { username: config.username }),
-                ...(config.database === undefined ? {} : { database: config.database }),
-                ...(config.relaxedDurability === undefined
-                  ? {}
-                  : { relaxedDurability: config.relaxedDurability })
-              })
-            ).pipe(
-              Effect.catchCause((cause) =>
-                failConfig(`PGlite failed to start at ${resolved.operationalPath}`, cause)
-              )
-            ),
-            (instance) =>
-              closePglite(
-                instance,
-                closeTimeoutMs,
-                tracker,
-                resolved.lockPath,
-                resolved.operationalPath
-              )
-          )
-
-          const client = yield* sql.PgliteClient.fromClient({ liveClient: pg })
-          const postgresVersion = yield* prepare(client, config, resolved.lockKey)
-          yield* finalizeMarker(resolved.operationalPath, markerPlan, postgresVersion, config)
-          return client
-        })
-
-        return sql.PgliteClient.layerFrom(acquire).pipe(
-          Layer.merge(Layer.succeed(Dialect, postgresDialect)),
-          Layer.orDie
+      (instance) =>
+        closePglite(
+          instance,
+          closeTimeoutMs,
+          tracker,
+          resolved.lockPath,
+          resolved.operationalPath
         )
-      })
     )
+
+    const client = yield* PgliteClient.fromClient({ liveClient: pg })
+    const postgresVersion = yield* prepare(client, config, resolved.lockKey)
+    yield* finalizeMarker(resolved.operationalPath, markerPlan, postgresVersion, config)
+    return client
+  })
+
+  return PgliteClient.layerFrom(acquire).pipe(
+    Layer.merge(Layer.succeed(Dialect, postgresDialect)),
+    Layer.orDie
   )
+}
 
 export const PgliteDatabase = (config: PgliteDatabaseConfig = {}): PgliteDatabasePreset => {
   validate(config)

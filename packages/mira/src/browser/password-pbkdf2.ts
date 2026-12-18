@@ -42,19 +42,24 @@ const fromBase64Url = (value: string): Uint8Array<ArrayBuffer> | undefined => {
   }
 }
 
-const derive = async (
+const derive = (
   password: string,
   salt: Uint8Array<ArrayBuffer>,
   iterations: number
-): Promise<Uint8Array> => {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"])
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
-    key,
-    HASH_BYTES * 8
-  )
-  return new Uint8Array(bits)
-}
+): Effect.Effect<Uint8Array> =>
+  Effect.gen(function* () {
+    const key = yield* Effect.promise(() =>
+      crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"])
+    )
+    const bits = yield* Effect.promise(() =>
+      crypto.subtle.deriveBits(
+        { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+        key,
+        HASH_BYTES * 8
+      )
+    )
+    return new Uint8Array(bits)
+  })
 
 const constantTimeEqual = (left: Uint8Array, right: Uint8Array): boolean => {
   if (left.length !== right.length) return false
@@ -93,26 +98,30 @@ const assertPasswordSize = (password: string): void => {
 }
 
 /** Hash a password with a fresh salt at the current floor. */
-export const hashBrowserPassword = async (password: string): Promise<string> => {
-  assertPasswordSize(password)
-  const salt = new Uint8Array(SALT_BYTES)
-  crypto.getRandomValues(salt)
-  const derived = await derive(password, salt, PBKDF2_FLOOR)
-  return `${SCHEME}$${VERSION}$${PBKDF2_FLOOR}$${bytesToBase64Url(salt)}$${bytesToBase64Url(derived)}`
-}
+export const hashBrowserPassword = (password: string): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    assertPasswordSize(password)
+    const salt = new Uint8Array(SALT_BYTES)
+    crypto.getRandomValues(salt)
+    const derived = yield* derive(password, salt, PBKDF2_FLOOR)
+    return `${SCHEME}$${VERSION}$${PBKDF2_FLOOR}$${bytesToBase64Url(salt)}$${bytesToBase64Url(derived)}`
+  })
 
 /** Verify a stored browser hash. Malformed rows are rejected, never thrown. */
-export const verifyBrowserPassword = async (password: string, stored: string): Promise<boolean> => {
-  try {
+export const verifyBrowserPassword = (
+  password: string,
+  stored: string
+): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
     if (encoder.encode(password).length > MAX_PASSWORD_BYTES) return false
     const parsed = parseHash(stored)
     if (parsed === undefined) return false
-    const derived = await derive(password, parsed.salt, parsed.iterations)
+    const derived = yield* derive(password, parsed.salt, parsed.iterations).pipe(
+      Effect.catchCause(() => Effect.succeed<Uint8Array | undefined>(undefined))
+    )
+    if (derived === undefined) return false
     return constantTimeEqual(derived, parsed.hash)
-  } catch {
-    return false
-  }
-}
+  })
 
 /** Whether a verified hash should be rewritten because the floor moved. */
 export const browserPasswordNeedsRehash = (stored: string): boolean => {
@@ -121,7 +130,7 @@ export const browserPasswordNeedsRehash = (stored: string): boolean => {
 }
 
 export const browserPasswordLayer = {
-  hashPassword: (plain: string) => Effect.promise(() => hashBrowserPassword(plain)),
-  verifyPassword: (plain: string, stored: string) => Effect.promise(() => verifyBrowserPassword(plain, stored)),
+  hashPassword: (plain: string) => hashBrowserPassword(plain),
+  verifyPassword: (plain: string, stored: string) => verifyBrowserPassword(plain, stored),
   needsRehash: (stored: string) => browserPasswordNeedsRehash(stored)
 }

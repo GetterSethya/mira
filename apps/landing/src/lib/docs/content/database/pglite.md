@@ -3,7 +3,7 @@ PGlite runs PostgreSQL 18.7 inside your Node or Bun process, so an app needs no 
 ## At a glance
 
 - PGlite runs PostgreSQL 18.7 in process.
-- Install both `@effect/sql-pglite` and `@electric-sql/pglite`.
+- No separate driver install is required.
 - Only one process can use a data directory. [Single writer](#single-writer)
 
 ## Single writer
@@ -14,11 +14,7 @@ import { PgliteDatabase } from "@gettersethya/mira"
 .database(PgliteDatabase({ dataDir: "./data" }))
 ```
 
-Install both driver packages in the app:
-
-```bash
-pnpm add @effect/sql-pglite @electric-sql/pglite
-```
+Both driver packages are regular dependencies of `@gettersethya/mira`; no separate install step is needed.
 
 Omit `dataDir` or use `"memory://"` for an ephemeral database. One process may hold a `dataDir` at a time; the preset takes a sibling `<dataDir>.lock`, and a second process or layer fails with `PgliteDataDirLockedError`. After a crash, confirm the holder is gone and run `mira-pglite-unlock "<dataDir>" --force`. The data directory is local-filesystem only.
 

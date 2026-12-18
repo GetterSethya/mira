@@ -54,17 +54,23 @@ const nativeDigest = (key: string | undefined, value: string): Uint8Array => {
   return new Uint8Array(hasher.update(value).digest())
 }
 
+const sha256Failure = (error: unknown) =>
+  new CryptoHashError({ message: `SHA-256 failed: ${String(error)}` })
+
+const hmacFailure = (error: unknown) =>
+  new CryptoHashError({ message: `HMAC-SHA-256 failed: ${String(error)}` })
+
 const sha256Digest = (value: string): Effect.Effect<Uint8Array, CryptoHashError> => {
   if (bunCryptoHasher() !== undefined) {
     return Effect.try({
       try: () => nativeDigest(undefined, value),
-      catch: (error) => new CryptoHashError({ message: `SHA-256 failed: ${String(error)}` })
+      catch: sha256Failure
     })
   }
   return Effect.tryPromise({
-    try: async () => new Uint8Array(await subtle().digest("SHA-256", encode(value))),
-    catch: (error) => new CryptoHashError({ message: `SHA-256 failed: ${String(error)}` })
-  })
+    try: () => subtle().digest("SHA-256", encode(value)),
+    catch: sha256Failure
+  }).pipe(Effect.map((digest) => new Uint8Array(digest)))
 }
 
 const hmacSha256Digest = (
@@ -74,21 +80,20 @@ const hmacSha256Digest = (
   if (bunCryptoHasher() !== undefined) {
     return Effect.try({
       try: () => nativeDigest(secret, value),
-      catch: (error) => new CryptoHashError({ message: `HMAC-SHA-256 failed: ${String(error)}` })
+      catch: hmacFailure
     })
   }
-  return Effect.tryPromise({
-    try: async () => {
-      const key = await subtle().importKey(
-        "raw",
-        encode(secret),
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"]
-      )
-      return new Uint8Array(await subtle().sign("HMAC", key, encode(value)))
-    },
-    catch: (error) => new CryptoHashError({ message: `HMAC-SHA-256 failed: ${String(error)}` })
+  return Effect.gen(function* () {
+    const key = yield* Effect.tryPromise({
+      try: () =>
+        subtle().importKey("raw", encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
+      catch: hmacFailure
+    })
+    const signature = yield* Effect.tryPromise({
+      try: () => subtle().sign("HMAC", key, encode(value)),
+      catch: hmacFailure
+    })
+    return new Uint8Array(signature)
   })
 }
 

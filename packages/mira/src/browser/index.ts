@@ -28,16 +28,23 @@
  * ```
  *
  * Page side: the bridge is the transport; `createMiraClient` is still the client.
+ * `createBrowserClient` returns an `Effect`, so the page runs it once at the
+ * bootstrap boundary with `Effect.runPromise`. The same applies to `bridge.ready`
+ * and the bridge methods.
  * ```ts
+ * import { Effect } from "effect"
  * import { createMiraClient } from "@gettersethya/mira-client"
  * import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
  *
- * const bridge = await createBrowserClient({
- *   appId: "example",
- *   databaseName: "example",
- *   database: browserSqliteWasm({ workerUrl: new URL("./sqlite-worker.js", import.meta.url) }),
- *   requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
- * })
+ * const bridge = await Effect.runPromise(
+ *   createBrowserClient({
+ *     appId: "example",
+ *     databaseName: "example",
+ *     database: browserSqliteWasm({ workerUrl: new URL("./sqlite-worker.js", import.meta.url) }),
+ *     requestWorkerUrl: new URL("./request-worker.js", import.meta.url)
+ *   })
+ * )
+ * await Effect.runPromise(bridge.ready)
  * const mira = createMiraClient(location.origin, { type: "server", transport: bridge.httpClient })
  *   .withCollections({ posts: Posts })
  * mira.auth.setToken(token)

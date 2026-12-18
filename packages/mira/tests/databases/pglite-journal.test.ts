@@ -32,20 +32,21 @@ const JournalSchema = Schema.Struct({
 })
 const encodeJournal = Schema.encodeSync(Schema.fromJsonString(JournalSchema))
 
-const cluster = async (dir: string, tokenValue: string) => {
-  mkdirSync(dir, { recursive: true })
-  const engine = await PGlite.create({ dataDir: dir })
-  await engine.query("SELECT 1")
-  await engine.close()
-  writePgliteMarker(dir, {
-    engineVersion: "0.5.17",
-    postgresVersion: "18.7",
-    pgVersion: "18",
-    miraVersion: "0.1.0-alpha.38",
-    createdAt: "2026-11-30T00:00:00.000Z"
+const cluster = (dir: string, tokenValue: string) =>
+  Effect.gen(function* () {
+    mkdirSync(dir, { recursive: true })
+    const engine = yield* Effect.promise(() => PGlite.create({ dataDir: dir }))
+    yield* Effect.promise(() => engine.query("SELECT 1"))
+    yield* Effect.promise(() => engine.close())
+    writePgliteMarker(dir, {
+      engineVersion: "0.5.17",
+      postgresVersion: "18.7",
+      pgVersion: "18",
+      miraVersion: "0.1.0-alpha.38",
+      createdAt: "2026-11-30T00:00:00.000Z"
+    })
+    writeFileSync(join(dir, ".mira-restore-token"), tokenValue)
   })
-  writeFileSync(join(dir, ".mira-restore-token"), tokenValue)
-}
 
 const journal = (
   target: string,
@@ -77,10 +78,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-a`
       const previous = `${target}.previous-a`
-      yield* Effect.promise(() => cluster(target, "token-a"))
+      yield* cluster(target, "token-a")
       mkdirSync(staging)
       journal(target, staging, previous, "prepared", "token-a")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target))
+      const outcome = yield* resumePgliteRestore(target)
       expect(outcome._tag).toBe("ok")
       expect(existsSync(staging)).toBe(false)
     }).pipe(Effect.timeout("60 seconds")), 120_000)
@@ -90,10 +91,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-b`
       const previous = `${target}.previous-b`
-      yield* Effect.promise(() => cluster(staging, "token-b"))
-      yield* Effect.promise(() => cluster(previous, "token-b"))
+      yield* cluster(staging, "token-b")
+      yield* cluster(previous, "token-b")
       journal(target, staging, previous, "staged", "token-b")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target))
+      const outcome = yield* resumePgliteRestore(target)
       expect(outcome._tag).toBe("ok")
       expect(existsSync(target)).toBe(true)
     }).pipe(Effect.timeout("60 seconds")), 120_000)
@@ -103,10 +104,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-c`
       const previous = `${target}.previous-c`
-      yield* Effect.promise(() => cluster(staging, "token-c"))
-      yield* Effect.promise(() => cluster(previous, "token-c"))
+      yield* cluster(staging, "token-c")
+      yield* cluster(previous, "token-c")
       journal(target, staging, previous, "staged", "token-c")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target, { continueSwap: true }))
+      const outcome = yield* resumePgliteRestore(target, { continueSwap: true })
       expect(outcome._tag).toBe("ok")
       expect(existsSync(target)).toBe(true)
     }).pipe(Effect.timeout("60 seconds")), 120_000)
@@ -116,10 +117,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-d`
       const previous = `${target}.previous-d`
-      yield* Effect.promise(() => cluster(staging, "token-d"))
-      yield* Effect.promise(() => cluster(previous, "token-d"))
+      yield* cluster(staging, "token-d")
+      yield* cluster(previous, "token-d")
       journal(target, staging, previous, "target-moved", "token-d")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target))
+      const outcome = yield* resumePgliteRestore(target)
       expect(outcome._tag).toBe("ok")
       expect(existsSync(target)).toBe(true)
     }).pipe(Effect.timeout("60 seconds")), 120_000)
@@ -129,10 +130,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-e`
       const previous = `${target}.previous-e`
-      yield* Effect.promise(() => cluster(target, "token-e"))
-      yield* Effect.promise(() => cluster(previous, "token-e"))
+      yield* cluster(target, "token-e")
+      yield* cluster(previous, "token-e")
       journal(target, staging, previous, "swapping", "token-e")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target))
+      const outcome = yield* resumePgliteRestore(target)
       expect(outcome._tag).toBe("ok")
     }).pipe(Effect.timeout("60 seconds")), 120_000)
 
@@ -141,10 +142,10 @@ describeE2E("PGlite restore journal", () => {
       const target = nextDir()
       const staging = `${target}.restore-f`
       const previous = `${target}.previous-f`
-      yield* Effect.promise(() => cluster(target, "token-f"))
-      yield* Effect.promise(() => cluster(previous, "token-f"))
+      yield* cluster(target, "token-f")
+      yield* cluster(previous, "token-f")
       journal(target, staging, previous, "complete", "token-f")
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target, { cleanupPrevious: true }))
+      const outcome = yield* resumePgliteRestore(target, { cleanupPrevious: true })
       expect(outcome._tag).toBe("ok")
       expect(existsSync(previous)).toBe(false)
     }).pipe(Effect.timeout("60 seconds")), 120_000)
@@ -152,7 +153,7 @@ describeE2E("PGlite restore journal", () => {
   it.live("refuses a missing journal", () =>
     Effect.gen(function* () {
       const target = nextDir()
-      const outcome = yield* Effect.promise(() => resumePgliteRestore(target))
+      const outcome = yield* resumePgliteRestore(target)
       expect(outcome._tag).toBe("refused")
       if (outcome._tag === "refused") expect(outcome.reason).toBe("journal-invalid")
     }).pipe(Effect.timeout("30 seconds")), 60_000)

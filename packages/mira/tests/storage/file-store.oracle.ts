@@ -62,10 +62,11 @@
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
 import fc from "fast-check"
-import { Effect, Result, Stream } from "effect"
+import { Cause, Effect, Exit, Option, Result, Stream } from "effect"
 
 import { copyBody, MAX_BRIDGE_BODY_BYTES } from "@/http/bridge.js"
 import {
+  FileTreeIOError,
   FileTreeMissingError,
   isValidKey,
   makeBrowserFileStore,
@@ -73,6 +74,7 @@ import {
   type DirectoryNode,
   type FileNode,
   type FileTree,
+  type FileTreeFailure,
   type FileWriter
 } from "@/storage/file-store.js"
 
@@ -212,132 +214,171 @@ const makeFakeTree = (options?: {
     touched.push({ path, op, create })
   }
 
-  const requireFileBytes = (path: string) => {
-    const value = nodes.get(path)
-    if (value === undefined || value === null) throw new FileTreeMissingError({ path })
-    return value
-  }
+  const ioError = (operation: string) =>
+    new FileTreeIOError({ operation, cause: ioFailure() })
+
+  const withIo = <A>(
+    operation: FailOperation,
+    run: Effect.Effect<A, FileTreeFailure>
+  ): Effect.Effect<A, FileTreeFailure> =>
+    fail === operation ? Effect.fail(ioError(operation)) : run
+
+  const requireFileBytes = (path: string) =>
+    Effect.gen(function* () {
+      const value = nodes.get(path)
+      if (value === undefined || value === null) {
+        return yield* new FileTreeMissingError({ path })
+      }
+      return value
+    })
 
   const fileNode = (path: string): FileNode => ({
-    size: () => {
-      if (fail === "size") return Promise.reject(ioFailure())
-      return Promise.resolve(requireFileBytes(path).byteLength)
-    },
-    read: () => {
-      if (fail === "read") return Promise.reject(ioFailure())
-      const bytes = requireFileBytes(path)
-      const copy = new Uint8Array(bytes.byteLength)
-      copy.set(bytes)
-      return Promise.resolve(copy)
-    },
-    openWriter: async (): Promise<FileWriter> => {
-      if (writeQuotaPending) {
-        writeQuotaPending = false
-        throw quotaFailure()
-      }
-      const chunks: Array<Uint8Array> = []
-      let settled = false
-      return {
-        write: async (chunk) => {
-          if (fail === "write") throw ioFailure()
-          if (settled) throw new Error("writer is closed")
-          chunks.push(chunk)
-        },
-        close: async () => {
-          if (settled) throw new Error("writer is closed")
-          settled = true
-          const total = chunks.reduce((size, chunk) => size + chunk.byteLength, 0)
-          const bytes = new Uint8Array(total)
-          let offset = 0
-          for (const chunk of chunks) {
-            bytes.set(chunk, offset)
-            offset += chunk.byteLength
-          }
-          nodes.set(path, bytes)
-        },
-        abort: async () => {
-          settled = true
-          chunks.length = 0
+    size: () =>
+      withIo("size", Effect.map(requireFileBytes(path), (bytes) => bytes.byteLength)),
+    read: () =>
+      withIo(
+        "read",
+        Effect.map(requireFileBytes(path), (bytes) => {
+          const copy = new Uint8Array(bytes.byteLength)
+          copy.set(bytes)
+          return copy
+        })
+      ),
+    openWriter: () =>
+      Effect.gen(function* () {
+        if (writeQuotaPending) {
+          writeQuotaPending = false
+          return yield* new FileTreeIOError({ operation: "open writer", cause: quotaFailure() })
         }
-      }
-    },
-    delete: () => {
-      if (fail === "delete") return Promise.reject(ioFailure())
-      requireFileBytes(path)
-      nodes.delete(path)
-      return Promise.resolve()
-    }
+        const chunks: Array<Uint8Array> = []
+        let settled = false
+        const writer: FileWriter = {
+          write: (chunk) =>
+            Effect.gen(function* () {
+              if (fail === "write") return yield* ioError("write")
+              if (settled) {
+                return yield* new FileTreeIOError({
+                  operation: "write",
+                  cause: new Error("writer is closed")
+                })
+              }
+              chunks.push(chunk)
+            }),
+          close: () =>
+            Effect.gen(function* () {
+              if (settled) {
+                return yield* new FileTreeIOError({
+                  operation: "close",
+                  cause: new Error("writer is closed")
+                })
+              }
+              settled = true
+              const total = chunks.reduce((size, chunk) => size + chunk.byteLength, 0)
+              const bytes = new Uint8Array(total)
+              let offset = 0
+              for (const chunk of chunks) {
+                bytes.set(chunk, offset)
+                offset += chunk.byteLength
+              }
+              nodes.set(path, bytes)
+            }),
+          abort: () =>
+            Effect.sync(() => {
+              settled = true
+              chunks.length = 0
+            })
+        }
+        return writer
+      }),
+    delete: () =>
+      withIo(
+        "delete",
+        Effect.map(requireFileBytes(path), () => {
+          nodes.delete(path)
+        })
+      )
   })
 
   const directoryNode = (path: string): DirectoryNode => ({
-    directory: (name, create) => {
-      if (fail === "directory") return Promise.reject(ioFailure())
-      const child = join(path, name)
-      record(child, "directory", create)
-      const value = nodes.get(child)
-      if (value !== undefined) {
-        if (value !== null) return Promise.reject(new FileTreeMissingError({ path: child }))
-        return Promise.resolve(directoryNode(child))
-      }
-      if (!create) return Promise.reject(new FileTreeMissingError({ path: child }))
-      nodes.set(child, null)
-      return Promise.resolve(directoryNode(child))
-    },
-    file: (name, create) => {
-      if (fail === "file") return Promise.reject(ioFailure())
-      const child = join(path, name)
-      record(child, "file", create)
-      const value = nodes.get(child)
-      if (value !== undefined) {
-        if (value === null) return Promise.reject(new FileTreeMissingError({ path: child }))
-        return Promise.resolve(fileNode(child))
-      }
-      if (!create) return Promise.reject(new FileTreeMissingError({ path: child }))
-      nodes.set(child, new Uint8Array(0))
-      return Promise.resolve(fileNode(child))
-    },
-    remove: (name, recursive) => {
-      if (fail === "remove") return Promise.reject(ioFailure())
-      const child = join(path, name)
-      record(child, "remove", recursive)
-      const value = nodes.get(child)
-      if (value === undefined) return Promise.reject(new FileTreeMissingError({ path: child }))
-      for (const candidate of nodes.keys()) {
-        if (candidate === child || candidate.startsWith(`${child}/`)) nodes.delete(candidate)
-      }
-      return Promise.resolve()
-    },
-    async *entries() {
-      if (fail === "entries") throw ioFailure()
-      const base = path === "" ? "" : `${path}/`
-      const kinds = new Map<string, "file" | "directory">()
-      for (const candidate of nodes.keys()) {
-        if (candidate === "" || !candidate.startsWith(base)) continue
-        const rest = candidate.slice(base.length)
-        if (rest === "") continue
-        const slash = rest.indexOf("/")
-        const name = slash === -1 ? rest : rest.slice(0, slash)
-        const value = nodes.get(candidate)
-        const kind: "file" | "directory" = slash !== -1 || value === null ? "directory" : "file"
-        kinds.set(name, kind)
-      }
-      for (const name of [...kinds.keys()].sort()) {
-        const kind = kinds.get(name)
-        if (kind !== undefined) {
-          const entry: readonly [string, "file" | "directory"] = [name, kind]
-          yield entry
-        }
-      }
-    }
+    directory: (name, create) =>
+      withIo(
+        "directory",
+        Effect.gen(function* () {
+          const child = join(path, name)
+          record(child, "directory", create)
+          const value = nodes.get(child)
+          if (value !== undefined) {
+            if (value !== null) return yield* new FileTreeMissingError({ path: child })
+            return directoryNode(child)
+          }
+          if (!create) return yield* new FileTreeMissingError({ path: child })
+          nodes.set(child, null)
+          return directoryNode(child)
+        })
+      ),
+    file: (name, create) =>
+      withIo(
+        "file",
+        Effect.gen(function* () {
+          const child = join(path, name)
+          record(child, "file", create)
+          const value = nodes.get(child)
+          if (value !== undefined) {
+            if (value === null) return yield* new FileTreeMissingError({ path: child })
+            return fileNode(child)
+          }
+          if (!create) return yield* new FileTreeMissingError({ path: child })
+          nodes.set(child, new Uint8Array(0))
+          return fileNode(child)
+        })
+      ),
+    remove: (name, recursive) =>
+      withIo(
+        "remove",
+        Effect.gen(function* () {
+          const child = join(path, name)
+          record(child, "remove", recursive)
+          const value = nodes.get(child)
+          if (value === undefined) return yield* new FileTreeMissingError({ path: child })
+          for (const candidate of nodes.keys()) {
+            if (candidate === child || candidate.startsWith(`${child}/`)) nodes.delete(candidate)
+          }
+        })
+      ),
+    entries: () =>
+      withIo(
+        "entries",
+        Effect.sync(() => {
+          const base = path === "" ? "" : `${path}/`
+          const kinds = new Map<string, "file" | "directory">()
+          for (const candidate of nodes.keys()) {
+            if (candidate === "" || !candidate.startsWith(base)) continue
+            const rest = candidate.slice(base.length)
+            if (rest === "") continue
+            const slash = rest.indexOf("/")
+            const name = slash === -1 ? rest : rest.slice(0, slash)
+            const value = nodes.get(candidate)
+            const kind: "file" | "directory" = slash !== -1 || value === null ? "directory" : "file"
+            kinds.set(name, kind)
+          }
+          const entries: Array<readonly [string, "file" | "directory"]> = []
+          for (const name of [...kinds.keys()].sort()) {
+            const kind = kinds.get(name)
+            if (kind !== undefined) entries.push([name, kind])
+          }
+          return entries
+        })
+      )
   })
 
   const tree: FileTree = {
-    root: () => {
-      record("", "root")
-      if (fail === "root") return Promise.reject(ioFailure())
-      return Promise.resolve(directoryNode(""))
-    },
-    quota: () => Promise.resolve(options?.quota)
+    root: () =>
+      Effect.gen(function* () {
+        record("", "root")
+        if (fail === "root") return yield* ioError("root")
+        return directoryNode("")
+      }),
+    quota: () => Effect.succeed(options?.quota)
   }
 
   return {
@@ -392,46 +433,44 @@ const describeRead = (
     : { ok: false, tag }
 }
 
-const runResult = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.result(effect))
-
-const listKeys = async (store: BrowserFileStore, prefix: string) => {
-  const result = await runResult(store.list(prefix))
-  return Result.isFailure(result) ? [] : result.success
-}
+const listKeys = (store: BrowserFileStore, prefix: string) =>
+  Effect.map(Effect.result(store.list(prefix)), (outcome) =>
+    Result.isFailure(outcome) ? [] : outcome.success
+  )
 
 const existsValue = (result: Result.Result<boolean, unknown>) =>
   Result.isFailure(result) ? false : result.success
 
-const existsNow = async (store: BrowserFileStore, key: string) =>
-  existsValue(await runResult(store.exists(key)))
+const existsNow = (store: BrowserFileStore, key: string) =>
+  Effect.map(Effect.result(store.exists(key)), existsValue)
 
-const existsInfo = async (store: BrowserFileStore, key: string) =>
-  describeOutcome(await runResult(store.exists(key)))
+const existsInfo = (store: BrowserFileStore, key: string) =>
+  Effect.map(Effect.result(store.exists(key)), describeOutcome)
 
-const uploadLenInfo = async (store: BrowserFileStore, key: string, length: number) =>
-  describeOutcome(await runResult(uploadData(store, key, new Uint8Array(length))))
+const uploadLenInfo = (store: BrowserFileStore, key: string, length: number) =>
+  Effect.map(Effect.result(uploadData(store, key, new Uint8Array(length))), describeOutcome)
 
-const readInfo = async (store: BrowserFileStore, key: string) =>
-  describeOutcome(await runResult(store.read(key)))
+const readInfo = (store: BrowserFileStore, key: string) =>
+  Effect.map(Effect.result(store.read(key)), describeOutcome)
 
-const deleteInfo = async (store: BrowserFileStore, key: string) =>
-  describeOutcome(await runResult(store.delete(key)))
+const deleteInfo = (store: BrowserFileStore, key: string) =>
+  Effect.map(Effect.result(store.delete(key)), describeOutcome)
 
-const listInfo = async (store: BrowserFileStore, prefix: string) =>
-  describeOutcome(await runResult(store.list(prefix)))
+const listInfo = (store: BrowserFileStore, prefix: string) =>
+  Effect.map(Effect.result(store.list(prefix)), describeOutcome)
 
 /**
  * A list observation records a typed failure or a thrown defect as data, so a
  * broken `listSegments` is a law violation rather than a driver crash.
  */
-const listOutcome = async (store: BrowserFileStore, prefix: string): Promise<unknown> => {
-  try {
-    const result = await runResult(store.list(prefix))
-    return Result.isFailure(result) ? describeOutcome(result) : result.success
-  } catch (error) {
-    return { ok: false, tag: errorTag(error) }
-  }
-}
+const listOutcome = (store: BrowserFileStore, prefix: string) =>
+  Effect.map(Effect.exit(store.list(prefix)), (exit) => {
+    if (Exit.isSuccess(exit)) return exit.value
+    const failure = Cause.findErrorOption(exit.cause)
+    return Option.isSome(failure)
+      ? describeOutcome(Result.fail(failure.value))
+      : { ok: false, tag: errorTag(Cause.squash(exit.cause)) }
+  })
 
 const observedAt = (trace: ReadonlyArray<{ checkpoint: string; value: unknown }>, name: string) =>
   trace.find((entry) => entry.checkpoint === name)?.value
@@ -546,23 +585,26 @@ oracleProperty({
     "read-after-delete": { ok: false, tag: "FileStorageNotFound" },
     "exists-after-delete": false
   }),
-  driver: async (history, observe) => {
-    const fake = makeFakeTree()
-    const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
-    const expectedBytes = materialize(history.bytes)
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFakeTree()
+        const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
+        const expectedBytes = materialize(history.bytes)
 
-    observe("exists-before", await existsNow(store, history.key))
-    const uploadResult = await runResult(uploadData(store, history.key, expectedBytes))
-    observe("upload", describeOutcome(uploadResult))
-    observe("exists-after", await existsNow(store, history.key))
-    const readResult = await runResult(store.read(history.key))
-    observe("read", describeRead(readResult, expectedBytes))
-    observe("list", await listKeys(store, ""))
-    observe("delete", describeOutcome(await runResult(store.delete(history.key))))
-    const afterDelete = await runResult(store.read(history.key))
-    observe("read-after-delete", describeOutcome(afterDelete))
-    observe("exists-after-delete", await existsNow(store, history.key))
-  },
+        observe("exists-before", yield* existsNow(store, history.key))
+        const uploadResult = yield* Effect.result(uploadData(store, history.key, expectedBytes))
+        observe("upload", describeOutcome(uploadResult))
+        observe("exists-after", yield* existsNow(store, history.key))
+        const readResult = yield* Effect.result(store.read(history.key))
+        observe("read", describeRead(readResult, expectedBytes))
+        observe("list", yield* listKeys(store, ""))
+        observe("delete", describeOutcome(yield* Effect.result(store.delete(history.key))))
+        const afterDelete = yield* Effect.result(store.read(history.key))
+        observe("read-after-delete", describeOutcome(afterDelete))
+        observe("exists-after-delete", yield* existsNow(store, history.key))
+      })
+    ),
   check: (_history, trace, expected) => checkAll("F1", trace, expected),
   calibrations: [
     {
@@ -658,25 +700,28 @@ oracleProperty({
       listAAfterDelete: []
     }
   },
-  driver: async (history, observe) => {
-    const fake = makeFakeTree()
-    const [appA, appB] = distinctApps(history)
-    const storeA = makeBrowserFileStore({ appId: appA, tree: fake.tree })
-    const storeB = makeBrowserFileStore({ appId: appB, tree: fake.tree })
-    observe("appA", appA)
-    observe("appB", appB)
-    await runResult(uploadSpec(storeA, history.key, history.a))
-    await runResult(uploadSpec(storeB, history.key, history.b))
-    observe("listA", await listKeys(storeA, ""))
-    observe("listB", await listKeys(storeB, ""))
-    observe("readA", describeRead(await runResult(storeA.read(history.key)), materialize(history.a)))
-    observe("readB", describeRead(await runResult(storeB.read(history.key)), materialize(history.b)))
-    observe("crossReadA", describeOutcome(await runResult(storeA.read(`x/${history.key}`))))
-    await runResult(storeA.delete(history.key))
-    observe("afterDeleteA", await existsNow(storeA, history.key))
-    observe("readBAfterDelete", describeRead(await runResult(storeB.read(history.key)), materialize(history.b)))
-    observe("listAAfterDelete", await listKeys(storeA, ""))
-  },
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFakeTree()
+        const [appA, appB] = distinctApps(history)
+        const storeA = makeBrowserFileStore({ appId: appA, tree: fake.tree })
+        const storeB = makeBrowserFileStore({ appId: appB, tree: fake.tree })
+        observe("appA", appA)
+        observe("appB", appB)
+        yield* Effect.result(uploadSpec(storeA, history.key, history.a))
+        yield* Effect.result(uploadSpec(storeB, history.key, history.b))
+        observe("listA", yield* listKeys(storeA, ""))
+        observe("listB", yield* listKeys(storeB, ""))
+        observe("readA", describeRead(yield* Effect.result(storeA.read(history.key)), materialize(history.a)))
+        observe("readB", describeRead(yield* Effect.result(storeB.read(history.key)), materialize(history.b)))
+        observe("crossReadA", describeOutcome(yield* Effect.result(storeA.read(`x/${history.key}`))))
+        yield* Effect.result(storeA.delete(history.key))
+        observe("afterDeleteA", yield* existsNow(storeA, history.key))
+        observe("readBAfterDelete", describeRead(yield* Effect.result(storeB.read(history.key)), materialize(history.b)))
+        observe("listAAfterDelete", yield* listKeys(storeA, ""))
+      })
+    ),
   check: (_history, trace, expected) => checkAll("F2", trace, expected),
   calibrations: [
     {
@@ -820,26 +865,29 @@ oracleProperty({
       touched: 0
     }
   },
-  driver: async (history, observe) => {
-    const fake = makeFakeTree()
-    const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
-    const key = unsafeKey(history)
-    try {
-      observe("isValidKey", isValidKey(key))
-    } catch (error) {
-      observe("isValidKey", { threw: errorTag(error) })
-    }
-    if (history.form === "valid") {
-      observe("touched", 0)
-      return
-    }
-    observe("upload", describeOutcome(await runResult(uploadData(store, key, new Uint8Array([1])))))
-    observe("read", describeOutcome(await runResult(store.read(key))))
-    observe("exists", describeOutcome(await runResult(store.exists(key))))
-    observe("delete", describeOutcome(await runResult(store.delete(key))))
-    observe("list", describeOutcome(await runResult(store.list(unsafePrefix(history)))))
-    observe("touched", fake.touched.length)
-  },
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFakeTree()
+        const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
+        const key = unsafeKey(history)
+        const validity = yield* Effect.exit(Effect.sync(() => isValidKey(key)))
+        observe(
+          "isValidKey",
+          Exit.isSuccess(validity) ? validity.value : { threw: errorTag(Cause.squash(validity.cause)) }
+        )
+        if (history.form === "valid") {
+          observe("touched", 0)
+          return
+        }
+        observe("upload", describeOutcome(yield* Effect.result(uploadData(store, key, new Uint8Array([1])))))
+        observe("read", describeOutcome(yield* Effect.result(store.read(key))))
+        observe("exists", describeOutcome(yield* Effect.result(store.exists(key))))
+        observe("delete", describeOutcome(yield* Effect.result(store.delete(key))))
+        observe("list", describeOutcome(yield* Effect.result(store.list(unsafePrefix(history)))))
+        observe("touched", fake.touched.length)
+      })
+    ),
   check: (_history, trace, expected) => checkAll("F3", trace, expected),
   calibrations: [
     {
@@ -1055,21 +1103,24 @@ oracleProperty({
   },
   reached: (history) => [budgetState(history)],
   model: (history) => budgetModel(history),
-  driver: async (history, observe) => {
-    const fake = makeFakeTree({ quota: history.quota, failFirstWriteQuota: history.firstWriteQuota })
-    const store = makeBrowserFileStore({ appId: "app-a", tree: fake.tree, maxStoreBytes: history.cap })
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFakeTree({ quota: history.quota, failFirstWriteQuota: history.firstWriteQuota })
+        const store = makeBrowserFileStore({ appId: "app-a", tree: fake.tree, maxStoreBytes: history.cap })
 
-    observe("first", await uploadLenInfo(store, "a.bin", history.firstLen))
-    observe("first-exists", await existsNow(store, "a.bin"))
-    const secondKey = history.sameKey ? "a.bin" : "b.bin"
-    observe("second", await uploadLenInfo(store, secondKey, history.secondLen))
-    observe("exists-a", await existsNow(store, "a.bin"))
-    observe("exists-b", await existsNow(store, "b.bin"))
-    const cleared = await runResult(store.clear())
-    observe("clear", Result.isFailure(cleared) ? -1 : cleared.success)
-    observe("after-clear", await uploadLenInfo(store, "small.bin", 1))
-    observe("final-exists", await existsNow(store, "small.bin"))
-  },
+        observe("first", yield* uploadLenInfo(store, "a.bin", history.firstLen))
+        observe("first-exists", yield* existsNow(store, "a.bin"))
+        const secondKey = history.sameKey ? "a.bin" : "b.bin"
+        observe("second", yield* uploadLenInfo(store, secondKey, history.secondLen))
+        observe("exists-a", yield* existsNow(store, "a.bin"))
+        observe("exists-b", yield* existsNow(store, "b.bin"))
+        const cleared = yield* Effect.result(store.clear())
+        observe("clear", Result.isFailure(cleared) ? -1 : cleared.success)
+        observe("after-clear", yield* uploadLenInfo(store, "small.bin", 1))
+        observe("final-exists", yield* existsNow(store, "small.bin"))
+      })
+    ),
   check: (_history, trace, expected) => checkAll("F4", trace, expected),
   calibrations: [
     {
@@ -1244,61 +1295,64 @@ oracleProperty({
           : { ok: false, tag: "FileStorageError", quota: false }
     }
   },
-  driver: async (history, observe) => {
-    const fake = makeFakeTree()
-    const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
-    const nestedKey = nestedKeyFrom(history.nestedSegment)
-    await runResult(uploadData(store, history.rootKey, new Uint8Array([1, 2, 3])))
-    await runResult(uploadData(store, nestedKey, new Uint8Array([7])))
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFakeTree()
+        const store = makeBrowserFileStore({ appId: history.app, tree: fake.tree })
+        const nestedKey = nestedKeyFrom(history.nestedSegment)
+        yield* Effect.result(uploadData(store, history.rootKey, new Uint8Array([1, 2, 3])))
+        yield* Effect.result(uploadData(store, nestedKey, new Uint8Array([7])))
 
-    const createdBefore = fake.touched.filter((touch) => touch.create).length
-    observe("list-nested", await listOutcome(store, "nested/"))
-    observe("list-all", await listOutcome(store, ""))
-    observe("list-missing", await listOutcome(store, "missing/"))
-    observe("list-thumbs", await listOutcome(store, `_thumbs/${history.rootKey}/`))
-    observe("list-file-prefix", await listOutcome(store, `${history.rootKey}/`))
-    observe("list-probe", await listOutcome(store, probePrefix(history.probe)))
-    observe("created-during-list", fake.touched.filter((touch) => touch.create).length - createdBefore)
-    observe("url", store.url(history.rootKey))
-    observe("exists-root", await existsNow(store, history.rootKey))
-    observe("read-missing", await readInfo(store, "missing.bin"))
-    observe("delete-root", await deleteInfo(store, history.rootKey))
-    observe("exists-after-delete", await existsNow(store, history.rootKey))
-    observe("delete-again", await deleteInfo(store, history.rootKey))
-    observe("read-after-delete", await readInfo(store, history.rootKey))
-    const cleared = await runResult(store.clear())
-    observe("clear", Result.isFailure(cleared) ? -1 : cleared.success)
-    observe("list-after-clear", await listOutcome(store, ""))
+        const createdBefore = fake.touched.filter((touch) => touch.create).length
+        observe("list-nested", yield* listOutcome(store, "nested/"))
+        observe("list-all", yield* listOutcome(store, ""))
+        observe("list-missing", yield* listOutcome(store, "missing/"))
+        observe("list-thumbs", yield* listOutcome(store, `_thumbs/${history.rootKey}/`))
+        observe("list-file-prefix", yield* listOutcome(store, `${history.rootKey}/`))
+        observe("list-probe", yield* listOutcome(store, probePrefix(history.probe)))
+        observe("created-during-list", fake.touched.filter((touch) => touch.create).length - createdBefore)
+        observe("url", store.url(history.rootKey))
+        observe("exists-root", yield* existsNow(store, history.rootKey))
+        observe("read-missing", yield* readInfo(store, "missing.bin"))
+        observe("delete-root", yield* deleteInfo(store, history.rootKey))
+        observe("exists-after-delete", yield* existsNow(store, history.rootKey))
+        observe("delete-again", yield* deleteInfo(store, history.rootKey))
+        observe("read-after-delete", yield* readInfo(store, history.rootKey))
+        const cleared = yield* Effect.result(store.clear())
+        observe("clear", Result.isFailure(cleared) ? -1 : cleared.success)
+        observe("list-after-clear", yield* listOutcome(store, ""))
 
-    const failed = makeFakeTree()
-    const failedStore = makeBrowserFileStore({ appId: history.app, tree: failed.tree })
-    await runResult(uploadData(failedStore, history.rootKey, new Uint8Array([1])))
-    switch (history.io) {
-      case "upload":
-        failed.setFail("file")
-        observe("io-result", await uploadLenInfo(failedStore, "new.bin", 2))
-        break
-      case "read":
-        failed.setFail("read")
-        observe("io-result", await readInfo(failedStore, history.rootKey))
-        break
-      case "exists":
-        failed.setFail("file")
-        observe("io-result", await existsInfo(failedStore, history.rootKey))
-        break
-      case "delete":
-        failed.setFail("delete")
-        observe("io-result", await deleteInfo(failedStore, history.rootKey))
-        break
-      case "list":
-        failed.setFail("entries")
-        observe("io-result", await listInfo(failedStore, ""))
-        break
-      case "none":
-        observe("io-result", { ok: true })
-        break
-    }
-  },
+        const failed = makeFakeTree()
+        const failedStore = makeBrowserFileStore({ appId: history.app, tree: failed.tree })
+        yield* Effect.result(uploadData(failedStore, history.rootKey, new Uint8Array([1])))
+        switch (history.io) {
+          case "upload":
+            failed.setFail("file")
+            observe("io-result", yield* uploadLenInfo(failedStore, "new.bin", 2))
+            break
+          case "read":
+            failed.setFail("read")
+            observe("io-result", yield* readInfo(failedStore, history.rootKey))
+            break
+          case "exists":
+            failed.setFail("file")
+            observe("io-result", yield* existsInfo(failedStore, history.rootKey))
+            break
+          case "delete":
+            failed.setFail("delete")
+            observe("io-result", yield* deleteInfo(failedStore, history.rootKey))
+            break
+          case "list":
+            failed.setFail("entries")
+            observe("io-result", yield* listInfo(failedStore, ""))
+            break
+          case "none":
+            observe("io-result", { ok: true })
+            break
+        }
+      })
+    ),
   check: (_history, trace, expected) => checkAll("F5", trace, expected),
   calibrations: [
     {

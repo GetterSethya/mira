@@ -73,6 +73,13 @@ const freePort = () =>
     })
   })
 
+const isTransientProbeError = (error: unknown) =>
+  error instanceof TypeError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "TimeoutError" || error.name === "AbortError"))
+
 const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => string) => {
   const deadline = performance.now() + 30_000
   while (performance.now() < deadline) {
@@ -83,8 +90,8 @@ const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => st
         await response.arrayBuffer()
         return
       }
-    } catch {
-      // Still booting.
+    } catch (error) {
+      if (!isTransientProbeError(error)) throw error
     }
     await sleep(5)
   }
@@ -95,8 +102,8 @@ const stopServer = async (baseUrl: string, child: ChildProcess) => {
   if (child.exitCode !== null) return
   try {
     await fetch(`${baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch {
-    // Server may already be gone.
+  } catch (error) {
+    if (!isTransientProbeError(error)) throw error
   }
   const deadline = performance.now() + 5_000
   while (child.exitCode === null && performance.now() < deadline) await sleep(20)

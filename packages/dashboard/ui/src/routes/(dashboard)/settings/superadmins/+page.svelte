@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query"
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query"
   import { mira } from "$lib/mira.js"
   import * as Table from "$lib/components/ui/table/index.js"
   import { Button } from "$lib/components/ui/button/index.js"
@@ -17,39 +17,42 @@
   const isLast = $derived((adminsQuery.data?.items.length ?? 0) <= 1)
 
   let deleteId = $state<string | null>(null)
-  let deleting = $state(false)
+  let email = $state("")
 
-  async function confirmDelete() {
-    if (!deleteId) return
-    deleting = true
-    try {
-      await mira.superadmin.delete().raw(deleteId)
+  const deleteMutation = createMutation(() => ({
+    mutationFn: (id: string) => mira.superadmin.delete().raw(id),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["superadmins"] })
       toast.success("Superadmin deleted")
-    } catch {
+    },
+    onError: () => {
       toast.error("Delete failed")
-    } finally {
-      deleting = false
+    },
+    onSettled: () => {
       deleteId = null
     }
+  }))
+
+  function confirmDelete() {
+    if (!deleteId) return
+    deleteMutation.mutate(deleteId)
   }
 
-  let email = $state("")
-  let adding = $state(false)
-
-  async function handleAdd() {
-    if (!email) return
-    adding = true
-    try {
-      await mira.superadmin.create().raw({ email, emailVerified: false, name: "" })
+  const addMutation = createMutation(() => ({
+    mutationFn: (address: string) => mira.superadmin.create().raw({ email: address, emailVerified: false, name: "" }),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["superadmins"] })
       email = ""
       toast.success("Superadmin added")
-    } catch {
+    },
+    onError: () => {
       toast.error("Failed to add superadmin")
-    } finally {
-      adding = false
     }
+  }))
+
+  function handleAdd() {
+    if (!email) return
+    addMutation.mutate(email)
   }
 </script>
 
@@ -108,8 +111,8 @@
           <Field.Label>Email</Field.Label>
           <Input type="email" bind:value={email} placeholder="admin@example.com" />
         </Field.Field>
-        <Button onclick={handleAdd} disabled={adding || !email}>
-          {adding ? "Adding…" : "Add superadmin"}
+        <Button onclick={handleAdd} disabled={addMutation.isPending || !email}>
+          {addMutation.isPending ? "Adding…" : "Add superadmin"}
         </Button>
       </div>
     </Card.Content>
@@ -126,8 +129,8 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={confirmDelete} disabled={deleting}>
-        {deleting ? "Deleting…" : "Delete"}
+      <AlertDialog.Action onclick={confirmDelete} disabled={deleteMutation.isPending}>
+        {deleteMutation.isPending ? "Deleting…" : "Delete"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

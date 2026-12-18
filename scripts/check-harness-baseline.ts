@@ -1,13 +1,10 @@
 import { createHash } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 
+import { NodeServices } from "@effect/platform-node"
+import { Cause, Effect, FileSystem, Path } from "effect"
 import ts from "typescript"
 
-const here = dirname(fileURLToPath(import.meta.url))
-const root = resolve(here, "..")
-const baselinePath = join(root, "packages", "mira", "tests", "databases", "_harness", "baseline.txt")
+const baselineRelativePath = ["packages", "mira", "tests", "databases", "_harness", "baseline.txt"]
 const files = [
   "packages/mira/tests/databases/_harness/http.ts",
   "packages/mira/tests/databases/_harness/cursor.ts",
@@ -75,49 +72,74 @@ const render = (records: ReadonlyArray<TestRecord>) =>
     .map((record) => `${record.file}\t${record.title}\t${record.expectCount}\t${record.assertionHash}`)
     .join("\n") + "\n"
 
-const actual = files.flatMap((file) => collect(file, readFileSync(join(root, file), "utf8")))
+const program = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
+  const root = path.resolve(here, "..")
+  const baselinePath = path.join(root, ...baselineRelativePath)
 
-if (process.argv.includes("--write")) {
-  writeFileSync(baselinePath, render(actual))
-  console.log(`harness baseline written - ${actual.length} tests`)
-  process.exit(0)
-}
+  const actual: Array<TestRecord> = []
+  for (const file of files) {
+    const source = yield* fs.readFileString(path.join(root, file))
+    actual.push(...collect(file, source))
+  }
 
-const baseline = new Map(
-  readFileSync(baselinePath, "utf8")
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const [file, title, count, hash] = line.split("\t")
-      return [`${file}\u0000${title}`, { count: Number(count), hash }]
+  if (process.argv.includes("--write")) {
+    yield* fs.writeFileString(baselinePath, render(actual))
+    console.log(`harness baseline written - ${actual.length} tests`)
+    return
+  }
+
+  const baselineText = yield* fs.readFileString(baselinePath)
+  const baseline = new Map(
+    baselineText
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => {
+        const [file, title, count, hash] = line.split("\t")
+        return [`${file}\u0000${title}`, { count: Number(count), hash }]
+      })
+  )
+
+  const problems: Array<string> = []
+  for (const record of actual) {
+    const expected = baseline.get(`${record.file}\u0000${record.title}`)
+    if (expected === undefined) {
+      problems.push(`new test: ${record.file} :: ${record.title}`)
+      continue
+    }
+    if (expected.count !== record.expectCount) {
+      problems.push(`changed expect count: ${record.file} :: ${record.title} (${expected.count} -> ${record.expectCount})`)
+    }
+    if (expected.hash !== record.assertionHash) {
+      problems.push(`changed assertions: ${record.file} :: ${record.title}`)
+    }
+  }
+  const actualKeys = new Set(actual.map((record) => `${record.file}\u0000${record.title}`))
+  for (const key of baseline.keys()) {
+    if (!actualKeys.has(key)) {
+      const [file, title] = key.split("\u0000")
+      problems.push(`removed test: ${file} :: ${title}`)
+    }
+  }
+
+  if (problems.length > 0) {
+    console.error("harness baseline guard failed:")
+    for (const problem of problems) console.error(`  - ${problem}`)
+    process.exitCode = 1
+    return
+  }
+  console.log(`harness baseline guard ok - ${actual.length} tests`)
+}).pipe(Effect.scoped)
+
+void program.pipe(
+  Effect.provide(NodeServices.layer),
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.pretty(cause))
+      process.exitCode = 1
     })
+  ),
+  Effect.runPromise
 )
-
-const problems: Array<string> = []
-for (const record of actual) {
-  const expected = baseline.get(`${record.file}\u0000${record.title}`)
-  if (expected === undefined) {
-    problems.push(`new test: ${record.file} :: ${record.title}`)
-    continue
-  }
-  if (expected.count !== record.expectCount) {
-    problems.push(`changed expect count: ${record.file} :: ${record.title} (${expected.count} -> ${record.expectCount})`)
-  }
-  if (expected.hash !== record.assertionHash) {
-    problems.push(`changed assertions: ${record.file} :: ${record.title}`)
-  }
-}
-const actualKeys = new Set(actual.map((record) => `${record.file}\u0000${record.title}`))
-for (const key of baseline.keys()) {
-  if (!actualKeys.has(key)) {
-    const [file, title] = key.split("\u0000")
-    problems.push(`removed test: ${file} :: ${title}`)
-  }
-}
-
-if (problems.length > 0) {
-  console.error("harness baseline guard failed:")
-  for (const problem of problems) console.error(`  - ${problem}`)
-  process.exit(1)
-}
-console.log(`harness baseline guard ok - ${actual.length} tests`)

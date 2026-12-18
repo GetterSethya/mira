@@ -30,7 +30,7 @@ const expectText = async (page: Page, selector: string, expected: string) => {
   )
 }
 
-const heldLocks = async (page: Page): Promise<ReadonlyArray<string>> =>
+const heldLocks = async (page: Page) =>
   page.evaluate(async () => {
     const snapshot = await navigator.locks.query()
     return (snapshot.held ?? []).flatMap((held) => (held.name === undefined ? [] : [held.name]))
@@ -53,7 +53,7 @@ const markerDatabaseNames = async (page: Page): Promise<Readonly<Record<string, 
   return decoded
 }
 
-const idbNames = async (page: Page): Promise<ReadonlyArray<string>> =>
+const idbNames = async (page: Page) =>
   page.evaluate(async () => {
     const databases = await indexedDB.databases()
     return databases.flatMap((entry) => (entry.name === undefined ? [] : [entry.name]))

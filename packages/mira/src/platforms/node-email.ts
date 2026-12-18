@@ -64,50 +64,64 @@ const describe = (config: MailTransportConfig): EmailDescription => ({
   emailChangeUrl: null
 })
 
-const send = (config: MailTransportConfig, message: EmailMessage) =>
-  Effect.tryPromise({
-    try: async () => {
-      const transporter = makeTransporter(config)
-      try {
-        const to = typeof message.to === "string" ? message.to : Array.from(message.to)
-        const info = await transporter.sendMail({
-          from: config.from,
-          to,
-          subject: message.subject,
-          text: message.text,
-          ...(message.html === undefined ? {} : { html: message.html }),
-          ...(message.replyTo !== undefined
-            ? { replyTo: message.replyTo }
-            : config.replyTo !== null
-              ? { replyTo: config.replyTo }
-              : {}),
-          ...(message.headers === undefined ? {} : { headers: message.headers })
+type TransporterUse<A> = (
+  transporter: nodemailer.Transporter
+) => Effect.Effect<A, EmailSendError>
+
+const withTransporter = <A>(
+  config: MailTransportConfig,
+  use: TransporterUse<A>
+): Effect.Effect<A, EmailSendError> =>
+  Effect.scoped(
+    Effect.acquireRelease(
+      Effect.try({ try: () => makeTransporter(config), catch: toSendError }),
+      (transporter) =>
+        Effect.sync(() => {
+          transporter.close()
         })
-        const result: EmailSendResult = {
-          messageId: info.messageId,
-          accepted: info.accepted ?? [],
-          rejected: info.rejected ?? []
-        }
-        return result
-      } finally {
-        transporter.close()
-      }
-    },
-    catch: toSendError
-  })
+    ).pipe(Effect.flatMap(use))
+  )
+
+const toSendResult = (info: nodemailer.SentMessageInfo): EmailSendResult => ({
+  messageId: info.messageId,
+  accepted: info.accepted ?? [],
+  rejected: info.rejected ?? []
+})
+
+const sendPayload = (config: MailTransportConfig, message: EmailMessage) => {
+  const to = typeof message.to === "string" ? message.to : Array.from(message.to)
+  return {
+    from: config.from,
+    to,
+    subject: message.subject,
+    text: message.text,
+    ...(message.html === undefined ? {} : { html: message.html }),
+    ...(message.replyTo !== undefined
+      ? { replyTo: message.replyTo }
+      : config.replyTo !== null
+        ? { replyTo: config.replyTo }
+        : {}),
+    ...(message.headers === undefined ? {} : { headers: message.headers })
+  }
+}
+
+const send = (config: MailTransportConfig, message: EmailMessage) =>
+  withTransporter(config, (transporter) =>
+    Effect.tryPromise({
+      try: () => transporter.sendMail(sendPayload(config, message)),
+      catch: toSendError
+    }).pipe(Effect.map(toSendResult))
+  )
 
 const verify = (config: MailTransportConfig) =>
-  Effect.tryPromise({
-    try: async () => {
-      const transporter = makeTransporter(config)
-      try {
-        await transporter.verify()
-      } finally {
-        transporter.close()
-      }
-    },
-    catch: toSendError
-  })
+  withTransporter(config, (transporter) =>
+    Effect.asVoid(
+      Effect.tryPromise({
+        try: () => transporter.verify(),
+        catch: toSendError
+      })
+    )
+  )
 
 /** Node-only `MailTransport`. This is the only module that imports nodemailer. */
 export const NodeMailTransportLayer = Layer.succeed(MailTransport, {

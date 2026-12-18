@@ -4,7 +4,7 @@ Pick the database your app runs on, then pass one preset to `.database(...)`. Th
 
 - MySQL 8.4+ and MariaDB 11.4.6+ are the supported versions.
 - PGlite allows one process per data directory. [Choose a database](#choose-a-database)
-- PGlite and browser SQLite WASM need extra driver packages.
+- Browser SQLite WASM needs its adapter package.
 
 ## Choose a database
 
@@ -30,19 +30,13 @@ PostgreSQL, MySQL, MariaDB, and libSQL drivers need a raw TCP or TLS socket, so 
 
 ## Install a preset
 
-Install the base package once. It bundles SQLite, libSQL, PostgreSQL, and the MySQL driver:
+Install the base package once. It bundles SQLite, libSQL, PostgreSQL, PGlite, and the MySQL driver:
 
 ```install
 pnpm add @gettersethya/mira effect@4.0.0
 ```
 
-PGlite needs its optional peers in the app:
-
-```bash
-pnpm add @effect/sql-pglite @electric-sql/pglite
-```
-
-`@electric-sql/pglite` is a dependency of `@effect/sql-pglite`; add the engine explicitly for the Node preset or when your bundler cannot resolve the transitive package. The browser SQLite WASM preset needs `@effect/sql-sqlite-wasm` and its `@effect/wa-sqlite` peer, plus the `wa-sqlite.wasm` asset.
+PGlite is bundled with `@gettersethya/mira`; no separate peer install is required. The browser SQLite WASM preset needs `@effect/sql-sqlite-wasm` and its `@effect/wa-sqlite` peer, plus the `wa-sqlite.wasm` asset.
 
 On Bun, import the same preset names from `@gettersethya/mira/bun`. `BunSqliteDatabase` is the native SQLite one; `PostgresDatabase`, `PgliteDatabase`, and `MysqlDatabase` keep the same builder shape. Each preset page lists its own tested versions.
 

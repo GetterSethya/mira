@@ -5,9 +5,11 @@ import { join } from "node:path"
 
 import { describe, it } from "@effect/vitest"
 import { PGlite } from "@electric-sql/pglite"
-import { Effect } from "effect"
+import { PgliteClient } from "@effect/sql-pglite"
+import { Effect, Option } from "effect"
 import { expect } from "vitest"
 
+import { PgliteDatabase } from "@/databases/pglite.js"
 import {
   readPidStartTime,
   readPgliteLock,
@@ -21,6 +23,8 @@ const distDir = join(import.meta.dirname, "..", "..", "dist")
 const root = mkdtempSync(join(tmpdir(), "mira-pglite-cross-"))
 const fixture = makePgliteChild()
 let sequence = 0
+
+type PgliteClose = (this: PGlite) => Promise<void>
 
 const nextDir = () => {
   sequence += 1
@@ -45,7 +49,7 @@ const start = (args: ReadonlyArray<string>) =>
   })
 
 const collect = (child: ReturnType<typeof start>) =>
-  new Promise<{ code: number | null; output: string }>((resolve) => {
+  Effect.callback<{ code: number | null; output: string }>((resume) => {
     let output = ""
     child.stdout?.on("data", (chunk: Buffer) => {
       output += chunk.toString()
@@ -53,29 +57,64 @@ const collect = (child: ReturnType<typeof start>) =>
     child.stderr?.on("data", (chunk: Buffer) => {
       output += chunk.toString()
     })
-    child.on("exit", (code) => resolve({ code, output }))
+    child.on("exit", (code) => resume(Effect.succeed({ code, output })))
   })
 
 const waitFor = (child: ReturnType<typeof start>, marker: string, timeoutMs: number) =>
-  new Promise<string>((resolve, reject) => {
+  Effect.gen(function* () {
     let output = ""
-    const timer = setTimeout(() => reject(new Error(`timeout waiting for ${marker}: ${output}`)), timeoutMs)
-    child.stdout?.on("data", (chunk: Buffer) => {
-      output += chunk.toString()
-      if (output.includes(marker)) {
-        clearTimeout(timer)
-        resolve(output)
+    let handlers:
+      | {
+          readonly stdout: (chunk: Buffer) => void
+          readonly stderr: (chunk: Buffer) => void
+          readonly exit: (code: number | null) => void
+        }
+      | undefined
+    const detach = () => {
+      const attached = handlers
+      if (attached === undefined) return
+      child.stdout?.off("data", attached.stdout)
+      child.stderr?.off("data", attached.stderr)
+      child.off("exit", attached.exit)
+      handlers = undefined
+    }
+    const marked = Effect.callback<void>((resume) => {
+      let settled = false
+      const settle = (effect: Effect.Effect<void>) => {
+        if (settled) return
+        settled = true
+        resume(effect)
       }
-    })
-    child.stderr?.on("data", (chunk: Buffer) => {
-      output += chunk.toString()
-    })
-    child.on("exit", (code) => {
-      if (!output.includes(marker)) {
-        clearTimeout(timer)
-        reject(new Error(`child exited ${code} before ${marker}: ${output}`))
+      const check = () => {
+        if (output.includes(marker)) settle(Effect.void)
       }
+      const stdout = (chunk: Buffer) => {
+        output += chunk.toString()
+        check()
+      }
+      const stderr = (chunk: Buffer) => {
+        output += chunk.toString()
+        check()
+      }
+      const exit = (code: number | null) => {
+        check()
+        if (output.includes(marker)) return
+        settle(Effect.die(`child exited ${code} before ${marker}: ${output}`))
+      }
+      handlers = { stdout, stderr, exit }
+      child.stdout?.on("data", stdout)
+      child.stderr?.on("data", stderr)
+      child.on("exit", exit)
+      return Effect.sync(detach)
     })
+    const settled = yield* marked.pipe(
+      Effect.timeoutOption(`${timeoutMs} millis`),
+      Effect.ensuring(Effect.sync(detach))
+    )
+    if (Option.isNone(settled)) {
+      return yield* Effect.die(`timeout waiting for ${marker}: ${output}`)
+    }
+    return output
   })
 
 const hardKill = (pid: number | undefined) => {
@@ -94,15 +133,15 @@ describe("PGlite cross-process lock", () => {
       Effect.gen(function* () {
         const dir = nextDir()
         const first = start(["hold", dir, "600"])
-        const ready = yield* Effect.promise(() => waitFor(first, "READY", 60_000))
+        const ready = yield* waitFor(first, "READY", 60_000)
         const pid = Number(/READY (\d+)/.exec(ready)?.[1])
 
-        const second = yield* Effect.promise(() => collect(start(["clean", dir, "600"])))
+        const second = yield* collect(start(["clean", dir, "600"]))
         expect(second.code).toBe(1)
         expect(second.output).toContain("LOCKED")
 
         hardKill(pid)
-        yield* Effect.promise(() => collect(first))
+        yield* collect(first)
       }).pipe(Effect.timeout(120_000))
   )
 
@@ -114,7 +153,7 @@ describe("PGlite cross-process lock", () => {
         const resolved = resolvePgliteDataDir(dir)
         writePgliteLockPayload(resolved.lockPath, payload(resolved.lockKey))
         const children = Array.from({ length: 8 }, () => start(["race", dir, "600"]))
-        const results = yield* Effect.promise(() => Promise.all(children.map(collect)))
+        const results = yield* Effect.forEach(children, (child) => collect(child), { concurrency: "unbounded" })
         const held = results.filter((result) => result.output.includes("HELD")).length
         expect(held).toBe(1)
       }).pipe(Effect.timeout(180_000))
@@ -126,13 +165,13 @@ describe("PGlite cross-process lock", () => {
       Effect.gen(function* () {
         const dir = nextDir()
         const first = start(["hold", dir, "600"])
-        const ready = yield* Effect.promise(() => waitFor(first, "READY", 60_000))
+        const ready = yield* waitFor(first, "READY", 60_000)
         const pid = Number(/READY (\d+)/.exec(ready)?.[1])
         hardKill(pid)
-        yield* Effect.promise(() => collect(first))
+        yield* collect(first)
         expect(readPgliteLock(`${dir}.lock`).status).toBe("holder")
 
-        const verified = yield* Effect.promise(() => collect(start(["verify", dir, "1"])))
+        const verified = yield* collect(start(["verify", dir, "1"]))
         expect(verified.code).toBe(0)
         expect(verified.output).toContain("VERIFY committed")
         expect(readPgliteLock(`${dir}.lock`).status).toBe("missing")
@@ -155,7 +194,7 @@ describe("PGlite cross-process lock", () => {
             ...(startTime === undefined ? {} : { pidStartTime: startTime })
           })
         )
-        const result = yield* Effect.promise(() => collect(start(["clean", dir, "1"])))
+        const result = yield* collect(start(["clean", dir, "1"]))
         expect(result.code).toBe(1)
         expect(result.output).toContain("LOCKED")
         expect(existsSync(join(dir, "PG_VERSION"))).toBe(false)
@@ -168,7 +207,7 @@ describe("PGlite cross-process lock", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        const result = yield* Effect.promise(() => collect(start(["clean", dir, "1"])))
+        const result = yield* collect(start(["clean", dir, "1"]))
         expect(result.code).toBe(0)
         expect(result.output).toContain("CLEAN")
         expect(readPgliteLock(`${dir}.lock`).status).toBe("missing")
@@ -180,22 +219,14 @@ describe("PGlite cross-process lock", () => {
     () => {
       const dir = nextDir()
       const sentinel = `${dir}-closed`
-      // oxlint-disable-next-line typescript/unbound-method
-      const original = PGlite.prototype.close
+      const original: PgliteClose = PGlite.prototype["close"]
       PGlite.prototype.close = function closeAndMark() {
         writeFileSync(sentinel, "closed")
         return original.call(this)
       }
       return Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          const { PgliteClient } = yield* Effect.promise(() => import("@effect/sql-pglite"))
-          yield* PgliteClient.PgliteClient
-        }).pipe(
-          Effect.provide(
-            (yield* Effect.promise(() => import("@/databases/pglite.js"))).PgliteDatabase({
-              dataDir: dir
-            }).layer
-          ),
+        yield* Effect.asVoid(PgliteClient.PgliteClient).pipe(
+          Effect.provide(PgliteDatabase({ dataDir: dir }).layer),
           Effect.scoped
         )
         expect(existsSync(sentinel)).toBe(true)
@@ -222,7 +253,7 @@ describe("PGlite cross-process lock", () => {
           resolved.lockPath,
           payload(resolved.lockKey, { instanceId: "other-instance" })
         )
-        const result = yield* Effect.promise(() => collect(start(["clean", dir, "1"])))
+        const result = yield* collect(start(["clean", dir, "1"]))
         expect(result.code).toBe(1)
         expect(result.output).toContain("LOCKED")
         rmSync(resolved.lockPath, { force: true })

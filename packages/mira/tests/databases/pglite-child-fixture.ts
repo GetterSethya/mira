@@ -4,7 +4,7 @@ import { join } from "node:path"
 const source = String.raw`import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 import { SqlClient } from "effect/sql"
 
 const dist = process.env["MIRA_PGLITE_DIST"]
@@ -35,46 +35,61 @@ const fail = (error) => {
   process.exit(1)
 }
 
-const run = () => Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(layer))))
+const run = (onSuccess) =>
+  program.pipe(
+    Effect.provide(layer),
+    Effect.scoped,
+    Effect.tap(() => Effect.sync(onSuccess)),
+    Effect.catchCause((cause) => Effect.sync(() => fail(Cause.squash(cause)))),
+    Effect.runPromise
+  )
 
 if (mode === "hold") {
   const gate = new Promise((resolve) => {
     process.on("SIGTERM", resolve)
     process.on("SIGINT", resolve)
   })
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* program
-        console.log("READY " + process.pid)
-        yield* Effect.promise(() => gate)
-      }).pipe(Effect.provide(layer))
-    )
-  ).then(() => process.exit(0)).catch(fail)
+  await Effect.gen(function* () {
+    yield* program
+    console.log("READY " + process.pid)
+    yield* Effect.promise(() => gate)
+  }).pipe(
+    Effect.provide(layer),
+    Effect.scoped,
+    Effect.tap(() => Effect.sync(() => process.exit(0))),
+    Effect.catchCause((cause) => Effect.sync(() => fail(Cause.squash(cause)))),
+    Effect.runPromise
+  )
 } else if (mode === "clean") {
-  run()
-    .then(() => {
-      console.log("CLEAN " + process.pid)
-      process.exit(0)
-    })
-    .catch(fail)
+  await run(() => {
+    console.log("CLEAN " + process.pid)
+    process.exit(0)
+  })
 } else if (mode === "verify") {
-  run()
-    .then((rows) => {
-      console.log("VERIFY " + rows.map((row) => String(row.v)).join(","))
-      process.exit(0)
-    })
-    .catch(fail)
+  await program.pipe(
+    Effect.provide(layer),
+    Effect.scoped,
+    Effect.tap((rows) =>
+      Effect.sync(() => {
+        console.log("VERIFY " + rows.map((row) => String(row.v)).join(","))
+        process.exit(0)
+      })
+    ),
+    Effect.catchCause((cause) => Effect.sync(() => fail(Cause.squash(cause)))),
+    Effect.runPromise
+  )
 } else {
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* program
-        console.log("HELD " + process.pid)
-        yield* Effect.sleep(holdMs)
-      }).pipe(Effect.provide(layer))
-    )
-  ).then(() => process.exit(0)).catch(fail)
+  await Effect.gen(function* () {
+    yield* program
+    console.log("HELD " + process.pid)
+    yield* Effect.sleep(holdMs)
+  }).pipe(
+    Effect.provide(layer),
+    Effect.scoped,
+    Effect.tap(() => Effect.sync(() => process.exit(0))),
+    Effect.catchCause((cause) => Effect.sync(() => fail(Cause.squash(cause)))),
+    Effect.runPromise
+  )
 }
 `
 

@@ -10,7 +10,7 @@ import type { AuthService } from "@/http/auth.js"
 import type { HttpServerFactory } from "@/http/server-factory.js"
 import type { AuthRateLimitPolicies, EmailRateLimitPolicies } from "@/rate-limit/policies.js"
 import type { RateLimitStore } from "@/rate-limit/types.js"
-import type { FileStorage } from "@/storage/storage.js"
+import type { FileStorage, FileStorageError } from "@/storage/storage.js"
 import type { ThumbnailService } from "@/thumbnail/types.js"
 
 /**
@@ -26,9 +26,9 @@ export interface BrowserAppDescriptor {
   readonly durable: boolean
   readonly hasAuth: boolean
   readonly hasFiles: boolean
-  readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+  readonly clearFiles?: () => Effect.Effect<{ readonly deleted: number }, FileStorageError>
   /** True when `files/<appId>/` has at least one entry. */
-  readonly filesPresent?: () => Promise<boolean>
+  readonly filesPresent?: () => Effect.Effect<boolean, FileStorageError>
   /** Monotonic counter incremented by a file change. */
   readonly filesRevision?: () => number
 }
@@ -67,9 +67,11 @@ export interface MiraPlatform<S = PlatformServices> {
   /**
    * Optional platform image backend. When a collection declares a file field the
    * app builder uses this layer, or the no-op layer when it is omitted. With no
-   * file field it always uses the no-op layer. Node supplies the lazy Photon
-   * layer, Bun supplies a native `Bun.Image` layer for contain/fill specs, and
-   * the browser platform supplies the no-op layer.
+   * file field it always uses the no-op layer. Node supplies the Photon layer,
+   * whose `@cf-wasm/photon/node` import initializes at module load, so the Node
+   * entry pays the WASM init even without a file field. Bun supplies a native
+   * `Bun.Image` layer for contain/fill specs, and the browser platform supplies
+   * the no-op layer.
    */
   readonly thumbnailLayer?: Layer.Layer<ThumbnailService>
 }
@@ -111,11 +113,11 @@ export interface MiraStorage<R = FileSystem.FileSystem | Path.Path> {
   readonly browser?: {
     readonly appId: string
     readonly durable: boolean
-    readonly filesPresent?: () => Promise<boolean>
+    readonly filesPresent?: () => Effect.Effect<boolean, FileStorageError>
     readonly filesRevision?: () => number
   }
   /** Optional whole-store clear; the browser bridge exposes it as `clearFiles`. */
-  readonly clearFiles?: () => Promise<{ readonly deleted: number }>
+  readonly clearFiles?: () => Effect.Effect<{ readonly deleted: number }, FileStorageError>
 }
 
 /**

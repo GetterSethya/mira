@@ -88,10 +88,12 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
   class WaitTimeout extends Data.TaggedError("WaitTimeout")<{ readonly what: string }> {}
 
   /**
-   * Real-time tick used by the polling helpers. `Effect.sleep` cannot be used
-   * here: under `it.effect` it is driven by `TestClock` and would never fire.
+   * Real-time tick used by the polling helpers. These harness tests run under
+   * `it.live`, so `Effect.sleep` uses the real clock; the PostgreSQL and
+   * PGlite drivers complete off-fiber, so the wait must leave real time for
+   * them.
    */
-  const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 1)))
+  const tick = Effect.sleep("1 millis")
 
   const waitFor = (what: string, count: number, read: Effect.Effect<number>) =>
     Effect.gen(function* () {
@@ -170,7 +172,7 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
     })
 
   describe("PostgreSQL mutation batch transaction probe", () => {
-    it.effect("isolates a mid-batch unique violation from already successful entries", () =>
+    it.live("isolates a mid-batch unique violation from already successful entries", () =>
       Effect.gen(function* () {
         yield* resetFixture
         const sql = yield* SqlClient.SqlClient
@@ -198,7 +200,7 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
       }).pipe(Effect.provide(makeLayer("select-only")))
     )
 
-    it.effect("aborts a single-entry batch on a unique violation without committing", () =>
+    it.live("aborts a single-entry batch on a unique violation without committing", () =>
       Effect.gen(function* () {
         yield* resetFixture
         const sql = yield* SqlClient.SqlClient
@@ -228,7 +230,7 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
       }).pipe(Effect.provide(makeLayer("select-only")))
     )
 
-    it.effect("negative control: the nested-begin probe aborts every entry", () =>
+    it.live("negative control: the nested-begin probe aborts every entry", () =>
       Effect.gen(function* () {
         yield* resetFixture
         const sql = yield* SqlClient.SqlClient
@@ -245,7 +247,7 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
       }).pipe(Effect.provide(makeLayer("nested-begin")))
     )
 
-    it.effect("pins the bug premise: the nested-begin probe misreads a live transaction", () =>
+    it.live("pins the bug premise: the nested-begin probe misreads a live transaction", () =>
       Effect.gen(function* () {
         yield* resetFixture
         const sql = yield* SqlClient.SqlClient

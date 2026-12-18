@@ -2,7 +2,8 @@ import type { AnyCollectionDef } from "@gettersethya/mira-collection"
 import { Field } from "@gettersethya/mira-collection"
 import { Effect, MutableRef } from "effect"
 import type { HttpClientRequest } from "effect/http"
-import { describe, expect, it } from "vitest"
+import { describe, it } from "@effect/vitest"
+import { expect } from "vitest"
 
 import { makeBrowserAuth } from "@/client/auth.js"
 import { makeCollectionClient } from "@/client/collection.js"
@@ -74,48 +75,60 @@ describe("BrowserAuth session lifecycle", () => {
     return { auth, users, cookieValid }
   }
 
-  it("clears the memoized session after login so ensureSession() returns true", async () => {
-    const { auth, users } = makeHarness()
+  it.effect("clears the memoized session after login so ensureSession() returns true", () =>
+    Effect.gen(function* () {
+      const { auth, users } = makeHarness()
 
-    // Logged out: a guard caches a failed check.
-    expect(await auth.ensureSession()).toBe(false)
+      // Logged out: a guard caches a failed check.
+      expect(yield* Effect.promise(() => auth.ensureSession())).toBe(false)
 
-    if (users.authWithPassword === undefined) {
-      throw new Error("expected authWithPassword on an auth collection")
-    }
-    await users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
-    expect(auth.isLoggedIn()).toBe(true)
+      yield* Effect.promise(() => {
+        if (users.authWithPassword === undefined) {
+          throw new Error("expected authWithPassword on an auth collection")
+        }
+        return users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
+      })
+      expect(auth.isLoggedIn()).toBe(true)
 
-    // Must be true — the stale `false` must be gone.
-    expect(await auth.ensureSession()).toBe(true)
-  })
+      // Must be true: the stale `false` must be gone.
+      expect(yield* Effect.promise(() => auth.ensureSession())).toBe(true)
+    })
+  )
 
-  it("clear() flips isLoggedIn() to false synchronously", async () => {
-    const { auth, users } = makeHarness()
+  it.effect("clear() flips isLoggedIn() to false synchronously", () =>
+    Effect.gen(function* () {
+      const { auth, users } = makeHarness()
 
-    if (users.authWithPassword === undefined) {
-      throw new Error("expected authWithPassword on an auth collection")
-    }
-    await users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
-    expect(auth.isLoggedIn()).toBe(true)
+      yield* Effect.promise(() => {
+        if (users.authWithPassword === undefined) {
+          throw new Error("expected authWithPassword on an auth collection")
+        }
+        return users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
+      })
+      expect(auth.isLoggedIn()).toBe(true)
 
-    auth.clear()
-    expect(auth.isLoggedIn()).toBe(false)
-  })
+      auth.clear()
+      expect(auth.isLoggedIn()).toBe(false)
+    })
+  )
 
-  it("ensureSession() is false right after logout even though the cookie is still valid", async () => {
-    const { auth, users, cookieValid } = makeHarness()
+  it.effect("ensureSession() is false right after logout even though the cookie is still valid", () =>
+    Effect.gen(function* () {
+      const { auth, users, cookieValid } = makeHarness()
 
-    if (users.authWithPassword === undefined) {
-      throw new Error("expected authWithPassword on an auth collection")
-    }
-    await users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
-    expect(await auth.ensureSession()).toBe(true)
+      yield* Effect.promise(() => {
+        if (users.authWithPassword === undefined) {
+          throw new Error("expected authWithPassword on an auth collection")
+        }
+        return users.authWithPassword().raw({ email: "budi@email.com", password: "1234567890" })
+      })
+      expect(yield* Effect.promise(() => auth.ensureSession())).toBe(true)
 
-    auth.clear()
-    // The logout POST has not landed yet — the cookie is still valid server-side.
-    expect(MutableRef.get(cookieValid)).toBe(true)
-    // A guard running during the transition must NOT re-authenticate.
-    expect(await auth.ensureSession()).toBe(false)
-  })
+      auth.clear()
+      // The logout POST has not landed yet: the cookie is still valid server-side.
+      expect(MutableRef.get(cookieValid)).toBe(true)
+      // A guard running during the transition must NOT re-authenticate.
+      expect(yield* Effect.promise(() => auth.ensureSession())).toBe(false)
+    })
+  )
 })

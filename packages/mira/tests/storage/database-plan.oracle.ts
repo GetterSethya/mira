@@ -30,6 +30,7 @@
  * limit; the oracle owns the pure resolution.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
+import { Effect } from "effect"
 import fc from "fast-check"
 
 import {
@@ -69,16 +70,16 @@ const fakeAdapter: BrowserEvictionAdapter = {
   readMarker: () => ({ ok: true, value: null }),
   writeMarker: () => ({ wrote: true }),
   probe: () =>
-    Promise.resolve({
+    Effect.succeed({
       databasePresent: false,
       filesPresent: false,
       foreignDatabasePresent: false
     }),
-  probeFiles: () => Promise.resolve(false),
+  probeFiles: () => Effect.succeed(false),
   decide: () => "first-boot",
   shouldWrite: () => true,
   matchesDatabase: () => true,
-  reset: () => Promise.resolve()
+  reset: () => Effect.void
 }
 
 const kindArb: fc.Arbitrary<BrowserDatabaseKind> = fc.constantFrom(
@@ -440,12 +441,12 @@ const bindingReach = (input: BindingHistory) => {
 const bindingModel = (input: BindingHistory) => {
   const reach = bindingReach(input)
   if (reach === "kind-mismatch") {
-    return { tag: "kind", expected: input.presetKind, received: input.initKind }
+    return { _tag: "kind", expected: input.presetKind, received: input.initKind }
   }
   if (reach === "name-mismatch") {
-    return { tag: "name", expected: input.presetName, received: input.initName }
+    return { _tag: "name", expected: input.presetName, received: input.initName }
   }
-  return { tag: "none", expected: undefined, received: undefined }
+  return { _tag: "none", expected: undefined, received: undefined }
 }
 
 oracleProperty({
@@ -511,7 +512,7 @@ oracleProperty({
       ...(input.initName === undefined ? {} : { name: input.initName })
     }
     const binding = checkDatabaseBinding(preset, init)
-    observe("tag", binding?.tag ?? "none")
+    observe("_tag", binding?._tag ?? "none")
     observe("expected", binding?.expected)
     observe("received", binding?.received)
   },
@@ -523,7 +524,7 @@ oracleProperty({
       history: { constructed: "kind-mismatch" },
       corrupt: (trace) =>
         trace.map((entry) =>
-          entry.checkpoint === "tag" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+          entry.checkpoint === "_tag" ? { checkpoint: entry.checkpoint, value: "none" } : entry
         )
     },
     {
@@ -532,7 +533,7 @@ oracleProperty({
       history: { constructed: "name-mismatch" },
       corrupt: (trace) =>
         trace.map((entry) =>
-          entry.checkpoint === "tag" ? { checkpoint: entry.checkpoint, value: "none" } : entry
+          entry.checkpoint === "_tag" ? { checkpoint: entry.checkpoint, value: "none" } : entry
         )
     },
     {
@@ -551,6 +552,15 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "received" ? { checkpoint: entry.checkpoint, value: undefined } : entry
+        )
+    },
+    {
+      name: "kind-internal-tag-dropped",
+      law: "L4",
+      history: { constructed: "kind-mismatch" },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "_tag" ? { checkpoint: entry.checkpoint, value: "none" } : entry
         )
     }
   ]

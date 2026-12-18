@@ -59,7 +59,7 @@
  * compares UTF-8 bytes, matching SQLite's binary collation.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
-import { Effect } from "effect"
+import { Cause, Effect, Exit, Option, Result } from "effect"
 import fc from "fast-check"
 import { DatabaseSync } from "node:sqlite"
 
@@ -610,27 +610,28 @@ const makeOptions = (withCast: boolean) => {
   return { options, counters }
 }
 
-type CompileResult =
-  | { ok: false; tag: string; issues: ReadonlyArray<string>; collection: string }
-  | { ok: true; where: { sql: string; params: ReadonlyArray<unknown> } }
-
-const compile = (node: FilterNode, options: FilterCompileOptions): CompileResult => {
-  try {
-    return Effect.runSync(
-      Effect.match(filterNodeToWhereClause(node, SCHEMA, "oracle", options), {
-        onFailure: (error) => ({
-          ok: false as const,
-          tag: error._tag,
-          issues: error.issues,
-          collection: error.collection
-        }),
-        onSuccess: (where) => ({ ok: true as const, where })
-      })
-    )
-  } catch {
-    return { ok: false, tag: "defect", issues: [], collection: "" }
-  }
-}
+const compile = (node: FilterNode, options: FilterCompileOptions) =>
+  Effect.gen(function* () {
+    const program = yield* Effect.try({
+      try: () => filterNodeToWhereClause(node, SCHEMA, "oracle", options),
+      catch: () => ({ ok: false as const, tag: "defect", issues: [], collection: "" })
+    })
+    if (!Effect.isEffect(program)) {
+      return { ok: false as const, tag: "defect", issues: [], collection: "" }
+    }
+    const exit = yield* Effect.exit(program)
+    if (Exit.isSuccess(exit)) return { ok: true as const, where: exit.value }
+    const failure = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(failure)) {
+      return {
+        ok: false as const,
+        tag: failure.value._tag,
+        issues: failure.value.issues,
+        collection: failure.value.collection
+      }
+    }
+    return { ok: false as const, tag: "defect", issues: [], collection: "" }
+  })
 
 const countPlaceholders = (sql: string) => {
   let count = 0
@@ -1087,63 +1088,72 @@ const hiddenEq: FilterNode = { op: "eq", field: "hid", value: "h1" }
 const likeS: FilterNode = { op: "like", field: "s", value: "%a%" }
 
 const compileOnly =
-  (withCast: boolean) => (history: History, observe: (checkpoint: string, value: unknown) => void) => {
-    const { options, counters } = makeOptions(withCast)
-    options.allowHiddenFields = history.allowHidden
-    const result = compile(buildNode(history.node), options)
-    observe("casts", counters.casts)
-    observe("cast-types", [...counters.castTypes])
-    observe("cast-values", [...counters.castValues])
-    observe("encodes", counters.encodes)
-    observe("encode-values", [...counters.encodeValues])
-    observe("params", result.ok ? [...result.where.params] : [])
-    observe(
-      "outcome",
-      result.ok
-        ? {
-            kind: "ok",
-            sql: result.where.sql,
-            params: result.where.params,
-            placeholderCount: countPlaceholders(result.where.sql)
-          }
-        : { kind: "error", tag: result.tag, issues: result.issues, collection: result.collection }
+  (withCast: boolean) => (history: History, observe: (checkpoint: string, value: unknown) => void) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { options, counters } = makeOptions(withCast)
+        options.allowHiddenFields = history.allowHidden
+        const result = yield* compile(buildNode(history.node), options)
+        observe("casts", counters.casts)
+        observe("cast-types", [...counters.castTypes])
+        observe("cast-values", [...counters.castValues])
+        observe("encodes", counters.encodes)
+        observe("encode-values", [...counters.encodeValues])
+        observe("params", result.ok ? [...result.where.params] : [])
+        observe(
+          "outcome",
+          result.ok
+            ? {
+                kind: "ok",
+                sql: result.where.sql,
+                params: result.where.params,
+                placeholderCount: countPlaceholders(result.where.sql)
+              }
+            : { kind: "error", tag: result.tag, issues: result.issues, collection: result.collection }
+        )
+      })
     )
-  }
 
 const describeError = (error: unknown) =>
   error instanceof Error
     ? { type: "error", message: error.message }
     : { type: "error", message: "unknown error" }
 
-const selectionDriver = (history: History, observe: (checkpoint: string, value: unknown) => void) => {
-  const { options, counters } = makeOptions(false)
-  options.allowHiddenFields = history.allowHidden
-  const result = compile(buildNode(history.node), options)
-  observe("casts", counters.casts)
-  observe("encodes", counters.encodes)
-  if (!result.ok) {
-    observe("outcome", {
-      kind: "error",
-      tag: result.tag,
-      issues: result.issues,
-      collection: result.collection
+const selectionDriver = (history: History, observe: (checkpoint: string, value: unknown) => void) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { options, counters } = makeOptions(false)
+      options.allowHiddenFields = history.allowHidden
+      const result = yield* compile(buildNode(history.node), options)
+      observe("casts", counters.casts)
+      observe("encodes", counters.encodes)
+      if (!result.ok) {
+        observe("outcome", {
+          kind: "error",
+          tag: result.tag,
+          issues: result.issues,
+          collection: result.collection
+        })
+        return
+      }
+      let ids: ReadonlyArray<number> | null = null
+      const executed = yield* Effect.result(
+        Effect.try({
+          try: () => execute(result.where, history.rows),
+          catch: (error) => describeError(error)
+        })
+      )
+      if (Result.isSuccess(executed)) ids = executed.success
+      else observe("sql-error", executed.failure)
+      observe("outcome", {
+        kind: "ok",
+        sql: result.where.sql,
+        params: result.where.params,
+        placeholderCount: countPlaceholders(result.where.sql),
+        selectedIds: ids
+      })
     })
-    return
-  }
-  let ids: ReadonlyArray<number> | null = null
-  try {
-    ids = execute(result.where, history.rows)
-  } catch (error) {
-    observe("sql-error", describeError(error))
-  }
-  observe("outcome", {
-    kind: "ok",
-    sql: result.where.sql,
-    params: result.where.params,
-    placeholderCount: countPlaceholders(result.where.sql),
-    selectedIds: ids
-  })
-}
+  )
 
 const LIMITS =
   "Runs SQLite only, so PostgreSQL ILIKE and MySQL casts belong to the dialect " +

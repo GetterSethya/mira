@@ -260,10 +260,26 @@ class InjectedFlushDefect extends Data.TaggedError("InjectedFlushDefect")<{}> {}
 class ProbeAbort extends Data.TaggedError("ProbeAbort")<{}> {}
 
 /**
- * Real-time tick used by the polling helpers. `Effect.sleep` cannot be used
- * here: under `it.effect` it is driven by `TestClock` and would never fire.
+ * Scheduler tick used by the polling helpers. The SQLite path is synchronous,
+ * so a yield lets the forked submit and flush fibers advance. This keeps the
+ * helper valid under `it.effect`, where a wall-clock sleep would never fire.
  */
-const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 1)))
+const tick = Effect.yieldNow
+
+/**
+ * Real-time variant for the scrypt-backed auth creates: password hashing runs
+ * off-fiber, so the poll must leave real time for it. Only used by tests
+ * registered with `it.live`.
+ */
+const waitForReal = (what: string, count: number, read: Effect.Effect<number>) =>
+  Effect.gen(function* () {
+    for (let spin = 0; spin < 2_000; spin += 1) {
+      if ((yield* read) >= count) return
+      yield* Effect.yieldNow
+      yield* Effect.sleep("1 millis")
+    }
+    return yield* new WaitTimeout({ what })
+  })
 
 /** Wait until `count` creates have been admitted to the batch queue. */
 const waitFor = (what: string, count: number, read: Effect.Effect<number>) =>
@@ -309,6 +325,12 @@ const waitForOperationApplied = (operation: "create" | "update" | "delete", coun
     )
   })
 
+const waitForAdmittedReal = (count: number) =>
+  Effect.gen(function* () {
+    const stats = yield* BatchMutationStats
+    yield* waitForReal("admitted", count, stats.snapshot.pipe(Effect.map((snapshot) => snapshot.admitted)))
+  })
+
 /**
  * Run every create concurrently, wait until all of them are queued (or the
  * expected subset is), then release the flush. Deterministic under TestClock:
@@ -324,6 +346,24 @@ const collectBatched = <A>(
       Effect.forEach(creates, (create) => Effect.exit(create), { concurrency: "unbounded" })
     )
     yield* waitForAdmitted(admittedCount)
+    yield* stats.flushNow
+    return yield* Fiber.join(fiber)
+  })
+
+/**
+ * Live-clock variant of `collectBatched` for creates whose auth hashing runs
+ * off-fiber. Tests that call it must use `it.live`.
+ */
+const collectBatchedReal = <A>(
+  creates: ReadonlyArray<Effect.Effect<A, CollectionError>>,
+  admittedCount: number = creates.length
+) =>
+  Effect.gen(function* () {
+    const stats = yield* BatchMutationStats
+    const fiber = yield* Effect.forkChild(
+      Effect.forEach(creates, (create) => Effect.exit(create), { concurrency: "unbounded" })
+    )
+    yield* waitForAdmittedReal(admittedCount)
     yield* stats.flushNow
     return yield* Fiber.join(fiber)
   })
@@ -1753,12 +1793,12 @@ describe("create batcher commit boundary", () => {
 // ---------------------------------------------------------------------------
 
 describe("create batching security invariants", () => {
-  it.effect("strips hidden fields per entry in a mixed admin/non-admin batch", () =>
+  it.live("strips hidden fields per entry in a mixed admin/non-admin batch", () =>
     Effect.gen(function* () {
       yield* setupUsersTable
       const svc = yield* CollectionService
 
-      const exits = yield* collectBatched([
+      const exits = yield* collectBatchedReal([
         svc.create(Users, { email: "anon@x.com", password: "secret", passwordConfirm: "secret" }, noCtx),
         svc.create(Users, { email: "admin@x.com", password: "secret" }, adminCtx)
       ])
@@ -1780,13 +1820,13 @@ describe("create batching security invariants", () => {
     }).pipe(Effect.provide(batchedLayer([Users])))
   )
 
-  it.effect("hashes auth passwords before they enter the queue", () =>
+  it.live("hashes auth passwords before they enter the queue", () =>
     Effect.gen(function* () {
       yield* setupUsersTable
       const sql = yield* SqlClient.SqlClient
       const svc = yield* CollectionService
 
-      yield* collectBatched([
+      yield* collectBatchedReal([
         svc.create(Users, { email: "hash@x.com", password: "secret", passwordConfirm: "secret" }, noCtx)
       ])
 

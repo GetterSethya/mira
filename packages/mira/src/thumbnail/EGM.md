@@ -11,10 +11,10 @@ full implementation backed by `@cf-wasm/photon`, computing target dimensions
 (including cover/contain fits and zero-axis auto-scaling), cropping to the
 requested box, and encoding back to JPEG/WebP/PNG; it is the only module that
 imports the WASM backend. `lazy.ts` exposes the same Photon layers and factory
-but performs the `import("./photon.js")` only when a layer is built (or a Bun
-fallback resize runs), so importing the package never pays the WASM module-init
-cost. `bun.ts` adds a native `Bun.Image` implementation for `contain` and `fill`;
-`cover` and native failures fall back to Photon through the lazy loader. The
+through a static import of `./photon.js`, so `@cf-wasm/photon` initializes when
+the thumbnail module loads, not when a layer is built. `bun.ts` adds a native
+`Bun.Image` implementation for `contain` and `fill`; `cover` and native failures
+fall back to Photon through the same statically loaded module. The
 package is deliberately I/O-free: caching (`_thumbs/<filename>/<spec>`) and
 persistence are handled by the HTTP layer and file storage, not here.
 
@@ -46,21 +46,19 @@ persistence are handled by the HTTP layer and file storage, not here.
 
 ### `lazy.ts`
 
-- `loadPhotonModule` — the single dynamic `import("./photon.js")`; fails with `ThumbnailBackendLoadError`. [lazy.ts:loadPhotonModule]
-- `ThumbnailBackendLoadError` — tagged load failure; layer construction turns it into a defect, the Bun fallback maps it to `ThumbnailError`. [lazy.ts:ThumbnailBackendLoadError]
-- `ThumbnailServicePhotonLive` — same service as the eager layer, resolved with `Layer.unwrap` on first build. [lazy.ts:ThumbnailServicePhotonLive]
-- `makeThumbnailServicePhotonLive(options)` — lazy Photon layer with a custom budget. [lazy.ts:makeThumbnailServicePhotonLive]
-- `makeResizePhoton(options)` — resize factory that loads the backend when the returned function first runs. [lazy.ts:makeResizePhoton]
+- `ThumbnailServicePhotonLive` - the eager Photon layer, aliased directly to the Photon implementation. [lazy.ts:ThumbnailServicePhotonLive]
+- `makeThumbnailServicePhotonLive(options)` - Photon layer with a custom budget. [lazy.ts:makeThumbnailServicePhotonLive]
+- `makeResizePhoton(options)` - resize factory aliased to the Photon implementation. [lazy.ts:makeResizePhoton]
 
 ### `bun.ts`
 
-- `ThumbnailServiceBunLive` — layer that uses native `Bun.Image` for `contain`/`fill` and delegates `cover` or native failures to the lazily loaded Photon fallback. [bun.ts:ThumbnailServiceBunLive]
+- `ThumbnailServiceBunLive` - layer that uses native `Bun.Image` for `contain`/`fill` and delegates `cover` or native failures to the statically imported Photon fallback. [bun.ts:ThumbnailServiceBunLive]
 - `makeThumbnailServiceBunLive(options)` — factory with `maxPixels` (default 64 MP) and `allowPhotonFallback` (default true); the strict mode proves the native path. [bun.ts:makeThumbnailServiceBunLive]
 - `BunThumbnailOptions` — `{ maxPixels?, allowPhotonFallback? }`. [bun.ts:BunThumbnailOptions]
 
 ### `index.ts`
 
-- Barrel re-exporting the Bun layers and factories, the lazy Photon layers/factories (`from lazy.js`), the header parser, `DEFAULT_THUMBNAIL_MAX_PIXELS`, `parseThumbSpec`, `SUPPORTED_THUMBNAIL_MIME_TYPES`, `ThumbnailError`, `ThumbnailService`, `ThumbnailServiceNoopLive`, and the relevant types. Importing the barrel does not load Photon. [index.ts:ThumbnailServicePhotonLive]
+- Barrel re-exporting the Bun layers and factories, the Photon layers/factories (`from lazy.js`), the header parser, `DEFAULT_THUMBNAIL_MAX_PIXELS`, `parseThumbSpec`, `SUPPORTED_THUMBNAIL_MIME_TYPES`, `ThumbnailError`, `ThumbnailService`, `ThumbnailServiceNoopLive`, and the relevant types. Importing the barrel initializes `@cf-wasm/photon/node` at module load. [index.ts:ThumbnailServicePhotonLive]
 
 No subdirectories.
 
@@ -72,9 +70,8 @@ No subdirectories.
 - When both axes are `0` the source dimensions are returned unchanged. [dimensions.ts:computeDimensions]
 - A single `0` axis preserves aspect ratio using the other axis, clamped to at least `1` pixel. [dimensions.ts:computeDimensions]
 - `cover` scales by `max(targetW/imgW, targetH/imgH)` (rounded up); every other fit scales by the matching `min`. [dimensions.ts:computeDimensions]
-- Only `photon.ts` imports `@cf-wasm/photon`; every other module reaches it through `loadPhotonModule` in `lazy.ts`. [lazy.ts:loadPhotonModule]
-- The lazy Photon layer imports the backend when the layer is built, not when a module is imported; the Bun fallback imports it only on the first `cover` or native-failure resize. [lazy.ts:ThumbnailServicePhotonLive] [bun.ts:resizeWithPhoton]
-- A failed backend load becomes `ThumbnailBackendLoadError`; layer construction dies on it, while the Bun fallback reports a `ThumbnailError`. [lazy.ts:ThumbnailBackendLoadError]
+- Only `photon.ts` imports `@cf-wasm/photon`; `lazy.ts` and `bun.ts` reach it through static imports. [lazy.ts:ThumbnailServicePhotonLive]
+- `lazy.ts` and `bun.ts` statically import `./photon.js`, so `@cf-wasm/photon/node` initializes when the module loads, not when a layer is built or a Bun fallback resize runs; an app that never uses a file field still pays the module-init cost. [lazy.ts:ThumbnailServicePhotonLive] [bun.ts:resizeWithPhoton]
 - `supported` is true only for `SUPPORTED_THUMBNAIL_MIME_TYPES`; the no-op layer always reports `false`. [types.ts:SUPPORTED_THUMBNAIL_MIME_TYPES] [types.ts:ThumbnailServiceNoopLive]
 - Photon images are released on every path via nested `Effect.acquireUseRelease` (`img.free()`, `scaled.free()`, and `cropped.free()` on the crop branch). [photon.ts:ThumbnailServicePhotonLive]
 - `cover` crops from the centre (`Math.floor((actual - target) / 2)`) and only when the scaled image exceeds the requested box. [photon.ts:ThumbnailServicePhotonLive]
@@ -95,7 +92,7 @@ No subdirectories.
 ## Side Effects
 
 - CPU-bound decode/resize/encode of image bytes in memory; `Bun.Image` terminals run off the JavaScript thread. No filesystem, network, timers, or environment access in this package. [photon.ts:ThumbnailServicePhotonLive] [bun.ts:resizeWithBunImage]
-- Native WASM allocations from `@cf-wasm/photon` are explicitly freed (`free()`) to avoid leaks. The WASM module is instantiated only when the lazy layer is built or a Bun fallback resize runs. [photon.ts:ThumbnailServicePhotonLive] [lazy.ts:loadPhotonModule]
+- Native WASM allocations from `@cf-wasm/photon` are explicitly freed (`free()`) to avoid leaks. The WASM module is instantiated when the thumbnail module is imported, not when a layer is built or a fallback resize runs. [photon.ts:ThumbnailServicePhotonLive] [lazy.ts:ThumbnailServicePhotonLive]
 - Performs no caching or persistence of its own: `ThumbnailService.resize` only transforms bytes in memory, and the `_thumbs/…` cache is written elsewhere. [types.ts:ThumbnailService]
 
 ## Verification

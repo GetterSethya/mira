@@ -10,6 +10,7 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
 import mysql from "mysql2/promise"
+import type { Connection } from "mysql2/promise"
 import { expect } from "vitest"
 
 import { applyRulesToCollections, defineRule, Mira } from "@/app/index.js"
@@ -18,13 +19,6 @@ import { readMysqlAffectedRows } from "@/dialect/dialect-mysql-core.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { NodePlatform } from "@/platforms/node.js"
 import { LocalFileStorage } from "@/storage/local-preset.js"
-
-function closeEffect<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, never> {
-  // The app layer is closed at runtime; the test graph widens R through
-  // plugin/cron config, so this helper restores the closed run type.
-  // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion, typescript/consistent-type-assertions
-  return effect as Effect.Effect<A, E, never>
-}
 
 type EngineConfig = {
   readonly label: string
@@ -57,26 +51,25 @@ const databaseUrl = (url: string, name: string) => {
   return parsed.toString()
 }
 
+const withAdminConnection = <A, E>(url: string, use: (connection: Connection) => Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(
+    Effect.promise(() => mysql.createConnection(adminUrl(url))),
+    use,
+    (connection) => Effect.promise(() => connection.end())
+  )
+
 const createDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-      await connection.query(`CREATE DATABASE \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+      yield* Effect.promise(() => connection.query(`CREATE DATABASE \`${name}\``))
+    })
+  )
 
 const dropDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+  )
 
 const UsersDef = AuthCollection.define("e2e_mysql_users", {})
 const usersRules = defineRule(UsersDef, (R) => ({
@@ -229,19 +222,17 @@ const createApp = (url: string) =>
     .collections(collections)
     .build()
 
-const withEngine = <A, E, R>(url: string, body: (url: string) => Effect.Effect<A, E, R>): Effect.Effect<A, E, never> =>
-  closeEffect(
-    Effect.scoped(
-      Effect.acquireRelease(
-        Effect.sync(() => `mira_e2e_http_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),
-        (name) => dropDatabase(url, name)
-      ).pipe(
-        Effect.flatMap((name) =>
-          Effect.gen(function* () {
-            yield* createDatabase(url, name)
-            return yield* body(databaseUrl(url, name))
-          })
-        )
+const withEngine = <A, E, R>(url: string, body: (url: string) => Effect.Effect<A, E, R>) =>
+  Effect.scoped(
+    Effect.acquireRelease(
+      Effect.sync(() => `mira_e2e_http_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),
+      (name) => dropDatabase(url, name)
+    ).pipe(
+      Effect.flatMap((name) =>
+        Effect.gen(function* () {
+          yield* createDatabase(url, name)
+          return yield* body(databaseUrl(url, name))
+        })
       )
     )
   )

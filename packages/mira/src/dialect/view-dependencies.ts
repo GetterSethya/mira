@@ -78,15 +78,16 @@ function tokenize(sql: string): Array<Token> {
           index += 2
           continue
         }
-        if (sql[index] === "'") {
-          if (sql[index + 1] === "'") {
-            index += 2
-            continue
-          }
+        if (sql[index] !== "'") {
           index++
-          break
+          continue
+        }
+        if (sql[index + 1] === "'") {
+          index += 2
+          continue
         }
         index++
+        break
       }
       continue
     }
@@ -107,17 +108,18 @@ function tokenize(sql: string): Array<Token> {
       index++
       let value = ""
       while (index < sql.length) {
-        if (sql[index] === '"') {
-          if (sql[index + 1] === '"') {
-            value += '"'
-            index += 2
-            continue
-          }
+        if (sql[index] !== '"') {
+          value += sql[index]
           index++
-          break
+          continue
         }
-        value += sql[index]
+        if (sql[index + 1] === '"') {
+          value += '"'
+          index += 2
+          continue
+        }
         index++
+        break
       }
       tokens.push({ kind: "quoted", value })
       continue
@@ -268,6 +270,12 @@ export function fromJoinReferences(query: string): ReadonlySet<string> {
 
   const top = () => stack[stack.length - 1]
 
+  const setExpectReference = (value: boolean) => {
+    const context = top()
+    if (context === undefined || context.depth !== depth) return
+    context.expectReference = value
+  }
+
   const collect = (start: number) => {
     let name = tokens[start]?.value ?? ""
     let index = start + 1
@@ -290,13 +298,10 @@ export function fromJoinReferences(query: string): ReadonlySet<string> {
 
     if (token.kind === "punct") {
       if (token.value === "(") {
-        const context = top()
-        if (context !== undefined && context.depth === depth && context.expectReference) {
-          // A subquery or a parenthesized table. Nested FROM tokens are
-          // collected by the recursive scan; a bare `(table)` form is a
-          // documented miss.
-          context.expectReference = false
-        }
+        // A subquery or a parenthesized table. Nested FROM tokens are
+        // collected by the recursive scan; a bare `(table)` form is a
+        // documented miss.
+        setExpectReference(false)
         depth++
         continue
       }
@@ -306,8 +311,7 @@ export function fromJoinReferences(query: string): ReadonlySet<string> {
         continue
       }
       if (token.value === ",") {
-        const context = top()
-        if (context !== undefined && context.depth === depth) context.expectReference = true
+        setExpectReference(true)
         continue
       }
       if (token.value === ";") {

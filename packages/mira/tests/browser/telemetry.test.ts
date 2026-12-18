@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { expect } from "vitest"
 
 import {
@@ -57,24 +57,34 @@ describe("browser telemetry helpers", () => {
     expect(page.items[0]?.message).toBe("hello")
   })
 
-  it("maps a quota response to the quota error", async () => {
-    const error = await telemetryFailure(
-      new Response(encodeJson({ error: "quota_exceeded", tag: "TelemetryQuotaExceededError" }), {
-        status: 507
-      })
-    )
-    expect(error._tag).toBe("BrowserTelemetryQuotaError")
-  })
+  it.effect("maps a quota response to the quota error", () =>
+    Effect.gen(function* () {
+      const error = yield* telemetryFailure(
+        new Response(encodeJson({ error: "quota_exceeded", tag: "TelemetryQuotaExceededError" }), {
+          status: 507
+        })
+      )
+      expect(error._tag).toBe("BrowserTelemetryQuotaError")
+    })
+  )
 
-  it("maps other failures to the unavailable error", async () => {
-    const error = await telemetryFailure(new Response(encodeJson({ error: "not_configured" }), { status: 503 }))
-    expect(error._tag).toBe("BrowserTelemetryUnavailableError")
-  })
+  it.effect("maps other failures to the unavailable error", () =>
+    Effect.gen(function* () {
+      const error = yield* telemetryFailure(
+        new Response(encodeJson({ error: "not_configured" }), { status: 503 })
+      )
+      expect(error._tag).toBe("BrowserTelemetryUnavailableError")
+    })
+  )
 
-  it("maps other failures to a request error", async () => {
-    const error = await telemetryFailure(new Response(encodeJson({ error: "bad_request" }), { status: 400 }))
-    expect(error._tag).toBe("BrowserTelemetryRequestError")
-  })
+  it.effect("maps other failures to a request error", () =>
+    Effect.gen(function* () {
+      const error = yield* telemetryFailure(
+        new Response(encodeJson({ error: "bad_request" }), { status: 400 })
+      )
+      expect(error._tag).toBe("BrowserTelemetryRequestError")
+    })
+  )
 
   it("rehydrates quota and unavailable tags", () => {
     expect(telemetryClientError("TelemetryQuotaExceededError", "full")?._tag).toBe(

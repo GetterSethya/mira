@@ -449,19 +449,22 @@ const defineSuite = (config: EngineConfig) => {
     })
 
   const rawIsUsedLock = (name: string) =>
-    Effect.promise(async () => {
-      const conn = await mysql.createConnection(url)
-      try {
-        const [rows] = await conn.query("SELECT IS_USED_LOCK(?) AS holder", [name])
-        const first = Array.isArray(rows) ? rows[0] : undefined
-        if (typeof first === "object" && first !== null && "holder" in first) {
-          return first.holder ?? null
-        }
-        return null
-      } finally {
-        conn.destroy()
-      }
-    })
+    Effect.acquireUseRelease(
+      Effect.tryPromise({ try: () => mysql.createConnection(url), catch: toSqlError }),
+      (conn) =>
+        Effect.gen(function* () {
+          const [rows] = yield* Effect.tryPromise({
+            try: () => conn.query("SELECT IS_USED_LOCK(?) AS holder", [name]),
+            catch: toSqlError
+          })
+          const first = Array.isArray(rows) ? rows[0] : undefined
+          if (typeof first === "object" && first !== null && "holder" in first) {
+            return first.holder ?? null
+          }
+          return null
+        }),
+      (conn) => Effect.sync(() => conn.destroy())
+    )
 
   const withHeldLock = <A, E>(name: string, body: Effect.Effect<A, E, Migrator | SqlClient.SqlClient>) =>
     Effect.gen(function* () {
@@ -497,9 +500,7 @@ const defineSuite = (config: EngineConfig) => {
           catch: toSqlError
         })
         yield* Effect.tryPromise({
-          try: async () => {
-            await conn.query("SET SESSION wait_timeout = ?", [settings?.lockWaitTimeoutSeconds ?? 600])
-          },
+          try: () => conn.query("SET SESSION wait_timeout = ?", [settings?.lockWaitTimeoutSeconds ?? 600]),
           catch: toSqlError
         })
 
@@ -514,16 +515,12 @@ const defineSuite = (config: EngineConfig) => {
         const executor: LockExecutor = {
           run: (statement) =>
             Effect.tryPromise({
-              try: async () => {
-                await conn.query(statement)
-              },
+              try: () => conn.query(statement),
               catch: toSqlError
             }).pipe(Effect.asVoid),
           runParameterized: (statement) =>
             Effect.tryPromise({
-              try: async () => {
-                await conn.query(statement.sql, [...statement.params])
-              },
+              try: () => conn.query(statement.sql, [...statement.params]),
               catch: toSqlError
             }).pipe(Effect.asVoid),
           query: (statement) =>

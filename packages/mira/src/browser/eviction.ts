@@ -6,9 +6,12 @@
  * IndexedDB adapter; a preset without an adapter performs no marker, probe, or
  * Reset work.
  */
+import { Cause, Effect } from "effect"
+
 import { makeOpfsFileTree } from "@/browser/opfs-tree.js"
 import { makeIndexedDbPort } from "@/browser/pglite-idb.js"
 import {
+  BrowserEvictionCheckError,
   probeFileNamespace,
   probeOpfs,
   probePglite,
@@ -39,6 +42,27 @@ export type {
   StorageLike
 } from "@/storage/eviction-adapter-types.js"
 
+type ForeignProbe = () => Effect.Effect<boolean, BrowserEvictionCheckError>
+
+const foreignPgliteProbe = (
+  port: PgliteIdbPort,
+  appId: string,
+  databaseName: string
+): ForeignProbe =>
+  () =>
+    probeAnyPgliteStore(port).pipe(
+      Effect.catchCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+        return Effect.fail(
+          new BrowserEvictionCheckError({
+            appId,
+            databaseName,
+            message: `Could not check the PGlite store for app "${appId}" (database "${databaseName}").`
+          })
+        )
+      })
+    )
+
 /**
  * The SQLite WASM/OPFS adapter: the #92 behavior behind the generic interface.
  *
@@ -58,7 +82,7 @@ export const sqliteWasmEviction = (
         tree,
         appId,
         databaseName,
-        pglitePort === undefined ? undefined : () => probeAnyPgliteStore(pglitePort)
+        pglitePort === undefined ? undefined : foreignPgliteProbe(pglitePort, appId, databaseName)
       ),
     probeFiles: (appId, databaseName) => probeFileNamespace(tree, appId, databaseName),
     decide: (input) => decideOpfsBoot(input),
@@ -70,7 +94,7 @@ export const sqliteWasmEviction = (
         tree,
         ...(pglitePort === undefined
           ? {}
-          : { foreignProbe: () => probeAnyPgliteStore(pglitePort) })
+          : { foreignProbe: foreignPgliteProbe(pglitePort, options.appId, options.databaseName) })
       })
   }
 }

@@ -100,6 +100,13 @@ child.stdout?.on("data", (value: Buffer) => (logs += value.toString()))
 child.stderr?.on("data", (value: Buffer) => (logs += value.toString()))
 const baseUrl = `http://127.0.0.1:${port}`
 
+const isTransientProbeError = (error: unknown) =>
+  error instanceof TypeError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "TimeoutError" || error.name === "AbortError"))
+
 const waitForReady = async () => {
   const deadline = performance.now() + 30_000
   while (performance.now() < deadline) {
@@ -110,8 +117,8 @@ const waitForReady = async () => {
         await response.arrayBuffer()
         return
       }
-    } catch {
-      // booting
+    } catch (error) {
+      if (!isTransientProbeError(error)) throw error
     }
     await sleep(10)
   }
@@ -122,8 +129,8 @@ const stopServer = async () => {
   if (child.exitCode !== null) return
   try {
     await fetch(`${baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch {
-    // gone
+  } catch (error) {
+    if (!isTransientProbeError(error)) throw error
   }
   const deadline = performance.now() + 5_000
   while (child.exitCode === null && performance.now() < deadline) await sleep(20)

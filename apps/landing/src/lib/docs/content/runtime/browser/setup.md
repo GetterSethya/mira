@@ -3,7 +3,7 @@ Wire the browser entry points, workers, and WASM assets so the page can boot the
 ## At a glance
 
 - The browser setup requires Chromium 121+.
-- Install either the SQLite WASM adapter or the PGlite adapter, one adapter only. [Worker and WASM assets](#worker-and-wasm-assets)
+- Install either SQLite WASM or use the bundled PGlite adapter, one adapter only. [Worker and WASM assets](#worker-and-wasm-assets)
 - Never import `@gettersethya/mira` or `@gettersethya/mira/bun` in browser code.
 
 ## Worker and WASM assets
@@ -12,13 +12,11 @@ Wire the browser entry points, workers, and WASM assets so the page can boot the
 pnpm add @gettersethya/mira effect@4.0.0
 # SQLite WASM:
 pnpm add @effect/sql-sqlite-wasm@4.0.0
-# or PGlite:
-pnpm add @effect/sql-pglite@4.0.0
 ```
 
 `@effect/wa-sqlite` is the SQLite engine peer of `@effect/sql-sqlite-wasm`, and pnpm installs it automatically. Add it explicitly only if peer auto-install is disabled or your build resolves the `wa-sqlite.wasm` asset itself.
 
-`@electric-sql/pglite` is a dependency of `@effect/sql-pglite`, so the browser PGlite preset needs only the adapter. Add the engine explicitly only if your bundler cannot resolve the transitive package or you also use the Node PGlite preset. The two presets are alternatives: install one adapter only.
+`@effect/sql-pglite` and `@electric-sql/pglite` are bundled dependencies, so the PGlite preset needs no extra adapter install. The two presets are alternatives: install SQLite WASM only when you use that preset, never both.
 
 | Subpath | Contents |
 |---|---|
@@ -67,16 +65,23 @@ Only SQLite WASM in OPFS mode needs a second worker entry: `startSqliteWorker(se
 
 ### Descriptor and locks
 
-The page passes a descriptor that matches the preset. The descriptor sets the Web Lock and the kind:
+The page passes a descriptor that matches the preset. The descriptor sets the Web Lock and the kind. `createBrowserClient` returns an `Effect`, not a promise, so run it once at the page bootstrap boundary with `Effect.runPromise`:
 
 ```ts
-const bridge = await createBrowserClient({
-  appId: "example",
-  databaseName: "example",
-  database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
-  requestWorkerUrl
-})
+import { Effect } from "effect"
+import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
+
+const bridge = await Effect.runPromise(
+  createBrowserClient({
+    appId: "example",
+    databaseName: "example",
+    database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
+    requestWorkerUrl
+  })
+)
 ```
+
+The returned `BrowserClient` methods (`ready`, `fetch`, `fetchFile`, `clearFiles`, `dispose`, and `telemetry.logs`, `telemetry.spans`, `telemetry.maintain`) are Effect values too. Run each with `Effect.runPromise`, or compose them inside one Effect pipeline.
 
 `fromWorker` reads the page `databaseKind` and `databaseName`, and rejects a mismatch with `BrowserDatabaseKindMismatchError` or `BrowserDatabaseNameMismatchError` before `ready`. It rejects a mismatch before changing the store.
 
@@ -96,7 +101,7 @@ A marker write failure keeps the app serving with `storageWarning` only when eve
 
 ## Ready
 
-`client.ready` resolves after the worker starts and its migration layer completes. On first boot or adoption, it writes the eviction marker; it also upgrades an existing marker that lacks a kind or PGlite version. `client.fetch` waits for it, so await it once during bootstrap or let the first request wait. Startup can take longer than later requests because migrations run before ready.
+`client.ready` is an Effect that completes after the worker starts and its migration layer completes. On first boot or adoption, it writes the eviction marker; it also upgrades an existing marker that lacks a kind or PGlite version. `client.fetch` is an Effect too, and it waits for `ready` internally, so run `client.ready` once during bootstrap with `Effect.runPromise`, or let the first request wait on `client.fetch`. Startup can take longer than later requests because migrations run before ready.
 
 ## Server-mode client
 

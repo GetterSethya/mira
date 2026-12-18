@@ -1,7 +1,7 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import type { BrowserApp, BrowserMiraDatabase, BrowserWorkerInit, RuleBinding } from "@gettersethya/mira/browser"
 import { BrowserPlatform, browserSharedTelemetry, browserStorage, makeBrowserApp, Mira } from "@gettersethya/mira/browser"
-import { Data } from "effect"
+import { Data, Effect } from "effect"
 
 import {
   ColumnProbe,
@@ -98,18 +98,16 @@ const withQuotaResponse = (app: BrowserApp): BrowserApp => ({
   get ready() {
     return app.ready
   },
-  fetch: async (request) => {
-    if (
-      request.method === "POST" &&
-      new URL(request.url).pathname === "/api/collections/posts"
-    ) {
-      return new Response(QUOTA_BODY, {
-        status: 507,
-        headers: { "content-type": "application/json" }
-      })
-    }
-    return app.fetch(request)
-  },
+  fetch: (request) =>
+    request.method === "POST" &&
+    new URL(request.url).pathname === "/api/collections/posts"
+      ? Effect.succeed(
+          new Response(QUOTA_BODY, {
+            status: 507,
+            headers: { "content-type": "application/json" }
+          })
+        )
+      : app.fetch(request),
   dispose: () => app.dispose(),
   clearFiles: () => app.clearFiles(),
   telemetry: app.telemetry

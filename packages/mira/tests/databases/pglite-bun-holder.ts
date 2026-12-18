@@ -27,8 +27,10 @@ const program = Effect.gen(function* () {
 })
 
 try {
-  await Effect.runPromise(
-    Effect.scoped(program.pipe(Effect.provide(PgliteDatabase({ dataDir }).layer)))
+  await program.pipe(
+    Effect.provide(PgliteDatabase({ dataDir }).layer),
+    Effect.scoped,
+    Effect.runPromise
   )
   process.exit(0)
 } catch (error) {

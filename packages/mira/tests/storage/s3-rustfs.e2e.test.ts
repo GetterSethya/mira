@@ -75,27 +75,28 @@ class BucketSetupError extends Data.TaggedError("BucketSetupError")<{
   readonly reason: string
 }> {}
 
-const ensureBucket = Effect.tryPromise({
-  try: async () => {
-    const adapter = s3Fetch({
-      bucket: bucketName,
-      endpoint,
-      region: regionName,
-      accessKeyId: accessKey,
-      secretAccessKey: secret,
-      forcePathStyle: true
-    })
-    const res = await adapter.raw.fetch(`${endpoint.replace(/\/+$/, "")}/${bucketName}`, {
-      method: "PUT"
-    })
-    // 409 = already exists / already owned by these credentials.
-    if (!res.ok && res.status !== 409) {
-      throw new BucketSetupError({
-        reason: `create bucket ${bucketName}: ${res.status} ${await res.text()}`
-      })
-    }
-  },
-  catch: (cause) => (cause instanceof BucketSetupError ? cause : new BucketSetupError({ reason: String(cause) }))
+const ensureBucket = Effect.gen(function* () {
+  const adapter = s3Fetch({
+    bucket: bucketName,
+    endpoint,
+    region: regionName,
+    accessKeyId: accessKey,
+    secretAccessKey: secret,
+    forcePathStyle: true
+  })
+  const res = yield* Effect.tryPromise({
+    try: () => adapter.raw.fetch(`${endpoint.replace(/\/+$/, "")}/${bucketName}`, { method: "PUT" }),
+    catch: (cause) => new BucketSetupError({ reason: String(cause) })
+  })
+  // 409 = already exists / already owned by these credentials.
+  if (res.ok || res.status === 409) return
+  const body = yield* Effect.tryPromise({
+    try: () => res.text(),
+    catch: (cause) => new BucketSetupError({ reason: String(cause) })
+  })
+  return yield* new BucketSetupError({
+    reason: `create bucket ${bucketName}: ${res.status} ${body}`
+  })
 }).pipe(Effect.orDie)
 
 const bucketLayer = Layer.effectDiscard(ensureBucket)

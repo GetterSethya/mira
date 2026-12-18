@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { expect } from "vitest"
 
 import {
   BridgeClearFilesSchema,
@@ -11,7 +13,6 @@ import {
   MAX_BRIDGE_BODY_BYTES,
   toBridgeError
 } from "@/http/bridge.js"
-import { Schema } from "effect"
 
 describe("browser bridge codec", () => {
   it("decodes a telemetry request", () => {
@@ -57,108 +58,126 @@ describe("browser bridge codec", () => {
     })
   })
 
-  it("round-trips a JSON request as bytes", async () => {
-    const request = new Request("https://app.local/api/collections/posts?limit=2", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: '{"title":"hello"}'
+  it.effect("round-trips a JSON request as bytes", () =>
+    Effect.gen(function* () {
+      const request = new Request("https://app.local/api/collections/posts?limit=2", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"title":"hello"}'
+      })
+
+      const encoded = yield* encodeRequest(7, request)
+      expect(encoded.id).toBe(7)
+      expect(encoded.method).toBe("POST")
+      expect(encoded.headers).toContainEqual(["content-type", "application/json"])
+      expect(encoded.body instanceof Uint8Array).toBe(true)
+
+      const decoded = decodeRequest(encoded)
+      expect(decoded.method).toBe("POST")
+      expect(decoded.url).toBe("https://app.local/api/collections/posts?limit=2")
+      expect(yield* Effect.promise(() => decoded.text())).toBe('{"title":"hello"}')
     })
+  )
 
-    const encoded = await encodeRequest(7, request)
-    expect(encoded.id).toBe(7)
-    expect(encoded.method).toBe("POST")
-    expect(encoded.headers).toContainEqual(["content-type", "application/json"])
-    expect(encoded.body instanceof Uint8Array).toBe(true)
+  it.effect("keeps invalid UTF-8 bytes in a text/plain request", () =>
+    Effect.gen(function* () {
+      const invalid = new Uint8Array([0x66, 0x6f, 0xff, 0xfe, 0x80, 0x6f])
+      const request = new Request("https://app.local/api/files/invalid.txt", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: invalid
+      })
 
-    const decoded = decodeRequest(encoded)
-    expect(decoded.method).toBe("POST")
-    expect(decoded.url).toBe("https://app.local/api/collections/posts?limit=2")
-    expect(await decoded.text()).toBe('{"title":"hello"}')
-  })
+      const encoded = yield* encodeRequest(8, request)
+      expect(encoded.body instanceof Uint8Array).toBe(true)
+      if (encoded.body instanceof Uint8Array) {
+        expect(encoded.body).toEqual(invalid)
+      }
 
-  it("keeps invalid UTF-8 bytes in a text/plain request", async () => {
-    const invalid = new Uint8Array([0x66, 0x6f, 0xff, 0xfe, 0x80, 0x6f])
-    const request = new Request("https://app.local/api/files/invalid.txt", {
-      method: "POST",
-      headers: { "content-type": "text/plain" },
-      body: invalid
+      const decoded = decodeRequest(encoded)
+      expect(new Uint8Array(yield* Effect.promise(() => decoded.arrayBuffer()))).toEqual(invalid)
     })
+  )
 
-    const encoded = await encodeRequest(8, request)
-    expect(encoded.body instanceof Uint8Array).toBe(true)
-    if (encoded.body instanceof Uint8Array) {
-      expect(encoded.body).toEqual(invalid)
-    }
+  it.effect("sends a non-text body as bytes", () =>
+    Effect.gen(function* () {
+      const request = new Request("https://app.local/api/files", {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream" },
+        body: new Uint8Array([1, 2, 3])
+      })
 
-    const decoded = decodeRequest(encoded)
-    expect(new Uint8Array(await decoded.arrayBuffer())).toEqual(invalid)
-  })
+      const encoded = yield* encodeRequest(1, request)
+      expect(encoded.body instanceof Uint8Array).toBe(true)
 
-  it("sends a non-text body as bytes", async () => {
-    const request = new Request("https://app.local/api/files", {
-      method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      body: new Uint8Array([1, 2, 3])
+      const decoded = decodeRequest(encoded)
+      expect(new Uint8Array(yield* Effect.promise(() => decoded.arrayBuffer()))).toEqual(
+        new Uint8Array([1, 2, 3])
+      )
     })
+  )
 
-    const encoded = await encodeRequest(1, request)
-    expect(encoded.body instanceof Uint8Array).toBe(true)
-
-    const decoded = decodeRequest(encoded)
-    expect(new Uint8Array(await decoded.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
-  })
-
-  it("omits the body for GET and HEAD", async () => {
-    const encoded = await encodeRequest(2, new Request("https://app.local/api/collections/posts"))
-    expect(encoded.body).toBeUndefined()
-    expect(encoded.method).toBe("GET")
-  })
-
-  it("rejects a body over the bridge limit", async () => {
-    const request = new Request("https://app.local/api/collections/posts", {
-      method: "POST",
-      body: new Uint8Array(MAX_BRIDGE_BODY_BYTES + 1)
+  it.effect("omits the body for GET and HEAD", () =>
+    Effect.gen(function* () {
+      const encoded = yield* encodeRequest(2, new Request("https://app.local/api/collections/posts"))
+      expect(encoded.body).toBeUndefined()
+      expect(encoded.method).toBe("GET")
     })
+  )
 
-    await expect(encodeRequest(3, request)).rejects.toMatchObject({ _tag: "BridgeBodyTooLargeError" })
-  })
+  it.effect("rejects a body over the bridge limit", () =>
+    Effect.gen(function* () {
+      const request = new Request("https://app.local/api/collections/posts", {
+        method: "POST",
+        body: new Uint8Array(MAX_BRIDGE_BODY_BYTES + 1)
+      })
 
-  it("rejects a response body over the bridge limit", async () => {
-    const response = new Response(new Uint8Array(MAX_BRIDGE_BODY_BYTES + 1), {
-      status: 200,
-      headers: { "content-type": "application/octet-stream" }
+      const failure = yield* encodeRequest(3, request).pipe(Effect.flip)
+      expect(failure._tag).toBe("BridgeBodyTooLargeError")
     })
+  )
 
-    await expect(encodeResponse(6, response)).rejects.toMatchObject({
-      _tag: "BridgeBodyTooLargeError"
+  it.effect("rejects a response body over the bridge limit", () =>
+    Effect.gen(function* () {
+      const response = new Response(new Uint8Array(MAX_BRIDGE_BODY_BYTES + 1), {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" }
+      })
+
+      const failure = yield* encodeResponse(6, response).pipe(Effect.flip)
+      expect(failure._tag).toBe("BridgeBodyTooLargeError")
     })
-  })
+  )
 
-  it("round-trips a JSON response as bytes and preserves invalid UTF-8", async () => {
-    const json = await encodeResponse(4, Response.json({ ok: true }, { status: 201 }))
-    expect(json.type).toBe("response")
-    expect(json.status).toBe(201)
-    expect(json.body instanceof Uint8Array).toBe(true)
+  it.effect("round-trips a JSON response as bytes and preserves invalid UTF-8", () =>
+    Effect.gen(function* () {
+      const json = yield* encodeResponse(4, Response.json({ ok: true }, { status: 201 }))
+      expect(json.type).toBe("response")
+      expect(json.status).toBe(201)
+      expect(json.body instanceof Uint8Array).toBe(true)
 
-    const decoded = decodeResponse(json)
-    expect(decoded.status).toBe(201)
-    expect(await decoded.text()).toBe('{"ok":true}')
+      const decoded = decodeResponse(json)
+      expect(decoded.status).toBe(201)
+      expect(yield* Effect.promise(() => decoded.text())).toBe('{"ok":true}')
 
-    const invalid = new Uint8Array([0x74, 0x65, 0xff, 0xfe, 0x78, 0x74])
-    const text = await encodeResponse(
-      10,
-      new Response(invalid, { status: 200, headers: { "content-type": "text/plain" } })
-    )
-    expect(text.body instanceof Uint8Array).toBe(true)
-    if (text.body instanceof Uint8Array) {
-      expect(text.body).toEqual(invalid)
-    }
-    expect(new Uint8Array(await decodeResponse(text).arrayBuffer())).toEqual(invalid)
-  })
+      const invalid = new Uint8Array([0x74, 0x65, 0xff, 0xfe, 0x78, 0x74])
+      const text = yield* encodeResponse(
+        10,
+        new Response(invalid, { status: 200, headers: { "content-type": "text/plain" } })
+      )
+      expect(text.body instanceof Uint8Array).toBe(true)
+      if (text.body instanceof Uint8Array) {
+        expect(text.body).toEqual(invalid)
+      }
+      expect(new Uint8Array(yield* Effect.promise(() => decodeResponse(text).arrayBuffer()))).toEqual(invalid)
+    })
+  )
 
-  it("round-trips a no-content response", async () => {
-    const empty = await encodeResponse(5, new Response(null, { status: 204 }))
-    expect(empty.body).toBeUndefined()
-    expect(decodeResponse(empty).status).toBe(204)
-  })
+  it.effect("round-trips a no-content response", () =>
+    Effect.gen(function* () {
+      const empty = yield* encodeResponse(5, new Response(null, { status: 204 }))
+      expect(empty.body).toBeUndefined()
+      expect(decodeResponse(empty).status).toBe(204)
+    })
+  )
 })

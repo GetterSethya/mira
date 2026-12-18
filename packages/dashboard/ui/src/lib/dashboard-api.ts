@@ -68,7 +68,7 @@ function executeWithBody<T>(reqEffect: Effect.Effect<HCR.HttpClientRequest, Http
 }
 
 export async function run<T>(effect: DashboardEffect<T>) {
-  const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(FetchHttpClient.layer)))
+  const exit = await effect.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromiseExit)
   if (Exit.isSuccess(exit)) return exit.value
   return Promise.reject(Option.getOrElse(Cause.findErrorOption(exit.cause), () => Cause.squash(exit.cause)))
 }

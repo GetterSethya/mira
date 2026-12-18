@@ -327,6 +327,8 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Changed
 
+- **Effect-first package surfaces and strict lint parity.** Package `src` and tests now reject async functions, top-level await, Promise chaining, dynamic imports, sync/fork runtime bridges, global timers, and deep nested ifs through the strict oxlint rules. Browser client, app, storage, bridge, and PGlite backup APIs return Effects instead of Promises; only the client SDK's `.raw()` and browser auth Promise methods cross the boundary directly with `Effect.runPromise`. `@effect/sql-pglite` and `@electric-sql/pglite` are regular dependencies instead of optional peers, so PGlite, Photon, and libSQL load through static imports at module load. The obsolete missing-peer PGlite test is removed, and the browser API change requires Effect boundaries in callers.
+
 - **Per-page support matrices.** The standalone Reference / Support matrix page
   is gone. Each runtime and database preset page now carries its own `## Support`
   block, rendered from one source list, and the database index links SQLite

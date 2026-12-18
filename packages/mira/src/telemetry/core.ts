@@ -1,4 +1,4 @@
-import { Cause, Context, Data, Duration, Effect, Layer, Logger, Queue, Ref, Schema, Semaphore, Tracer } from "effect"
+import { Cause, Context, Data, Duration, Effect, Layer, Logger, PubSub, Queue, Ref, Schema, Semaphore, Tracer } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import { CryptoService } from "@/crypto/crypto.js"
@@ -20,6 +20,7 @@ import {
 
 const LOG_QUEUE_CAPACITY = 10_000
 const DRAIN_TIMEOUT = "2 seconds"
+const FLUSH_TIMEOUT_MILLIS = 5_000
 const MAX_BATCH_SIZE = 1_000
 const MAX_TEXT_CHARS = 4_000
 const MAX_ATTRIBUTE_COUNT = 64
@@ -60,6 +61,8 @@ export interface TelemetryCoreConfig {
 type AppendError = TelemetryStoreError | TelemetryDuplicateEntryError | TelemetryQuotaExceededError
 
 type Entry = { readonly id: string }
+
+type FlushTargets = { readonly logs: number; readonly spans: number }
 
 type AppendState<A extends Entry> = {
   readonly inFlight: Ref.Ref<ReadonlyArray<A>>
@@ -409,6 +412,7 @@ export function makeTelemetryLayerForClient(
       const logInFlight = yield* Ref.make<ReadonlyArray<TelemetryLogEntry>>([])
       const spanInFlight = yield* Ref.make<ReadonlyArray<TelemetrySpanEntry>>([])
       const appendSemaphore = yield* Semaphore.make(1)
+      const progress = yield* PubSub.unbounded<void>()
 
       const logState: AppendState<TelemetryLogEntry> = {
         inFlight: logInFlight,
@@ -450,10 +454,13 @@ export function makeTelemetryLayerForClient(
           Effect.gen(function* () {
             const acked = yield* appendWithRetry(rows, logState)
             if (logConsole) yield* Effect.forEach(acked, (entry) => echoLog(entry, pretty), { discard: true })
-          }).pipe(Effect.ensuring(Effect.sync(() => {
-            pending.logs = Math.max(0, pending.logs - rows.length)
-            settled.logs += rows.length
-          }))),
+          }).pipe(Effect.ensuring(
+            Effect.gen(function* () {
+              pending.logs = Math.max(0, pending.logs - rows.length)
+              settled.logs += rows.length
+              yield* PubSub.publish(progress, undefined)
+            })
+          )),
         flushLogInFlight,
         "log"
       )
@@ -467,10 +474,13 @@ export function makeTelemetryLayerForClient(
             const entries = rows.map((row) => toSpanEntry(row, randomBytesSync))
             const acked = yield* appendWithRetry(entries, spanState)
             if (logConsole) yield* Effect.forEach(acked, (entry) => echoSpan(entry, pretty), { discard: true })
-          }).pipe(Effect.ensuring(Effect.sync(() => {
-            pending.spans = Math.max(0, pending.spans - rows.length)
-            settled.spans += rows.length
-          }))),
+          }).pipe(Effect.ensuring(
+            Effect.gen(function* () {
+              pending.spans = Math.max(0, pending.spans - rows.length)
+              settled.spans += rows.length
+              yield* PubSub.publish(progress, undefined)
+            })
+          )),
         flushSpanInFlight,
         "span"
       )
@@ -485,31 +495,57 @@ export function makeTelemetryLayerForClient(
         pending.spans += 1
       })
 
-      // Use a real timer, not Effect.sleep: `it.effect` runs on the TestClock,
-      // and a virtual sleep would never advance while a route waits to read.
-      const sleepReal = (millis: number) =>
-        Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, millis)))
+      // Use a wall-clock timeout rather than Effect.sleep: `it.effect` runs on
+      // the TestClock, and a virtual sleep would never advance while a route
+      // waits for detached telemetry consumers to settle.
+      const wallClockSleep = (millis: number) =>
+        Effect.callback<void>((resume) => {
+          const signal = AbortSignal.timeout(millis)
+          const onAbort = () => resume(Effect.void)
+          signal.addEventListener("abort", onAbort, { once: true })
+          return Effect.sync(() => {
+            signal.removeEventListener("abort", onAbort)
+          })
+        })
+
+      // Settlement is event-driven: each consumer publishes to `progress`
+      // after it accounts a batch. A flush subscribes before it reads the
+      // counters, so a settlement that lands before the check is already
+      // visible and one that lands after it wakes the subscriber. No polling,
+      // and a test clock cannot freeze the wall-clock deadline.
+      const awaitSettled = (targets: FlushTargets) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(progress)
+            const satisfied = () =>
+              settled.logs >= targets.logs && settled.spans >= targets.spans
+            while (!satisfied()) {
+              yield* PubSub.take(subscription)
+            }
+          })
+        )
 
       const flush = Effect.gen(function* () {
-        const targetLogs = settled.logs + pending.logs
-        const targetSpans = settled.spans + pending.spans
-        const deadline = Date.now() + 5_000
-        while ((settled.logs < targetLogs || settled.spans < targetSpans) && Date.now() < deadline) {
-          yield* sleepReal(5)
+        const targets: FlushTargets = {
+          logs: settled.logs + pending.logs,
+          spans: settled.spans + pending.spans
         }
-        if (settled.logs < targetLogs || settled.spans < targetSpans) {
-          const remainingLogs = Math.max(0, targetLogs - settled.logs)
-          const remainingSpans = Math.max(0, targetSpans - settled.spans)
-          yield* Effect.sync(() => {
-            console.error(
-              `[telemetry] flush timed out with ${remainingLogs} log and ${remainingSpans} span rows pending`
-            )
-          })
-          return yield* new TelemetryFlushTimeoutError({
-            logs: remainingLogs,
-            spans: remainingSpans
-          })
-        }
+        const settledInTime = yield* Effect.race(
+          awaitSettled(targets).pipe(Effect.as(true)),
+          wallClockSleep(FLUSH_TIMEOUT_MILLIS).pipe(Effect.as(false))
+        )
+        if (settledInTime) return
+        const remainingLogs = Math.max(0, targets.logs - settled.logs)
+        const remainingSpans = Math.max(0, targets.spans - settled.spans)
+        yield* Effect.sync(() => {
+          console.error(
+            `[telemetry] flush timed out with ${remainingLogs} log and ${remainingSpans} span rows pending`
+          )
+        })
+        return yield* new TelemetryFlushTimeoutError({
+          logs: remainingLogs,
+          spans: remainingSpans
+        })
       })
 
       return Layer.mergeAll(

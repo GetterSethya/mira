@@ -210,6 +210,13 @@ const waitForExit = (child: ChildProcess, timeoutMs: number) =>
     })
   })
 
+const isTransientProbeError = (error: unknown) =>
+  error instanceof TypeError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "TimeoutError" || error.name === "AbortError"))
+
 const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => string) => {
   const deadline = performance.now() + 30_000
   while (performance.now() < deadline) {
@@ -224,8 +231,8 @@ const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => st
         await response.arrayBuffer()
         return
       }
-    } catch {
-      // Server is still booting.
+    } catch (error) {
+      if (!isTransientProbeError(error)) throw error
     }
     await sleep(5)
   }
@@ -236,8 +243,8 @@ const stopServer = async (baseUrl: string, child: ChildProcess) => {
   if (child.exitCode !== null) return
   try {
     await fetch(`${baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch {
-    // The server may already be gone.
+  } catch (error) {
+    if (!isTransientProbeError(error)) throw error
   }
   const exited = await waitForExit(child, 5_000)
   if (!exited && child.exitCode === null) {
@@ -413,8 +420,8 @@ const runCase = async (testCase: AuditCase): Promise<CaseResult> => {
     await stopServer(baseUrl, server.child)
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    } catch {
-      // Windows may keep a handle briefly after the child exits.
+    } catch (error) {
+      console.warn(`benchmark temp cleanup failed: ${String(error)}`)
     }
   }
 }

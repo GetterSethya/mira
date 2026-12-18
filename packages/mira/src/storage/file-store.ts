@@ -13,27 +13,41 @@ import { assertAppId, FILE_NAMESPACE_ROOT } from "@/storage/paths.js"
 import { isQuotaError } from "@/storage/quota.js"
 import { FileStorageError, FileStorageNotFound } from "@/storage/storage.js"
 
+/** A missing node, produced by adapters so the policy can tell absence from I/O. */
+export class FileTreeMissingError extends Data.TaggedError("FileTreeMissingError")<{
+  readonly path: string
+}> {}
+
+/** Any other adapter failure, typed so the policy maps it once. */
+export class FileTreeIOError extends Data.TaggedError("FileTreeIOError")<{
+  readonly operation: string
+  readonly cause: unknown
+}> {}
+
+/** The failure channel every `FileTree` operation exposes. */
+export type FileTreeFailure = FileTreeIOError | FileTreeMissingError
+
 /** A writable stream over one file node. */
 export interface FileWriter {
-  write(chunk: Uint8Array): Promise<void>
-  close(): Promise<void>
-  abort(): Promise<void>
+  write(chunk: Uint8Array): Effect.Effect<void, FileTreeFailure>
+  close(): Effect.Effect<void, FileTreeFailure>
+  abort(): Effect.Effect<void, FileTreeFailure>
 }
 
 /** One file node in a tree. */
 export interface FileNode {
-  size(): Promise<number>
-  read(): Promise<Uint8Array>
-  openWriter(): Promise<FileWriter>
-  delete(): Promise<void>
+  size(): Effect.Effect<number, FileTreeFailure>
+  read(): Effect.Effect<Uint8Array, FileTreeFailure>
+  openWriter(): Effect.Effect<FileWriter, FileTreeFailure>
+  delete(): Effect.Effect<void, FileTreeFailure>
 }
 
 /** One directory node in a tree. */
 export interface DirectoryNode {
-  directory(name: string, create: boolean): Promise<DirectoryNode>
-  file(name: string, create: boolean): Promise<FileNode>
-  remove(name: string, recursive: boolean): Promise<void>
-  entries(): AsyncIterable<readonly [string, "file" | "directory"]>
+  directory(name: string, create: boolean): Effect.Effect<DirectoryNode, FileTreeFailure>
+  file(name: string, create: boolean): Effect.Effect<FileNode, FileTreeFailure>
+  remove(name: string, recursive: boolean): Effect.Effect<void, FileTreeFailure>
+  entries(): Effect.Effect<ReadonlyArray<readonly [string, "file" | "directory"]>, FileTreeFailure>
 }
 
 /**
@@ -41,29 +55,16 @@ export interface DirectoryNode {
  * system root; the policy adds `files/<appId>/` itself.
  */
 export interface FileTree {
-  root(): Promise<DirectoryNode>
+  root(): Effect.Effect<DirectoryNode, FileTreeFailure>
   /** Origin quota in bytes when the tree can report one. */
-  quota?(): Promise<number | undefined>
+  quota?(): Effect.Effect<number | undefined, FileTreeFailure>
 }
-
-/** A missing node, thrown by adapters so the policy can tell absence from I/O. */
-export class FileTreeMissingError extends Data.TaggedError("FileTreeMissingError")<{
-  readonly path: string
-}> {}
-
-/** Any other adapter failure, wrapped so the policy can map it once. */
-class FileTreeIOError extends Data.TaggedError("FileTreeIOError")<{
-  readonly operation: string
-  readonly cause: unknown
-}> {}
 
 /** A failure raised by a writer, mapped to `FileStorageError` after cleanup. */
 class FileTreeWriteError extends Data.TaggedError("FileTreeWriteError")<{
   readonly operation: string
   readonly cause: unknown
 }> {}
-
-type FileTreeFailure = FileTreeIOError | FileTreeMissingError
 
 export interface BrowserFileStoreOptions {
   readonly appId: string
@@ -124,21 +125,10 @@ const invalidKey = (operation: string, key: string) =>
 
 const budgetFailure = () => new FileStorageError({ reason: BUDGET_REASON, quota: true })
 
-const normalizeTreeError = (operation: string, cause: unknown): FileTreeFailure => {
-  if (isFileTreeMissing(cause)) return cause
-  return new FileTreeIOError({ operation, cause })
-}
-
 const mapTreeFailure = (operation: string, error: FileTreeFailure) =>
   isFileTreeMissing(error)
     ? storageFailure(operation, error)
     : storageFailure(error.operation, error.cause)
-
-const treeCall = <A>(operation: string, run: () => Promise<A>): Effect.Effect<A, FileTreeFailure> =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => normalizeTreeError(operation, cause)
-  })
 
 /**
  * Key contract: slash-separated, every segment non-empty, not `.` or `..`,
@@ -171,16 +161,6 @@ export const effectiveCap = (maxStoreBytes: number, quota: number | undefined): 
   return Math.min(maxStoreBytes, Math.floor(quota / 4))
 }
 
-const entriesOf = (directory: DirectoryNode, operation: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const entries: Array<readonly [string, "file" | "directory"]> = []
-      for await (const entry of directory.entries()) entries.push(entry)
-      return entries
-    },
-    catch: (cause) => normalizeTreeError(operation, cause)
-  })
-
 interface WalkedFile {
   readonly key: string
   readonly size: number
@@ -194,13 +174,9 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
 
   const resolveAppDirectory = (create: boolean): Effect.Effect<DirectoryNode, FileTreeFailure> =>
     Effect.gen(function* () {
-      const root = yield* treeCall("open tree root", () => tree.root())
-      const files = yield* treeCall(`open ${FILE_NAMESPACE_ROOT}`, () =>
-        root.directory(FILE_NAMESPACE_ROOT, create)
-      )
-      return yield* treeCall(`open ${FILE_NAMESPACE_ROOT}/${appId}`, () =>
-        files.directory(appId, create)
-      )
+      const root = yield* tree.root()
+      const files = yield* root.directory(FILE_NAMESPACE_ROOT, create)
+      return yield* files.directory(appId, create)
     })
 
   const resolveFile = (
@@ -217,11 +193,9 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
           return yield* new FileTreeIOError({ operation: "resolve key", cause: "empty key segment" })
         }
         if (index === last) {
-          return yield* treeCall(`open file ${name}`, () => current.file(name, create))
+          return yield* current.file(name, create)
         }
-        current = yield* treeCall(`open directory ${name}`, () =>
-          current.directory(name, create)
-        )
+        current = yield* current.directory(name, create)
       }
       return yield* new FileTreeIOError({ operation: "resolve key", cause: "empty key" })
     })
@@ -234,9 +208,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     Effect.gen(function* () {
       let current = directory
       for (const name of segments) {
-        current = yield* treeCall(`open directory ${name}`, () =>
-          current.directory(name, create)
-        )
+        current = yield* current.directory(name, create)
       }
       return current
     })
@@ -247,19 +219,17 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     base: string
   ): Effect.Effect<ReadonlyArray<WalkedFile>, FileTreeFailure> =>
     Effect.gen(function* () {
-      const entries = yield* entriesOf(directory, `entries ${base || "/"}`)
+      const entries = yield* directory.entries()
       const files: Array<WalkedFile> = []
       for (const [name, kind] of entries) {
         const key = base === "" ? name : `${base}/${name}`
         if (kind === "file") {
-          const node = yield* treeCall(`open file ${key}`, () => directory.file(name, false))
-          const size = yield* treeCall(`stat ${key}`, () => node.size())
+          const node = yield* directory.file(name, false)
+          const size = yield* node.size()
           files.push({ key, size })
           continue
         }
-        const child = yield* treeCall(`open directory ${key}`, () =>
-          directory.directory(name, false)
-        )
+        const child = yield* directory.directory(name, false)
         files.push(...(yield* walkFiles(child, key)))
       }
       return files
@@ -283,15 +253,13 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         if (isFileTreeMissing(outcome.failure)) return undefined
         return yield* outcome.failure
       }
-      return yield* treeCall(`stat ${key}`, () => outcome.success.size())
+      return yield* outcome.success.size()
     })
 
   const quotaOf = (): Effect.Effect<number | undefined> =>
     Effect.gen(function* () {
       if (tree.quota === undefined) return undefined
-      const outcome = yield* Effect.result(
-        treeCall("read tree quota", () => (tree.quota === undefined ? Promise.resolve(undefined) : tree.quota()))
-      )
+      const outcome = yield* Effect.result(tree.quota())
       return Result.isFailure(outcome) ? undefined : outcome.success
     })
 
@@ -319,11 +287,9 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         Effect.mapError((error) => mapTreeFailure("upload", error))
       )
 
-      const writerOutcome = yield* Effect.result(
-        treeCall(`open writer ${key}`, () => file.openWriter())
-      )
+      const writerOutcome = yield* Effect.result(file.openWriter())
       if (Result.isFailure(writerOutcome)) {
-        yield* Effect.ignore(treeCall(`delete partial ${key}`, () => file.delete()))
+        yield* Effect.ignore(file.delete())
         return yield* mapTreeFailure("open writer", writerOutcome.failure)
       }
       const writer = writerOutcome.success
@@ -333,7 +299,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         Effect.gen(function* () {
           const next = yield* Ref.updateAndGet(written, (value) => value + chunk.byteLength)
           if (base + next > cap) return yield* budgetFailure()
-          yield* treeCall(`write ${key}`, () => writer.write(chunk)).pipe(
+          yield* writer.write(chunk).pipe(
             Effect.mapError(
               (error) =>
                 new FileTreeWriteError({
@@ -347,18 +313,18 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
       const run = Stream.runForEach(stream, writeChunk)
       const outcome = yield* Effect.result(run)
       if (Result.isFailure(outcome)) {
-        yield* Effect.ignore(treeCall(`abort ${key}`, () => writer.abort()))
-        yield* Effect.ignore(treeCall(`delete partial ${key}`, () => file.delete()))
+        yield* Effect.ignore(writer.abort())
+        yield* Effect.ignore(file.delete())
         if (isFileTreeWrite(outcome.failure)) {
           return yield* storageFailure(outcome.failure.operation, outcome.failure.cause)
         }
         return yield* Effect.fail(outcome.failure)
       }
 
-      const closed = yield* Effect.result(treeCall(`close ${key}`, () => writer.close()))
+      const closed = yield* Effect.result(writer.close())
       if (Result.isFailure(closed)) {
-        yield* Effect.ignore(treeCall(`abort ${key}`, () => writer.abort()))
-        yield* Effect.ignore(treeCall(`delete partial ${key}`, () => file.delete()))
+        yield* Effect.ignore(writer.abort())
+        yield* Effect.ignore(file.delete())
         return yield* mapTreeFailure("close writer", closed.failure)
       }
       revision += 1
@@ -379,7 +345,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         }
         return yield* mapTreeFailure("read", fileOutcome.failure)
       }
-      const bytes = yield* Effect.result(treeCall(`read ${key}`, () => fileOutcome.success.read()))
+      const bytes = yield* Effect.result(fileOutcome.success.read())
       if (Result.isFailure(bytes)) return yield* mapTreeFailure("read", bytes.failure)
       return bytes.success
     })
@@ -411,7 +377,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
         if (isFileTreeMissing(outcome.failure)) return
         return yield* mapTreeFailure("delete", outcome.failure)
       }
-      const deleted = yield* Effect.result(treeCall(`delete ${key}`, () => outcome.success.delete()))
+      const deleted = yield* Effect.result(outcome.success.delete())
       if (Result.isFailure(deleted)) {
         return yield* mapTreeFailure("delete", deleted.failure)
       }
@@ -445,21 +411,19 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     base: string
   ): Effect.Effect<number, FileTreeFailure> =>
     Effect.gen(function* () {
-      const entries = yield* entriesOf(directory, `entries ${base || "/"}`)
+      const entries = yield* directory.entries()
       let deleted = 0
       for (const [name, kind] of entries) {
         const key = base === "" ? name : `${base}/${name}`
         if (kind === "file") {
-          const node = yield* treeCall(`open file ${key}`, () => directory.file(name, false))
-          yield* treeCall(`delete ${key}`, () => node.delete())
+          const node = yield* directory.file(name, false)
+          yield* node.delete()
           deleted += 1
           continue
         }
-        const child = yield* treeCall(`open directory ${key}`, () =>
-          directory.directory(name, false)
-        )
+        const child = yield* directory.directory(name, false)
         deleted += yield* clearDirectory(child, key)
-        yield* treeCall(`remove directory ${key}`, () => directory.remove(name, true))
+        yield* directory.remove(name, true)
       }
       return deleted
     })

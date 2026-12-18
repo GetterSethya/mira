@@ -173,14 +173,17 @@ async function expectMiraError(status: number, fn: () => Promise<unknown>): Prom
 class ServerNotReadyError extends Data.TaggedError("ServerNotReadyError")<{ cause: unknown }> {}
 
 async function waitForServer(): Promise<void> {
-  await Effect.runPromise(
-    Effect.retry(
-      Effect.tryPromise({
-        try: () => fetch(`${BASE}/api/collections/posts`).then(() => undefined),
-        catch: (e) => new ServerNotReadyError({ cause: e })
-      }),
-      Schedule.max([Schedule.recurs(49), Schedule.spaced("200 millis")])
-    ).pipe(Effect.mapError((e) => new ServerNotReadyError({ cause: e })))
+  await Effect.retry(
+    Effect.tryPromise({
+      try: async () => {
+        await fetch(`${BASE}/api/collections/posts`)
+      },
+      catch: (e) => new ServerNotReadyError({ cause: e })
+    }),
+    Schedule.max([Schedule.recurs(49), Schedule.spaced("200 millis")])
+  ).pipe(
+    Effect.mapError((e) => new ServerNotReadyError({ cause: e })),
+    Effect.runPromise
   )
 }
 
@@ -708,8 +711,10 @@ async function runOrchestratorMode(): Promise<void> {
       if (process.platform === "win32" && child.pid !== undefined) {
         try {
           execSync(`taskkill /F /T /PID ${child.pid}`, { stdio: "ignore" })
-        } catch {
-          /* already dead */
+        } catch (error) {
+          if (child.exitCode === null) {
+            console.warn(`taskkill failed for child ${child.pid}: ${String(error)}`)
+          }
         }
       } else {
         child.kill()
@@ -728,8 +733,10 @@ async function runOrchestratorMode(): Promise<void> {
 if (process.argv.includes("--server")) {
   runServerMode()
 } else {
-  runOrchestratorMode().catch((e: unknown) => {
+  try {
+    await runOrchestratorMode()
+  } catch (e: unknown) {
     console.error("[fatal]", e instanceof Error ? e.message : String(e))
     process.exit(1)
-  })
+  }
 }

@@ -3,7 +3,6 @@
   import { buildDefaultValues, hasFileField, toFormData } from "$lib/schema.js"
   import type { CollectionSchema } from "$lib/dashboard-api.js"
   import RecordFields from "./RecordFields.svelte"
-  import { recordFormStore } from "$lib/stores/record-form-store.svelte"
 
   const {
     schema,
@@ -22,12 +21,6 @@
       await onSubmit(data)
     }
   }))
-
-  const isSubmitting = form.useStore((state) => state.isSubmitting)
-
-  $effect(() => {
-    recordFormStore.isLoading = isSubmitting.current
-  })
 </script>
 
 <form

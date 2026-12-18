@@ -4,12 +4,17 @@
 
 EGM artifact directory: .egm
 
+## Writing conventions
+
+- Use no em dashes or en dashes in code, comments, docs, commits, or issues. Use a hyphen, a comma, parentheses, or a separate sentence instead.
+- Keep comments for intent, trade-offs, and non-obvious constraints. Do not restate code.
+
 
 ## Current state
 
 See `.plans/current-state.md` for the milestone log, plan index, implementation history, and known gaps. `.plans/` and `.egm/` are local, gitignored artifact directories, so a fresh clone will not have them.
 
-Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, PGlite (in-process PostgreSQL 18.7, optional peers, single writer), and MySQL 8.4+/MariaDB 11.4.6+.
+Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, PGlite (in-process PostgreSQL 18.7, bundled dependency, single writer), and MySQL 8.4+/MariaDB 11.4.6+.
 
 ## Stack
 
@@ -21,7 +26,7 @@ Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, PGlite (in-
 | HTTP | `effect/http` (module in `effect` core) |
 | Node runtime | `@effect/platform-node` 4.0.0 |
 | Bun runtime | `@effect/platform-bun` 4.0.0 (Bun >=1.3.14) |
-| SQL | `effect/sql` + `@effect/sql-sqlite-node`, `@effect/sql-sqlite-bun`, `@effect/sql-libsql`, `@effect/sql-pg`, `@effect/sql-pglite`, `@effect/sql-mysql2` (all 4.0.0; PGlite peers optional) |
+| SQL | `effect/sql` + `@effect/sql-sqlite-node`, `@effect/sql-sqlite-bun`, `@effect/sql-libsql`, `@effect/sql-pg`, `@effect/sql-pglite`, `@effect/sql-mysql2` (all 4.0.0; sqlite-wasm peer optional) |
 | Testing | `@effect/vitest` 4.0.0 + `vitest` 5 |
 | Tooling | TypeScript 6.0, pnpm 10.25, `@effect/tsgo` 0.74.1 + `oxlint` 1.94 + `oxlint-tsgolint` 7.0.2009 |
 
@@ -53,6 +58,23 @@ Supported backends: SQLite (Node and Bun), libSQL/Turso, PostgreSQL, PGlite (in-
 **Build order matters:** `@gettersethya/mira-collection` must be built before `@gettersethya/mira-client`, and both must be built before running typecheck, lint, or tests in `@gettersethya/mira`, `@gettersethya/mira-tanstack-adapter`, or `@gettersethya/mira-dashboard`. The collection and client builds run `clean-dist → tsc → tsc-alias → check-exports`, and `@gettersethya/mira`'s `tsconfig.json` maps `@gettersethya/mira-client` to `../client/dist/index.d.ts`, so the client dist is required for type resolution.
 
 **Lint is a gate, not a suggestion.** `pnpm lint` runs `effect-tsgo oxlint -c .oxlintrc.json --deny-warnings .` after generating the landing SvelteKit types. It is type-aware (`oxlint-tsgolint`) and covers `src` and `tests` in every package. The config bans `any`, non-null assertions, type assertions, relative parent imports, and `JSON.parse`/`JSON.stringify`, and adds custom `mira/*` rules. `effecttsgo/lazy-effect` and `effecttsgo/unstable-api-usage` are off by design; `effecttsgo/any-unknown-in-error-context` applies everywhere, including tests - fix the source, do not add a test override.
+
+**Strict package and script lint parity.** Package `src`, package `tests`, and root `scripts/**/*.ts` use the shared strict Effect policy through `tooling/oxlint-plugin-strict.ts` and the override in `.oxlintrc.json`:
+
+- `effecttsgo/async-function` and `effecttsgo/global-timers`.
+- `strict/no-runtime-bridge`, `strict/no-top-level-await`, and `strict/no-global-timers`.
+- `strict/no-deep-nested-if` and `strict/no-manual-tag-literal`.
+- `strict/no-promise-chaining`: enabled globally for all TypeScript and TSX files, not only package source and tests. Reject `.then()`, `.catch()`, and `.finally()` chaining except on Effect namespaces such as `Effect.catch`.
+- `strict/no-empty-try-catch`: enabled globally for all TypeScript and TSX files. Reject empty `try`, `catch`, and `finally` blocks, including blocks that contain only comments. Fill both the `try` and `catch` bodies with real handling, or remove the try/catch and use a non-throwing API.
+- `strict/no-dynamic-import`: reject dynamic `import()` and lazy imports; use static imports only, even when that requires changing a package dependency or entrypoint contract.
+- `strict/no-direct-run-promise`: allow direct `Effect.runPromise` only in the client SDK Promise boundary modules, platform bootstrap modules, root script entrypoints, and oracle test driver adapters.
+- `strict/no-run-promise-wrapper`: reject `Effect.runPromise(effect.pipe(...))` wrappers; add the runner to the end of the pipe chain instead.
+
+The platform runtime bridge is the only explicit exception, and it is limited to `packages/mira/src/platforms/**`. Sync, fork, callback, and runtime-creation bridges are banned outside that directory. Direct `Effect.runPromise` is allowed only at intentional Promise-facing boundaries: the client SDK's `.raw()` and browser auth Promise methods, executable bootstrap, root script entrypoints, and oracle test drivers where the framework requires a Promise. Other package APIs return Effect values. Benchmark apps, the landing app, and Bun e2e fixtures remain outside the strict override because they are framework entrypoints. Do not add new ignores or test-only overrides to make a lint finding disappear. Existing violations are part of the audit backlog; fix them in source when the audit reaches them.
+
+In package `src`, package `tests`, and root `scripts`, no async functions, top-level `await`, sync/fork runtime bridges, `setTimeout`, `setInterval`, `Bun.sleep`, Promise chaining, or dynamic imports are allowed. Use Effect, `Effect.sleep`, `Schedule`, `TestClock` with `@effect/vitest`, and static imports so time and module loading stay deterministic. The same rules apply to tests as to source.
+
+**Svelte effects are synchronous and async state is library-owned.** `tooling/lint-svelte-effects.ts` runs as part of `pnpm lint` and rejects async functions, `await`, and Promise chaining inside `$effect` and `$effect.pre` (`svelte/no-async-effect`). It also rejects manual `$state` lifecycle flags such as `loading`, `pending`, `fetching`, `error`, `success`, `saving`, `submitting`, `deleting`, `adding`, `submitted`, `saved`, `failed`, `busy`, and their `is`/`has`/`was` variants (`svelte/no-manual-async-state`). Use TanStack Query or TanStack Mutation state, or derive values with `$derived`, instead.
 
 `pnpm lint` generates `apps/landing/.svelte-kit/`. The telemetry API rename gate walks `apps/`, so remove that generated directory before `pnpm -r test` if it is present.
 
@@ -110,7 +132,7 @@ HTTP Layer (effect/http HttpRouter)
 
 Collection definitions are code-first TypeScript (`BaseCollection.define()` etc.) serialized to JSON Schema with `x-` extensions, stored in the `_collections` table of the active database. The JSON Schema is the source of truth; TypeScript is just a typed way to produce it.
 
-Database presets (`SqliteDatabase`, `BunSqliteDatabase`, `LibsqlDatabase`/`TursoDatabase`, `PostgresDatabase`, `PgliteDatabase`, `MysqlDatabase`) live in `packages/mira/src/databases/`; dialect implementations live in `packages/mira/src/dialect/`. The main entry re-exports the Node SQLite, libSQL, PostgreSQL, PGlite, and MySQL presets; `./bun` adds `BunSqliteDatabase` alongside the Bun platform. PGlite is an optional peer, single-writer preset: one process per canonical `dataDir`, sibling `<dataDir>.lock`, and offline `mira-pglite-backup` for backup/verify/restore. `@gettersethya/mira` also exposes `./postgres` and `./mysql` subpaths (`index.postgres.ts`, `index.mysql.ts`) so an app can avoid loading the SQLite/libSQL barrel it does not use.
+Database presets (`SqliteDatabase`, `BunSqliteDatabase`, `LibsqlDatabase`/`TursoDatabase`, `PostgresDatabase`, `PgliteDatabase`, `MysqlDatabase`) live in `packages/mira/src/databases/`; dialect implementations live in `packages/mira/src/dialect/`. The main entry re-exports the Node SQLite, libSQL, PostgreSQL, PGlite, and MySQL presets; `./bun` adds `BunSqliteDatabase` alongside the Bun platform. PGlite is a bundled dependency, single-writer preset: one process per canonical `dataDir`, sibling `<dataDir>.lock`, and offline `mira-pglite-backup` for backup/verify/restore. `@gettersethya/mira` also exposes `./postgres` and `./mysql` subpaths (`index.postgres.ts`, `index.mysql.ts`) so an app can avoid loading the SQLite/libSQL barrel it does not use.
 
 ## Design conventions
 
@@ -389,6 +411,21 @@ The same boundary now covers more than table shape:
 - `DialectType.migrationModel` is `{ kind: "transaction" }` or `{ kind: "statement" }`. SQLite/libSQL and PostgreSQL use transactional plans; MySQL/MariaDB use statement-mode plans plus a session-scoped `MigrationLock` (`mira.migrations:<hash>`). `plan`/`status` take a non-blocking preview lock and fail with `MigrationBusyError` when a migration is running.
 - `DialectType.transactionProbe` decides whether the mutation batcher may continue after a failed entry. MySQL/MariaDB use the `error-classified` strategy: `1213` (deadlock) is fatal before any probe, while duplicate-key and `1205` lock-wait errors stay statement-level.
 - MySQL/MariaDB indexed or unique text uses `Field.text({ maxLength })` -> `VARCHAR(n)`; unindexed text is `LONGTEXT`, and case-insensitive email identity uses `utf8mb4_0900_as_ci`.
+
+## Shared engineering conventions
+
+These conventions apply across the workspace.
+
+1. **At most two parameters: `(required, options?)`.** The first parameter is always required. An optional second parameter is an options object, never a positional flag.
+2. **More than one required parameter becomes one object parameter.** Any function or method with multiple required inputs takes a single required object with named fields. This includes helpers, private methods, static methods, and callbacks.
+3. **Function types are named, never inline.** Declare a named type such as `Handler`, `Loader`, or `CloseFn` instead of writing an anonymous function type in a parameter, return position, or object shape.
+4. **One responsibility per function or method.** Helpers, private methods, and callbacks each do one thing. A thin orchestrator sequences single-purpose calls.
+5. **Never destructure method or function arguments.** Keep parameters as named objects (`input`, `options`, `props`) and read fields with property access.
+6. **No dependency drilling.** Reach shared capabilities through Effect services and layers instead of threading collaborators through constructors or call chains. Provide the layer once at the application boundary and in tests.
+7. **Validate at the boundary.** Use Effect Schema for incoming request bodies, file reads, environment values, and provider responses. Downstream code receives typed values.
+8. **Prefer inferred return types.** See the section above. Explicit annotations remain appropriate on interface members and on functions whose public type must be narrowed.
+9. **Keep secrets out of logs and errors.** Pass secrets as `Redacted` and never echo credentials, tokens, or full provider payloads.
+10. **Pass cancellation through every network and database call.** Use Effect interruption and scoped resources. Prefer typed errors with wrapped causes, and log once at the boundary.
 
 ## Key principle
 

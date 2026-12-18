@@ -26,7 +26,7 @@
 <script lang="ts">
   import type { CollectionSchema, FieldSchema } from "$lib/dashboard-api.js"
   import { fieldKind } from "$lib/schema.js"
-  import { tick } from "svelte"
+  import { flushSync } from "svelte"
   import { cn } from "$lib/utils.js"
   import { Button } from "$lib/components/ui/button/index.js"
   import { Input } from "$lib/components/ui/input/index.js"
@@ -154,10 +154,9 @@
     draft = null
     popoverEl = null
     if (!restoreFocus) return
-    void tick().then(() => {
-      const target = lastTrigger?.isConnected ? lastTrigger : filterButton
-      target?.focus()
-    })
+    flushSync()
+    const target = lastTrigger?.isConnected ? lastTrigger : filterButton
+    target?.focus()
   }
 
   function patch(value: Partial<FilterCondition>) {
@@ -217,13 +216,12 @@
     onApply(nextConditions, currentConnectors.filter((_, connectorIndex) => connectorIndex !== removeAt))
     if (editing === index) close()
     else {
-      void tick().then(() => {
-        const chips = [...document.querySelectorAll<HTMLElement>("[data-filter-control]")].filter(
-          (element) => element !== filterButton
-        )
-        const target = chips[Math.min(index, chips.length - 1)] ?? filterButton
-        target?.focus()
-      })
+      flushSync()
+      const chips = [...document.querySelectorAll<HTMLElement>("[data-filter-control]")].filter(
+        (element) => element !== filterButton
+      )
+      const target = chips[Math.min(index, chips.length - 1)] ?? filterButton
+      target?.focus()
     }
   }
 
@@ -299,15 +297,13 @@
 
   $effect(() => {
     if (editing === null) return
-    void tick().then(() => {
-      const input = popoverEl?.querySelector<HTMLInputElement>("input[aria-label=\"Filter value\"]")
-      if (input) {
-        input.focus()
-        input.select()
-      } else {
-        popoverEl?.querySelector<HTMLElement>("button[data-slot=select-trigger]")?.focus()
-      }
-    })
+    const input = popoverEl?.querySelector<HTMLInputElement>("input[aria-label=\"Filter value\"]")
+    if (input) {
+      input.focus()
+      input.select()
+    } else {
+      popoverEl?.querySelector<HTMLElement>("button[data-slot=select-trigger]")?.focus()
+    }
   })
 </script>
 

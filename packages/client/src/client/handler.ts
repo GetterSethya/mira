@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Option } from "effect"
+import { Effect } from "effect"
 import type { HttpClient, HttpClientRequest } from "effect/http"
 import { FetchHttpClient } from "effect/http"
 
@@ -65,13 +65,7 @@ export function makeClientHandler<T>(
   effect: Effect.Effect<T, MiraError, HttpClient.HttpClient>
 ): ClientHandler<T> {
   return {
-    raw: () =>
-      Effect.runPromiseExit(effect.pipe(Effect.provide(FetchHttpClient.layer))).then((exit) => {
-        if (Exit.isSuccess(exit)) return exit.value
-        return Promise.reject(
-          Option.getOrElse(Cause.findErrorOption(exit.cause), () => Cause.squash(exit.cause))
-        )
-      }),
+    raw: () => effect.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
     toEffect: () => effect,
   }
 }
@@ -106,12 +100,7 @@ export function makeMutationHandler<TData, TInput>(
 } {
   return {
     raw: (input: TInput) =>
-      Effect.runPromiseExit(fn(input).pipe(Effect.provide(FetchHttpClient.layer))).then((exit) => {
-        if (Exit.isSuccess(exit)) return exit.value
-        return Promise.reject(
-          Option.getOrElse(Cause.findErrorOption(exit.cause), () => Cause.squash(exit.cause))
-        )
-      }),
+      fn(input).pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
     toEffect: (input: TInput) => fn(input),
   }
 }

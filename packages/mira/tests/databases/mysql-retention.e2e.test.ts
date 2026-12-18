@@ -15,6 +15,7 @@ import { it as effectIt } from "@effect/vitest"
 import { Context, Effect, Layer, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
 import mysql from "mysql2/promise"
+import type { Connection } from "mysql2/promise"
 import { describe, expect } from "vitest"
 
 import type { DialectType } from "@/dialect/dialect.js"
@@ -77,26 +78,25 @@ const databaseUrl = (url: string, name: string) => {
   return parsed.toString()
 }
 
+const withAdminConnection = <A, E>(url: string, use: (connection: Connection) => Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(
+    Effect.promise(() => mysql.createConnection(adminUrl(url))),
+    use,
+    (connection) => Effect.promise(() => connection.end())
+  )
+
 const createDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-      await connection.query(`CREATE DATABASE \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+      yield* Effect.promise(() => connection.query(`CREATE DATABASE \`${name}\``))
+    })
+  )
 
 const dropDatabase = (url: string, name: string) =>
-  Effect.promise(async () => {
-    const connection = await mysql.createConnection(adminUrl(url))
-    try {
-      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-    } finally {
-      await connection.end()
-    }
-  })
+  withAdminConnection(url, (connection) =>
+    Effect.promise(() => connection.query(`DROP DATABASE IF EXISTS \`${name}\``))
+  )
 
 const makeLayer = (url: string, dialect: DialectType) => {
   const base = MysqlClient.layer({

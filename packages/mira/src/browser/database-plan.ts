@@ -167,10 +167,12 @@ export const pgliteBrowserMetadata = (
   ...(config.mode === "idb" ? { name: config.name } : {})
 })
 
-/** One mismatch between the page descriptor and the preset it boots. */
+/**
+ * One mismatch between the page descriptor and the preset it boots.
+ */
 export type DatabaseBindingError =
-  | { readonly tag: "kind"; readonly expected: string; readonly received: string }
-  | { readonly tag: "name"; readonly expected: string; readonly received: string }
+  | { readonly _tag: "kind"; readonly expected: string; readonly received: string }
+  | { readonly _tag: "name"; readonly expected: string; readonly received: string }
 
 /**
  * Compare the page init with the preset's own store identity.
@@ -184,10 +186,10 @@ export const checkDatabaseBinding = (
   init: { readonly kind?: string; readonly name?: string }
 ): DatabaseBindingError | undefined => {
   if (init.kind !== undefined && init.kind !== preset.kind) {
-    return { tag: "kind", expected: preset.kind, received: init.kind }
+    return { _tag: "kind", expected: preset.kind, received: init.kind }
   }
   if (preset.name !== undefined && init.name !== undefined && preset.name !== init.name) {
-    return { tag: "name", expected: preset.name, received: init.name }
+    return { _tag: "name", expected: preset.name, received: init.name }
   }
   return undefined
 }

@@ -43,8 +43,11 @@ export default function App() {
           {boot.status !== "failed" && boot.status !== "check-failed" ? (
             <button
               type="button"
-              onClick={() => {
-                void boot.reset?.().then(() => location.reload())
+              onClick={async () => {
+                const reset = boot.reset
+                if (reset === undefined) return
+                await reset()
+                location.reload()
               }}
             >
               Reset storage

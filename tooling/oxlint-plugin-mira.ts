@@ -6,6 +6,22 @@ const PRIMITIVE_RETURN_TYPES = new Set([
   "TSSymbolKeyword"
 ])
 
+const isPromiseReturnType = (type) => {
+  if (type === null || type === undefined || type.type !== "TSTypeReference") return false
+  const typeName = type.typeName
+  return (
+    typeName !== null &&
+    typeName !== undefined &&
+    typeName.type === "Identifier" &&
+    typeName.name === "Promise"
+  )
+}
+
+const isInferableReturnType = (type) =>
+  type !== null &&
+  type !== undefined &&
+  (PRIMITIVE_RETURN_TYPES.has(type.type) || isPromiseReturnType(type))
+
 const BANNED_COMMENTS = new Set([
   "call",
   "calculate",
@@ -74,17 +90,29 @@ const isExported = (node) => {
   return false
 }
 
-const hasExplicitReturnEscape = (context, node) =>
-  context.sourceCode
-    .getCommentsBefore(node)
-    .some((comment) => EXPLICIT_RETURN_ESCAPE.test(comment.value))
+const hasExplicitReturnEscape = (context, node) => {
+  const targets = [node]
+  if (node.parent?.type === "VariableDeclarator") {
+    targets.push(node.parent, node.parent.parent)
+  }
+  if (node.parent?.type === "Property") {
+    targets.push(node.parent)
+  }
+  return targets
+    .filter((target) => target !== null && target !== undefined)
+    .some((target) =>
+      context.sourceCode
+        .getCommentsBefore(target)
+        .some((comment) => EXPLICIT_RETURN_ESCAPE.test(comment.value))
+    )
+}
 
 const noUnnecessaryReturnType = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Prefer inferred return types unless an explicit annotation narrows a public API or union."
+        "Prefer inferred return types unless an explicit annotation narrows a public API or union. Flags primitive and Promise annotations on internal functions whose body already makes the type obvious."
     },
     messages: {
       unnecessary:
@@ -98,7 +126,7 @@ const noUnnecessaryReturnType = {
       if (hasExplicitReturnEscape(context, node)) return
 
       const type = node.returnType.typeAnnotation
-      if (type === null || !PRIMITIVE_RETURN_TYPES.has(type.type)) return
+      if (!isInferableReturnType(type)) return
 
       if (node.body.type === "BlockStatement") {
         const statements = node.body.body

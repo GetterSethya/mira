@@ -19,8 +19,8 @@ export function applyTheme(theme: Theme) {
 
   try {
     localStorage.setItem(STORAGE_KEY, theme);
-  } catch {
-    // Storage can be unavailable (private mode, blocked cookies); theme still applies.
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
   }
 }
 

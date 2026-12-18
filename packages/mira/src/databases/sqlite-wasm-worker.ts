@@ -1,9 +1,10 @@
 import { OpfsWorker } from "@effect/sql-sqlite-wasm"
-import { Effect, Option } from "effect"
+import { Cause, Effect, Option } from "effect"
 
 import type { WorkerScope } from "@/browser/worker.js"
 import { decodeSqliteWorkerInit, errorText, readPort } from "@/browser/worker-protocol.js"
 import { errorTag } from "@/errors/cause.js"
+import { runBrowserProgram } from "@/platforms/browser-runtime.js"
 
 export interface SqliteWorkerOptions {
   readonly dbName: string
@@ -28,14 +29,20 @@ export const startSqliteWorker = (scope: WorkerScope, options: SqliteWorkerOptio
     if (port === undefined) return
     const dbName =
       typeof init.value.databaseName === "string" ? init.value.databaseName : options.dbName
-    void Effect.runPromise(OpfsWorker.run({ dbName, port })).catch((error: unknown) => {
-      scope.postMessage({
-        type: "error",
-        error: {
-          tag: errorTag(error),
-          message: errorText(error)
-        }
-      })
-    })
+    runBrowserProgram(
+      OpfsWorker.run({ dbName, port }).pipe(
+        Effect.catchCause((cause) => {
+          const squashed = Cause.squash(cause)
+          scope.postMessage({
+            type: "error",
+            error: {
+              tag: errorTag(squashed),
+              message: errorText(squashed)
+            }
+          })
+          return Effect.void
+        })
+      )
+    )
   }
 }

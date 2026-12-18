@@ -36,7 +36,7 @@
  * question and is not generated.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
-import { Effect } from "effect"
+import { Cause, Effect, Exit, Option } from "effect"
 import fc from "fast-check"
 
 import type { CollectionSchema } from "@/collection/types.js"
@@ -213,18 +213,20 @@ const TAG = {
     sql.includes("::") ? "postgres" : sql.includes("CAST(") ? "cast" : "none"
 }
 
-const compile = (node: FilterNode, profile: Profile) => {
-  try {
-    return Effect.runSync(
-      Effect.match(filterNodeToWhereClause(node, SCHEMA, "oracle", OPTIONS[profile]), {
-        onFailure: (error) => ({ ok: false as const, tag: error._tag }),
-        onSuccess: (where) => ({ ok: true as const, where })
-      })
-    )
-  } catch {
-    return { ok: false as const, tag: "defect" }
-  }
-}
+const compile = (node: FilterNode, profile: Profile) =>
+  Effect.gen(function* () {
+    const program = yield* Effect.try({
+      try: () => filterNodeToWhereClause(node, SCHEMA, "oracle", OPTIONS[profile]),
+      catch: () => ({ ok: false as const, tag: "defect" })
+    })
+    if (!Effect.isEffect(program)) return { ok: false as const, tag: "defect" }
+    const exit = yield* Effect.exit(program)
+    if (Exit.isSuccess(exit)) return { ok: true as const, where: exit.value }
+    const failure = Cause.findErrorOption(exit.cause)
+    return Option.isSome(failure)
+      ? { ok: false as const, tag: failure.value._tag }
+      : { ok: false as const, tag: "defect" }
+  })
 
 const TEXT_VALUES = ["", "alpha", "Beta", "a?b"] as const
 const PATTERNS = ["%a%", "A%", "_eta", ""] as const
@@ -340,19 +342,22 @@ oracleProperty({
   reached: (history) =>
     statesFor(history, ["sqlite", "postgres", "mysql", "like", "value-free"]),
   model: (history) => expectedFlags(history),
-  driver: (history, observe) => {
-    const result = compile(history.node, history.profile)
-    if (!result.ok) {
-      observe("flags", { error: result.tag })
-      return
-    }
-    observe("flags", {
-      quote: TAG.quote(result.where.sql),
-      pattern: TAG.pattern(result.where.sql),
-      cast: TAG.cast(result.where.sql),
-      params: result.where.params.length
-    })
-  },
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* compile(history.node, history.profile)
+        if (!result.ok) {
+          observe("flags", { error: result.tag })
+          return
+        }
+        observe("flags", {
+          quote: TAG.quote(result.where.sql),
+          pattern: TAG.pattern(result.where.sql),
+          cast: TAG.cast(result.where.sql),
+          params: result.where.params.length
+        })
+      })
+    ),
   check: (_history, trace, expected) => {
     const actual = trace.find((entry) => entry.checkpoint === "flags")?.value
     return differs("flags", "A4", actual, expected) ?? pass

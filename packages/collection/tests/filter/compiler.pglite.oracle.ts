@@ -38,7 +38,7 @@
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
 import { PGlite } from "@electric-sql/pglite"
-import { Effect } from "effect"
+import { Cause, Effect, Exit, Option, Result } from "effect"
 import fc from "fast-check"
 import { afterAll } from "vitest"
 
@@ -295,45 +295,73 @@ const getDatabase = () => {
   return database
 }
 
-afterAll(async () => {
-  if (database !== undefined) await database.close()
-})
-
-const createTable = async () => {
-  const db = getDatabase()
-  await db.exec("DROP TABLE IF EXISTS t")
-  await db.exec(
-    "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER, r DOUBLE PRECISION, s TEXT, b BOOLEAN, seq BIGINT)"
+afterAll(() =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const openDatabase = database
+      if (openDatabase === undefined) return
+      yield* Effect.promise(() => openDatabase.close())
+    })
   )
-  return db
-}
+)
 
-const compile = (node: FilterNode) => {
-  try {
-    return Effect.runSync(
-      Effect.match(filterNodeToWhereClause(node, SCHEMA, "oracle", options), {
-        onFailure: (error) => ({ ok: false as const, tag: error._tag }),
-        onSuccess: (where) => ({ ok: true as const, where })
-      })
+const pgliteCall = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (error) => ({
+      type: "error" as const,
+      message: error instanceof Error ? error.message : "unknown error"
+    })
+  })
+
+const createTable = () =>
+  Effect.gen(function* () {
+    const db = getDatabase()
+    yield* pgliteCall(() => db.exec("DROP TABLE IF EXISTS t"))
+    yield* pgliteCall(() =>
+      db.exec(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER, r DOUBLE PRECISION, s TEXT, b BOOLEAN, seq BIGINT)"
+      )
     )
-  } catch {
-    return { ok: false as const, tag: "defect" }
-  }
-}
+    return db
+  })
+
+const compile = (node: FilterNode) =>
+  Effect.gen(function* () {
+    const program = yield* Effect.try({
+      try: () => filterNodeToWhereClause(node, SCHEMA, "oracle", options),
+      catch: () => ({ ok: false as const, tag: "defect" })
+    })
+    if (!Effect.isEffect(program)) return { ok: false as const, tag: "defect" }
+    const exit = yield* Effect.exit(program)
+    if (Exit.isSuccess(exit)) return { ok: true as const, where: exit.value }
+    const failure = Cause.findErrorOption(exit.cause)
+    return Option.isSome(failure)
+      ? { ok: false as const, tag: failure.value._tag }
+      : { ok: false as const, tag: "defect" }
+  })
 
 const rowValues = (row: Row) => [row.n, row.r, row.s, row.b, row.seq]
 
-const selectIds = async (history: History, sql: string, params: ReadonlyArray<unknown>) => {
-  const db = await createTable()
-  for (const [index, row] of history.rows.entries()) {
-    await db.query(
-      "INSERT INTO t (id, n, r, s, b, seq) VALUES ($1, $2, $3, $4, $5, $6)",
-      [index + 1, ...rowValues(row)]
+const selectIds = (history: History, sql: string, params: ReadonlyArray<unknown>) =>
+  Effect.gen(function* () {
+    const db = yield* createTable()
+    yield* Effect.forEach(
+      history.rows,
+      (row, index) =>
+        pgliteCall(() =>
+          db.query("INSERT INTO t (id, n, r, s, b, seq) VALUES ($1, $2, $3, $4, $5, $6)", [
+            index + 1,
+            ...rowValues(row)
+          ])
+        ),
+      { discard: true }
     )
-  }
-  const result = await db.query<{ id: number }>(`SELECT id FROM t WHERE ${sql} ORDER BY id`, [...params])
-  return result.rows.map((row) => row.id)
-}
+    const result = yield* pgliteCall(() =>
+      db.query<{ id: number }>(`SELECT id FROM t WHERE ${sql} ORDER BY id`, [...params])
+    )
+    return result.rows.map((row) => row.id)
+  })
 
 const rowOne: Row = { n: 1, r: 1.5, s: "alpha", b: true, seq: 1 }
 const eqOne: FilterNode = { op: "eq", field: "n", value: 1 }
@@ -409,19 +437,19 @@ oracleProperty({
   reached: (history) =>
     statesFor(history, ["compiled", "rows", "like", "empty-in", "nested"]),
   model: (history) => selectedIds(history),
-  driver: async (history, observe) => {
-    const result = compile(history.node)
-    if (!result.ok) {
-      observe("selected-ids", null)
-      return
-    }
-    const sql = rewritePlaceholders(result.where.sql)
-    try {
-      observe("selected-ids", await selectIds(history, sql, result.where.params))
-    } catch (error) {
-      observe("selected-ids", { type: "error", message: error instanceof Error ? error.message : "unknown error" })
-    }
-  },
+  driver: (history, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* compile(history.node)
+        if (!result.ok) {
+          observe("selected-ids", null)
+          return
+        }
+        const sql = rewritePlaceholders(result.where.sql)
+        const selected = yield* Effect.result(selectIds(history, sql, result.where.params))
+        observe("selected-ids", Result.isSuccess(selected) ? selected.success : selected.failure)
+      })
+    ),
   check: (_history, trace, expected) => {
     const actual = trace.find((entry) => entry.checkpoint === "selected-ids")?.value
     return differs("selected-ids", "A2", actual, expected) ?? pass

@@ -1,7 +1,6 @@
-import type { Effect } from "effect"
-import { MutableRef, Schema } from "effect"
+import { Effect, MutableRef, Schema } from "effect"
 import type { HttpClient } from "effect/http"
-import { HttpClientRequest as HCR } from "effect/http"
+import { FetchHttpClient, HttpClientRequest as HCR } from "effect/http"
 
 import type { MiraError } from "./errors.js"
 import type { ClientHandler, ExecuteFn } from "./handler.js"
@@ -97,17 +96,21 @@ export function makeBrowserAuth(
    */
   sessionMemoRef: MutableRef.MutableRef<Promise<boolean> | null> = MutableRef.make(null)
 ): BrowserAuth {
-  const checkSession = async (): Promise<boolean> => {
-    try {
-      const effect = execute<{ collection: string; record: Record<string, unknown> }>(HCR.get("/api/auth/me"))
-      await makeClientHandler(effect).raw()
-      MutableRef.set(loggedInRef, true)
-      return true
-    } catch {
-      MutableRef.set(loggedInRef, false)
-      return false
-    }
-  }
+  const checkSession = () =>
+    execute<{ collection: string; record: Record<string, unknown> }>(HCR.get("/api/auth/me")).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.map(() => {
+        MutableRef.set(loggedInRef, true)
+        return true
+      }),
+      Effect.catchCause(() =>
+        Effect.sync(() => {
+          MutableRef.set(loggedInRef, false)
+          return false
+        })
+      ),
+      Effect.runPromise
+    )
 
   return {
     isLoggedIn: () => MutableRef.get(loggedInRef),

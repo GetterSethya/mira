@@ -2,7 +2,8 @@ import type { AnyCollectionDef } from "@gettersethya/mira-collection"
 import { Bytes, Field } from "@gettersethya/mira-collection"
 import { Effect, MutableRef, Option, Schedule } from "effect"
 import type { HttpClientRequest } from "effect/http"
-import { describe, expect, it } from "vitest"
+import { describe, it } from "@effect/vitest"
+import { expect } from "vitest"
 
 import { makeCollectionClient } from "@/client/collection.js"
 import { MiraError } from "@/client/errors.js"
@@ -155,214 +156,258 @@ const filterParam = (url: string) =>
   new URL(url, "http://localhost").searchParams.get("filter") ?? ""
 
 describe("CollectionClient", () => {
-  it("getList with no options → GET /api/collections/tasks", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("getList with no options → GET /api/collections/tasks", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client.getList().raw()
-    expect(captured[0].method).toBe("GET")
-    expect(captured[0].url).toBe("/api/collections/tasks")
-  })
+      yield* Effect.promise(() => client.getList().raw())
+      expect(captured[0].method).toBe("GET")
+      expect(captured[0].url).toBe("/api/collections/tasks")
+    })
+  )
 
-  it("getList with filter, sort, cursor, limit, expand → correct query string", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("getList with filter, sort, cursor, limit, expand → correct query string", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client
-      .getList({
-        filter: (f) => f.field("completed").eq(false),
-        sort: "title",
-        order: "asc",
-        cursor: 10,
-        limit: 20
-      })
-      .raw()
+      yield* Effect.promise(() =>
+        client
+          .getList({
+            filter: (f) => f.field("completed").eq(false),
+            sort: "title",
+            order: "asc",
+            cursor: 10,
+            limit: 20
+          })
+          .raw()
+      )
 
-    expect(filterParam(captured[0].url)).toContain("completed")
-    expect(filterParam(captured[0].url)).toContain("false")
-    expect(captured[0].url).toContain("sort=title")
-    expect(captured[0].url).toContain("order=asc")
-    expect(captured[0].url).toContain("after=10")
-    expect(captured[0].url).toContain("limit=20")
-  })
+      expect(filterParam(captured[0].url)).toContain("completed")
+      expect(filterParam(captured[0].url)).toContain("false")
+      expect(captured[0].url).toContain("sort=title")
+      expect(captured[0].url).toContain("order=asc")
+      expect(captured[0].url).toContain("after=10")
+      expect(captured[0].url).toContain("limit=20")
+    })
+  )
 
-  it("cursor option serializes as ?after=", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("cursor option serializes as ?after=", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client.getList({ cursor: 42 }).raw()
-    expect(captured[0].url).toContain("after=42")
-    expect(captured[0].url).not.toContain("cursor=")
-  })
+      yield* Effect.promise(() => client.getList({ cursor: 42 }).raw())
+      expect(captured[0].url).toContain("after=42")
+      expect(captured[0].url).not.toContain("cursor=")
+    })
+  )
 
-  it("string cursor serializes without rounding", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("string cursor serializes without rounding", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client.getList({ cursor: "9007199254740993" }).raw()
-    expect(captured[0].url).toContain("after=9007199254740993")
-  })
+      yield* Effect.promise(() => client.getList({ cursor: "9007199254740993" }).raw())
+      expect(captured[0].url).toContain("after=9007199254740993")
+    })
+  )
 
-  it("getOne → correct path", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("getOne → correct path", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client.getOne("abc123").raw()
-    expect(captured[0].method).toBe("GET")
-    expect(captured[0].url).toBe("/api/collections/tasks/abc123")
-  })
+      yield* Effect.promise(() => client.getOne("abc123").raw())
+      expect(captured[0].method).toBe("GET")
+      expect(captured[0].url).toBe("/api/collections/tasks/abc123")
+    })
+  )
 
-  it("create → POST with JSON body", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+  it.effect("create → POST with JSON body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
 
-    await client.create().raw({ title: "New Task" })
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/tasks")
-  })
+      yield* Effect.promise(() => client.create().raw({ title: "New Task" }))
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/tasks")
+    })
+  )
 
-  it("createMany → POST /bulk and unwraps the records envelope", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        captured.push({ method: req.method, url: req.url })
-        return mockResponse({
-          records: [
-            { id: "1", created: "", updated: "", title: "A" },
-            { id: "2", created: "", updated: "", title: "B" }
-          ]
+  it.effect("createMany → POST /bulk and unwraps the records envelope", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
+        Effect.sync(() => {
+          captured.push({ method: req.method, url: req.url })
+          return mockResponse({
+            records: [
+              { id: "1", created: "", updated: "", title: "A" },
+              { id: "2", created: "", updated: "", title: "B" }
+            ]
+          })
         })
-      })
-    const client = makeTasksClient(execute)
+      const client = makeTasksClient(execute)
 
-    const records = await client.createMany().raw([{ title: "A" }, { title: "B" }])
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/tasks/bulk")
-    expect(records.length).toBe(2)
-    expect(records.map((r) => r.title)).toEqual(["A", "B"])
-  })
+      const records = yield* Effect.promise(() => client.createMany().raw([{ title: "A" }, { title: "B" }]))
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/tasks/bulk")
+      expect(records.length).toBe(2)
+      expect(records.map((r) => r.title)).toEqual(["A", "B"])
+    })
+  )
 
-  it("updateMany → PATCH /bulk and unwraps the records envelope", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        captured.push({ method: req.method, url: req.url })
-        return mockResponse({
-          records: [
-            { id: "1", created: "", updated: "", title: "A2" },
-            { id: "2", created: "", updated: "", title: "B2" }
-          ]
+  it.effect("updateMany → PATCH /bulk and unwraps the records envelope", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
+        Effect.sync(() => {
+          captured.push({ method: req.method, url: req.url })
+          return mockResponse({
+            records: [
+              { id: "1", created: "", updated: "", title: "A2" },
+              { id: "2", created: "", updated: "", title: "B2" }
+            ]
+          })
         })
+      const client = makeTasksClient(execute)
+
+      const records = yield* Effect.promise(() =>
+        client.updateMany().raw([
+          { id: "1", data: { title: "A2" } },
+          { id: "2", data: { title: "B2" } }
+        ])
+      )
+      expect(captured[0].method).toBe("PATCH")
+      expect(captured[0].url).toBe("/api/collections/tasks/bulk")
+      expect(records.map((r) => r.title)).toEqual(["A2", "B2"])
+    })
+  )
+
+  it.effect("deleteMany → DELETE /bulk and unwraps the ids envelope", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
+        Effect.sync(() => {
+          captured.push({ method: req.method, url: req.url })
+          return mockResponse({ ids: ["a", "b"] })
+        })
+      const client = makeTasksClient(execute)
+
+      const deleted = yield* Effect.promise(() => client.deleteMany().raw(["a", "b"]))
+      expect(captured[0].method).toBe("DELETE")
+      expect(captured[0].url).toBe("/api/collections/tasks/bulk")
+      expect(deleted).toEqual(["a", "b"])
+    })
+  )
+
+  it.effect("update → PATCH with JSON body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
+
+      yield* Effect.promise(() => client.update().raw({ id: "abc123", data: { title: "Updated" } }))
+      expect(captured[0].method).toBe("PATCH")
+      expect(captured[0].url).toBe("/api/collections/tasks/abc123")
+    })
+  )
+
+  it.effect("delete → DELETE", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeTasksClient(execute)
+
+      yield* Effect.promise(() => client.delete().raw("abc123"))
+      expect(captured[0].method).toBe("DELETE")
+      expect(captured[0].url).toBe("/api/collections/tasks/abc123")
+    })
+  )
+
+  it.effect("authWithPassword → correct endpoint and body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeAuthClient(execute)
+
+      const result = yield* Effect.promise(() => {
+        if (client.authWithPassword === undefined) {
+          throw new Error("authWithPassword should be defined when isAuth=true")
+        }
+        return client.authWithPassword().raw({ email: "test@example.com", password: "secret" })
       })
-    const client = makeTasksClient(execute)
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/users/auth-with-password")
+      if (!("token" in result)) throw new Error("Expected a token result")
+      expect(result.token).toBe("test-token")
+    })
+  )
 
-    const records = await client.updateMany().raw([
-      { id: "1", data: { title: "A2" } },
-      { id: "2", data: { title: "B2" } }
-    ])
-    expect(captured[0].method).toBe("PATCH")
-    expect(captured[0].url).toBe("/api/collections/tasks/bulk")
-    expect(records.map((r) => r.title)).toEqual(["A2", "B2"])
-  })
+  it.effect("register → POST to the collection create endpoint", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeAuthClient(execute)
 
-  it("deleteMany → DELETE /bulk and unwraps the ids envelope", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        captured.push({ method: req.method, url: req.url })
-        return mockResponse({ ids: ["a", "b"] })
+      yield* Effect.promise(() => {
+        if (client.register === undefined) {
+          throw new Error("register should be defined when isAuth=true")
+        }
+        return client
+          .register()
+          .raw({ name: "New User", email: "a@b.com", password: "secret", passwordConfirm: "secret" })
       })
-    const client = makeTasksClient(execute)
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/users")
+    })
+  )
 
-    const deleted = await client.deleteMany().raw(["a", "b"])
-    expect(captured[0].method).toBe("DELETE")
-    expect(captured[0].url).toBe("/api/collections/tasks/bulk")
-    expect(deleted).toEqual(["a", "b"])
-  })
+  it.effect("requestEmailChange → POST to the request endpoint", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const client = makeAuthClient(execute)
 
-  it("update → PATCH with JSON body", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+      yield* Effect.promise(() => {
+        if (client.requestEmailChange === undefined) {
+          throw new Error("requestEmailChange should be defined when isAuth=true")
+        }
+        return client.requestEmailChange().raw({ newEmail: "new@example.com", oldPassword: "secret" })
+      })
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/users/request-email-change")
+    })
+  )
 
-    await client.update().raw({ id: "abc123", data: { title: "Updated" } })
-    expect(captured[0].method).toBe("PATCH")
-    expect(captured[0].url).toBe("/api/collections/tasks/abc123")
-  })
+  it.effect("confirmEmailChange → POST to the confirm endpoint and clears the session", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute = makeTestExecute(captured)
+      const authTokenRef = MutableRef.make<string | null>("token")
+      const client = makeAuthClient(execute, authTokenRef)
 
-  it("delete → DELETE", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeTasksClient(execute)
+      yield* Effect.promise(() => {
+        if (client.confirmEmailChange === undefined) {
+          throw new Error("confirmEmailChange should be defined when isAuth=true")
+        }
+        return client.confirmEmailChange().raw({ token: "confirm-token" })
+      })
+      expect(captured[0].method).toBe("POST")
+      expect(captured[0].url).toBe("/api/collections/users/confirm-email-change")
+      expect(MutableRef.get(authTokenRef)).toBeNull()
+    })
+  )
 
-    await client.delete().raw("abc123")
-    expect(captured[0].method).toBe("DELETE")
-    expect(captured[0].url).toBe("/api/collections/tasks/abc123")
-  })
-
-  it("authWithPassword → correct endpoint and body", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeAuthClient(execute)
-
-    if (client.authWithPassword === undefined) {
-      throw new Error("authWithPassword should be defined when isAuth=true")
-    }
-    const result = await client.authWithPassword().raw({ email: "test@example.com", password: "secret" })
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/users/auth-with-password")
-    if (!("token" in result)) throw new Error("Expected a token result")
-    expect(result.token).toBe("test-token")
-  })
-
-  it("register → POST to the collection create endpoint", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeAuthClient(execute)
-
-    if (client.register === undefined) {
-      throw new Error("register should be defined when isAuth=true")
-    }
-    await client.register().raw({ name: "New User", email: "a@b.com", password: "secret", passwordConfirm: "secret" })
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/users")
-  })
-
-  it("requestEmailChange → POST to the request endpoint", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const client = makeAuthClient(execute)
-
-    if (client.requestEmailChange === undefined) {
-      throw new Error("requestEmailChange should be defined when isAuth=true")
-    }
-    await client.requestEmailChange().raw({ newEmail: "new@example.com", oldPassword: "secret" })
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/users/request-email-change")
-  })
-
-  it("confirmEmailChange → POST to the confirm endpoint and clears the session", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute = makeTestExecute(captured)
-    const authTokenRef = MutableRef.make<string | null>("token")
-    const client = makeAuthClient(execute, authTokenRef)
-
-    if (client.confirmEmailChange === undefined) {
-      throw new Error("confirmEmailChange should be defined when isAuth=true")
-    }
-    await client.confirmEmailChange().raw({ token: "confirm-token" })
-    expect(captured[0].method).toBe("POST")
-    expect(captured[0].url).toBe("/api/collections/users/confirm-email-change")
-    expect(MutableRef.get(authTokenRef)).toBeNull()
-  })
-
-  it("register is undefined on non-auth collections", async () => {
+  it("register is undefined on non-auth collections", () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
     const client = makeTasksClient(execute)
@@ -370,32 +415,40 @@ describe("CollectionClient", () => {
     expect("register" in client).toBe(false)
   })
 
-  it("me → GET /api/auth/me and unwraps the envelope to the record", async () => {
-    const captured: Array<{ method: string; url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        captured.push({ method: req.method, url: req.url })
-        return mockResponse({ collection: "users", record: { id: "1", created: "", updated: "", name: "Budi" } })
+  it.effect("me → GET /api/auth/me and unwraps the envelope to the record", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
+        Effect.sync(() => {
+          captured.push({ method: req.method, url: req.url })
+          return mockResponse({ collection: "users", record: { id: "1", created: "", updated: "", name: "Budi" } })
+        })
+      const client = makeAuthClient(execute)
+
+      const record = yield* Effect.promise(() => {
+        if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
+        return client.me().raw()
       })
-    const client = makeAuthClient(execute)
+      expect(captured[0].method).toBe("GET")
+      expect(captured[0].url).toBe("/api/auth/me")
+      expect(record).toEqual({ id: "1", created: "", updated: "", name: "Budi" })
+    })
+  )
 
-    if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
-    const record = await client.me().raw()
-    expect(captured[0].method).toBe("GET")
-    expect(captured[0].url).toBe("/api/auth/me")
-    expect(record).toEqual({ id: "1", created: "", updated: "", name: "Budi" })
-  })
+  it.effect("me → rejects with 401 MiraError when the token belongs to another collection", () =>
+    Effect.gen(function* () {
+      const execute: ExecuteFn = (_req: HttpClientRequest.HttpClientRequest) =>
+        Effect.succeed(mockResponse({ collection: "_superadmin", record: { id: "1", created: "", updated: "" } }))
+      const client = makeAuthClient(execute)
 
-  it("me → rejects with 401 MiraError when the token belongs to another collection", async () => {
-    const execute: ExecuteFn = (_req: HttpClientRequest.HttpClientRequest) =>
-      Effect.succeed(mockResponse({ collection: "_superadmin", record: { id: "1", created: "", updated: "" } }))
-    const client = makeAuthClient(execute)
+      yield* Effect.promise(() => {
+        if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
+        return expect(client.me().raw()).rejects.toMatchObject({ status: 401 })
+      })
+    })
+  )
 
-    if (client.me === undefined) throw new Error("me should be defined when isAuth=true")
-    await expect(client.me().raw()).rejects.toMatchObject({ status: 401 })
-  })
-
-  it("me is undefined on non-auth collections", async () => {
+  it("me is undefined on non-auth collections", () => {
     const captured: Array<{ method: string; url: string }> = []
     const execute = makeTestExecute(captured)
     const client = makeTasksClient(execute)
@@ -403,34 +456,40 @@ describe("CollectionClient", () => {
     expect("me" in client).toBe(false)
   })
 
-  it("create with Blob value → uses FormData body", async () => {
-    const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
-    const execute = makeBodyCapturingExecute(captured)
-    const client = makeFileClient(execute)
+  it.effect("create with Blob value → uses FormData body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
+      const execute = makeBodyCapturingExecute(captured)
+      const client = makeFileClient(execute)
 
-    const blob = new Blob(["data"], { type: "text/plain" })
-    await client.create().raw({ label: "test", attachment: blob })
-    expect(captured[0].bodyIsFormData).toBe(true)
-  })
+      const blob = new Blob(["data"], { type: "text/plain" })
+      yield* Effect.promise(() => client.create().raw({ label: "test", attachment: blob }))
+      expect(captured[0].bodyIsFormData).toBe(true)
+    })
+  )
 
-  it("create with no Blob → uses JSON body", async () => {
-    const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
-    const execute = makeBodyCapturingExecute(captured)
-    const client = makeFileClient(execute)
+  it.effect("create with no Blob → uses JSON body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
+      const execute = makeBodyCapturingExecute(captured)
+      const client = makeFileClient(execute)
 
-    await client.create().raw({ label: "test", attachment: "existing-file.png" })
-    expect(captured[0].bodyIsFormData).toBe(false)
-  })
+      yield* Effect.promise(() => client.create().raw({ label: "test", attachment: "existing-file.png" }))
+      expect(captured[0].bodyIsFormData).toBe(false)
+    })
+  )
 
-  it("update with Blob value → uses FormData body", async () => {
-    const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
-    const execute = makeBodyCapturingExecute(captured)
-    const client = makeFileClient(execute)
+  it.effect("update with Blob value → uses FormData body", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ method: string; url: string; bodyIsFormData: boolean }> = []
+      const execute = makeBodyCapturingExecute(captured)
+      const client = makeFileClient(execute)
 
-    const blob = new Blob(["new content"], { type: "text/plain" })
-    await client.update().raw({ id: "abc123", data: { attachment: blob } })
-    expect(captured[0].bodyIsFormData).toBe(true)
-  })
+      const blob = new Blob(["new content"], { type: "text/plain" })
+      yield* Effect.promise(() => client.update().raw({ id: "abc123", data: { attachment: blob } }))
+      expect(captured[0].bodyIsFormData).toBe(true)
+    })
+  )
 })
 
 describe("getFirstOrNone", () => {
@@ -448,71 +507,91 @@ describe("getFirstOrNone", () => {
     })
   }
 
-  it("returns Option.Some when an item matches the filter", async () => {
-    const record = { id: "1", seqId: 1, created: "", updated: "", title: "Hello", completed: false }
-    const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: [record], nextCursor: null }))
+  it.effect("returns Option.Some when an item matches the filter", () =>
+    Effect.gen(function* () {
+      const record = { id: "1", seqId: 1, created: "", updated: "", title: "Hello", completed: false }
+      const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: [record], nextCursor: null }))
 
-    const result = await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(false))
-      .raw()
+      const result = yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFirstOrNone((f) => f.field("completed").eq(false))
+          .raw()
+      )
 
-    expect(Option.isSome(result)).toBe(true)
-    if (Option.isSome(result)) expect(result.value).toEqual(record)
-  })
+      expect(Option.isSome(result)).toBe(true)
+      if (Option.isSome(result)) expect(result.value).toEqual(record)
+    })
+  )
 
-  it("returns Option.None when no item matches", async () => {
-    const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+  it.effect("returns Option.None when no item matches", () =>
+    Effect.gen(function* () {
+      const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: [], nextCursor: null }))
 
-    const result = await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(true))
-      .raw()
+      const result = yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFirstOrNone((f) => f.field("completed").eq(true))
+          .raw()
+      )
 
-    expect(Option.isNone(result)).toBe(true)
-  })
+      expect(Option.isNone(result)).toBe(true)
+    })
+  )
 
-  it("always sends limit=1 regardless of other options", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("always sends limit=1 regardless of other options", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(false), { sort: "title" })
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFirstOrNone((f) => f.field("completed").eq(false), { sort: "title" })
+          .raw()
+      )
 
-    expect(captured[0].url).toContain("limit=1")
-  })
+      expect(captured[0].url).toContain("limit=1")
+    })
+  )
 
-  it("sends filter in query string", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("sends filter in query string", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(false))
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFirstOrNone((f) => f.field("completed").eq(false))
+          .raw()
+      )
 
-    expect(filterParam(captured[0].url)).toContain("completed")
-    expect(filterParam(captured[0].url)).toContain("false")
-  })
+      expect(filterParam(captured[0].url)).toContain("completed")
+      expect(filterParam(captured[0].url)).toContain("false")
+    })
+  )
 
-  it("passes sort and order options through", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("passes sort and order options through", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getFirstOrNone((f) => f.field("completed").eq(false), { sort: "title", order: "desc" })
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFirstOrNone((f) => f.field("completed").eq(false), { sort: "title", order: "desc" })
+          .raw()
+      )
 
-    expect(captured[0].url).toContain("sort=title")
-    expect(captured[0].url).toContain("order=desc")
-  })
+      expect(captured[0].url).toContain("sort=title")
+      expect(captured[0].url).toContain("order=desc")
+    })
+  )
 })
 
 describe("getFullList", () => {
@@ -530,67 +609,79 @@ describe("getFullList", () => {
     })
   }
 
-  it("defaults to limit=1000", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("defaults to limit=1000", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute).getFullList().raw()
-    expect(captured[0].url).toContain("limit=1000")
-  })
+      yield* Effect.promise(() => makeClient(execute).getFullList().raw())
+      expect(captured[0].url).toContain("limit=1000")
+    })
+  )
 
-  it("custom limit overrides default", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("custom limit overrides default", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute).getFullList({ limit: 500 }).raw()
-    expect(captured[0].url).toContain("limit=500")
-    expect(captured[0].url).not.toContain("limit=1000")
-  })
+      yield* Effect.promise(() => makeClient(execute).getFullList({ limit: 500 }).raw())
+      expect(captured[0].url).toContain("limit=500")
+      expect(captured[0].url).not.toContain("limit=1000")
+    })
+  )
 
-  it("returns a flat array unwrapped from the items envelope", async () => {
-    const records = [
-      { id: "1", seqId: 1, created: "", updated: "", title: "A", completed: false },
-      { id: "2", seqId: 2, created: "", updated: "", title: "B", completed: true }
-    ]
-    const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: records, nextCursor: null }))
+  it.effect("returns a flat array unwrapped from the items envelope", () =>
+    Effect.gen(function* () {
+      const records = [
+        { id: "1", seqId: 1, created: "", updated: "", title: "A", completed: false },
+        { id: "2", seqId: 2, created: "", updated: "", title: "B", completed: true }
+      ]
+      const execute: ExecuteFn = () => Effect.succeed(mockResponse({ items: records, nextCursor: null }))
 
-    const result = await makeClient(execute).getFullList().raw()
-    expect(result).toEqual(records)
-  })
+      const result = yield* Effect.promise(() => makeClient(execute).getFullList().raw())
+      expect(result).toEqual(records)
+    })
+  )
 
-  it("never sends a cursor param", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("never sends a cursor param", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute).getFullList().raw()
-    expect(captured[0].url).not.toContain("after=")
-  })
+      yield* Effect.promise(() => makeClient(execute).getFullList().raw())
+      expect(captured[0].url).not.toContain("after=")
+    })
+  )
 
-  it("passes filter, sort, and order through", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("passes filter, sort, and order through", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getFullList({ filter: (f) => f.field("completed").eq(true), sort: "title", order: "asc" })
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getFullList({ filter: (f) => f.field("completed").eq(true), sort: "title", order: "asc" })
+          .raw()
+      )
 
-    expect(filterParam(captured[0].url)).toContain("completed")
-    expect(filterParam(captured[0].url)).toContain("true")
-    expect(captured[0].url).toContain("sort=title")
-    expect(captured[0].url).toContain("order=asc")
-  })
+      expect(filterParam(captured[0].url)).toContain("completed")
+      expect(filterParam(captured[0].url)).toContain("true")
+      expect(captured[0].url).toContain("sort=title")
+      expect(captured[0].url).toContain("order=asc")
+    })
+  )
 })
 
 describe("retryOptions", () => {
@@ -630,100 +721,134 @@ describe("retryOptions", () => {
 
   const retrySchedule = Schedule.recurs(2)
 
-  it("getList retries on failure and succeeds", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    await makeClient(execute)
-      .getList({ retryOptions: { schedule: retrySchedule } })
-      .raw()
-    expect(callsMade()).toBe(3)
-  })
+  it.effect("getList retries on failure and succeeds", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getList({ retryOptions: { schedule: retrySchedule } })
+          .raw()
+      )
+      expect(callsMade()).toBe(3)
+    })
+  )
 
-  it("does not retry HTTP 500", async () => {
-    let calls = 0
-    const execute: ExecuteFn = () =>
-      Effect.gen(function* () {
-        calls++
-        return yield* new MiraError({ status: 500, body: { error: "internal" } })
+  it.effect("does not retry HTTP 500", () =>
+    Effect.gen(function* () {
+      let calls = 0
+      const execute: ExecuteFn = () =>
+        Effect.gen(function* () {
+          calls++
+          return yield* new MiraError({ status: 500, body: { error: "internal" } })
+        })
+
+      yield* Effect.promise(() =>
+        expect(
+          makeClient(execute)
+            .getOne("1", { retryOptions: { schedule: retrySchedule } })
+            .raw()
+        ).rejects.toBeInstanceOf(MiraError)
+      )
+      expect(calls).toBe(1)
+    })
+  )
+
+  it.effect("getOne retries on failure and succeeds", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getOne("1", { retryOptions: { schedule: retrySchedule } })
+          .raw()
+      )
+      expect(callsMade()).toBe(3)
+    })
+  )
+
+  it.effect("create retries on failure via defaultRetryOptions", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      yield* Effect.promise(() => makeClient(execute, { schedule: retrySchedule }).create().raw({ title: "t" }))
+      expect(callsMade()).toBe(3)
+    })
+  )
+
+  it.effect("update retries on failure via defaultRetryOptions", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      yield* Effect.promise(() =>
+        makeClient(execute, { schedule: retrySchedule })
+          .update()
+          .raw({ id: "1", data: { title: "t" } })
+      )
+      expect(callsMade()).toBe(3)
+    })
+  )
+
+  it.effect("delete retries on failure via defaultRetryOptions", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      yield* Effect.promise(() => makeClient(execute, { schedule: retrySchedule }).delete().raw("1"))
+      expect(callsMade()).toBe(3)
+    })
+  )
+
+  it.effect("authWithPassword retries on failure via defaultRetryOptions", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      const client = makeAuthClient(execute, null, { schedule: retrySchedule })
+      yield* Effect.promise(() => {
+        if (client.authWithPassword === undefined) {
+          throw new Error("authWithPassword should be defined when isAuth=true")
+        }
+        return client.authWithPassword().raw({ email: "u@test.com", password: "pass" })
       })
+      expect(callsMade()).toBe(3)
+    })
+  )
 
-    await expect(
-      makeClient(execute)
-        .getOne("1", { retryOptions: { schedule: retrySchedule } })
-        .raw()
-    ).rejects.toBeInstanceOf(MiraError)
-    expect(calls).toBe(1)
-  })
+  it.effect("propagates error once the retry schedule is exhausted", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(Infinity)
+      yield* Effect.promise(() =>
+        expect(
+          makeClient(execute)
+            .getOne("1", { retryOptions: { schedule: retrySchedule } })
+            .raw()
+        ).rejects.toBeInstanceOf(MiraError)
+      )
+      expect(callsMade()).toBe(3)
+    })
+  )
 
-  it("getOne retries on failure and succeeds", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    await makeClient(execute)
-      .getOne("1", { retryOptions: { schedule: retrySchedule } })
-      .raw()
-    expect(callsMade()).toBe(3)
-  })
+  it.effect("without retryOptions failure propagates on the first attempt with no retry", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(Infinity)
+      yield* Effect.promise(() => expect(makeClient(execute).getOne("1").raw()).rejects.toBeInstanceOf(MiraError))
+      expect(callsMade()).toBe(1)
+    })
+  )
 
-  it("create retries on failure via defaultRetryOptions", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    await makeClient(execute, { schedule: retrySchedule }).create().raw({ title: "t" })
-    expect(callsMade()).toBe(3)
-  })
+  it.effect("defaultRetryOptions applies when no method-level retryOptions is given", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(2)
+      const client = makeTasksClient(execute, { schedule: retrySchedule })
+      yield* Effect.promise(() => client.getOne("1").raw())
+      expect(callsMade()).toBe(3)
+    })
+  )
 
-  it("update retries on failure via defaultRetryOptions", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    await makeClient(execute, { schedule: retrySchedule })
-      .update()
-      .raw({ id: "1", data: { title: "t" } })
-    expect(callsMade()).toBe(3)
-  })
-
-  it("delete retries on failure via defaultRetryOptions", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    await makeClient(execute, { schedule: retrySchedule }).delete().raw("1")
-    expect(callsMade()).toBe(3)
-  })
-
-  it("authWithPassword retries on failure via defaultRetryOptions", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    const client = makeAuthClient(execute, null, { schedule: retrySchedule })
-    if (client.authWithPassword === undefined) {
-      throw new Error("authWithPassword should be defined when isAuth=true")
-    }
-    await client.authWithPassword().raw({ email: "u@test.com", password: "pass" })
-    expect(callsMade()).toBe(3)
-  })
-
-  it("propagates error once the retry schedule is exhausted", async () => {
-    const { callsMade, execute } = makeRetryExecute(Infinity)
-    await expect(
-      makeClient(execute)
-        .getOne("1", { retryOptions: { schedule: retrySchedule } })
-        .raw()
-    ).rejects.toBeInstanceOf(MiraError)
-    expect(callsMade()).toBe(3)
-  })
-
-  it("without retryOptions failure propagates on the first attempt with no retry", async () => {
-    const { callsMade, execute } = makeRetryExecute(Infinity)
-    await expect(makeClient(execute).getOne("1").raw()).rejects.toBeInstanceOf(MiraError)
-    expect(callsMade()).toBe(1)
-  })
-
-  it("defaultRetryOptions applies when no method-level retryOptions is given", async () => {
-    const { callsMade, execute } = makeRetryExecute(2)
-    const client = makeTasksClient(execute, { schedule: retrySchedule })
-    await client.getOne("1").raw()
-    expect(callsMade()).toBe(3)
-  })
-
-  it("method-level retryOptions.schedule overrides defaultRetryOptions for queries", async () => {
-    const { callsMade, execute } = makeRetryExecute(1)
-    const client = makeTasksClient(execute, { schedule: Schedule.recurs(5) })
-    await client.getOne("1", { retryOptions: { schedule: Schedule.recurs(1) } }).raw()
-    expect(callsMade()).toBe(2)
-  })
+  it.effect("method-level retryOptions.schedule overrides defaultRetryOptions for queries", () =>
+    Effect.gen(function* () {
+      const { callsMade, execute } = makeRetryExecute(1)
+      const client = makeTasksClient(execute, { schedule: Schedule.recurs(5) })
+      yield* Effect.promise(() => client.getOne("1", { retryOptions: { schedule: Schedule.recurs(1) } }).raw())
+      expect(callsMade()).toBe(2)
+    })
+  )
 })
 
-describe("literalText field — filter builder", () => {
+describe("literalText field - filter builder", () => {
   const LiteralCollection: AnyCollectionDef = {
     name: "roles",
     fields: {
@@ -752,38 +877,46 @@ describe("literalText field — filter builder", () => {
     })
   }
 
-  it("filter builder eq on literalText compiles correctly", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("filter builder eq on literalText compiles correctly", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getList({
-        filter: (f) => f.field("role").eq("admin")
-      })
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getList({
+            filter: (f) => f.field("role").eq("admin")
+          })
+          .raw()
+      )
 
-    expect(filterParam(captured[0].url)).toContain("role")
-    expect(filterParam(captured[0].url)).toContain("admin")
-  })
+      expect(filterParam(captured[0].url)).toContain("role")
+      expect(filterParam(captured[0].url)).toContain("admin")
+    })
+  )
 
-  it("filter builder in on literalText compiles correctly", async () => {
-    const captured: Array<{ url: string }> = []
-    const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
-      captured.push({ url: req.url })
-      return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
-    }
+  it.effect("filter builder in on literalText compiles correctly", () =>
+    Effect.gen(function* () {
+      const captured: Array<{ url: string }> = []
+      const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) => {
+        captured.push({ url: req.url })
+        return Effect.succeed(mockResponse({ items: [], nextCursor: null }))
+      }
 
-    await makeClient(execute)
-      .getList({
-        filter: (f) => f.field("role").in(["admin", "agent"])
-      })
-      .raw()
+      yield* Effect.promise(() =>
+        makeClient(execute)
+          .getList({
+            filter: (f) => f.field("role").in(["admin", "agent"])
+          })
+          .raw()
+      )
 
-    expect(filterParam(captured[0].url)).toContain("role")
-    expect(filterParam(captured[0].url)).toContain("admin")
-    expect(filterParam(captured[0].url)).toContain("agent")
-  })
+      expect(filterParam(captured[0].url)).toContain("role")
+      expect(filterParam(captured[0].url)).toContain("admin")
+      expect(filterParam(captured[0].url)).toContain("agent")
+    })
+  )
 })

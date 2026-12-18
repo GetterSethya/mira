@@ -243,6 +243,13 @@ const startServer = (spec: CellSpec, directory: string, port: number, databaseNa
   return { child, baseUrl: `http://127.0.0.1:${port}`, logs: () => output }
 }
 
+const isTransientProbeError = (error: unknown) =>
+  error instanceof TypeError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "TimeoutError" || error.name === "AbortError"))
+
 const waitForReady = async (server: RunningServer) => {
   const deadline = performance.now() + 30_000
   while (performance.now() < deadline) {
@@ -257,8 +264,8 @@ const waitForReady = async (server: RunningServer) => {
         await response.arrayBuffer()
         return
       }
-    } catch {
-      // Still booting.
+    } catch (error) {
+      if (!isTransientProbeError(error)) throw error
     }
     await sleep(5)
   }
@@ -269,8 +276,8 @@ const stopServer = async (server: RunningServer) => {
   if (server.child.exitCode !== null) return
   try {
     await fetch(`${server.baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch {
-    // Server may already be gone.
+  } catch (error) {
+    if (!isTransientProbeError(error)) throw error
   }
   const deadline = performance.now() + 5_000
   while (server.child.exitCode === null && performance.now() < deadline) await sleep(20)
@@ -507,12 +514,13 @@ const runOpenLoop = async (
     inFlight += 1
     const title = `open-${String(spec.synchronous)}-${String(spec.batch)}-${rate}-${index}`
     pending.push(
-      fetch(`${baseUrl}/api/collections/posts`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: encodeCreatePost({ title, body: BODY, published: false })
-      })
-        .then(async (response) => {
+      (async () => {
+        try {
+          const response = await fetch(`${baseUrl}/api/collections/posts`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeCreatePost({ title, body: BODY, published: false })
+          })
           // Read the body so a 503 can be attributed to `batch_unavailable`
           // (queue full / closed) rather than another failure mode.
           const text = await response.text()
@@ -529,16 +537,15 @@ const runOpenLoop = async (
               otherErrors += 1
             }
           }
-        })
-        .catch(() => {
+        } catch {
           latencies.push(performance.now() - scheduledAt)
           statuses["network_error"] = (statuses["network_error"] ?? 0) + 1
           failures += 1
           otherErrors += 1
-        })
-        .finally(() => {
+        } finally {
           inFlight -= 1
-        })
+        }
+      })()
     )
   }
 
@@ -631,8 +638,8 @@ const runCell = async (spec: CellSpec): Promise<CellOutcome> => {
     await stopServer(server)
     try {
       rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    } catch {
-      // Windows may hold a handle briefly after the child exits.
+    } catch (error) {
+      console.warn(`audit temp cleanup failed: ${String(error)}`)
     }
   }
 }
@@ -1291,8 +1298,8 @@ const main = async () => {
                 await stopServer(server)
                 try {
                   rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-                } catch {
-                  // Windows may hold a handle briefly.
+                } catch (error) {
+                  console.warn(`audit temp cleanup failed: ${String(error)}`)
                 }
               }
             }

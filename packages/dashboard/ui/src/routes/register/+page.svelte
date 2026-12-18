@@ -15,7 +15,6 @@
   import { Spinner } from "$lib/components/ui/spinner"
 
   const token = $derived(page.url.searchParams.get("token") ?? "")
-  let error = $state("")
 
   type RegisterMutationArgs = {
     name: string
@@ -104,10 +103,6 @@
             </Field.Field>
           {/snippet}
         </form.Field>
-
-        {#if error}
-          <p class="text-sm text-destructive">{error}</p>
-        {/if}
 
         <Button type="submit" disabled={form.state.isSubmitting}>
           {#if form.state.isSubmitting}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query"
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query"
   import { page } from "$app/state"
   import { goto } from "$app/navigation"
   import { resolve } from "$app/paths"
@@ -31,7 +31,6 @@
   import { toast } from "svelte-sonner"
   import { Spinner } from "$lib/components/ui/spinner"
   import { Skeleton } from "$lib/components/ui/skeleton/index.js"
-  import { recordFormStore } from "$lib/stores/record-form-store.svelte"
   import { SvelteSet } from "svelte/reactivity"
   import {
     IconAlertTriangle,
@@ -299,6 +298,25 @@
 
   const queryClient = useQueryClient()
 
+  const saveRecordMutation = createMutation(() => ({
+    mutationFn: async (data: FormData | Record<string, unknown>) => {
+      if (id !== null) {
+        await api.update(id, data)
+        return "updated" as const
+      }
+      await api.create(data)
+      return "created" as const
+    },
+    onSuccess: async (kind) => {
+      toast.success(kind === "updated" ? "Record saved" : "Record created")
+      await queryClient.invalidateQueries({ queryKey: api.invalidationKey() })
+      resetToList()
+    },
+    onError: () => {
+      toast.error(id !== null ? "Failed to save record" : "Failed to create record")
+    }
+  }))
+
   function closeSheet() {
     const searchParams = page.url.searchParams
     searchParams.delete("open")
@@ -377,17 +395,9 @@
 
   async function handleSubmit(data: FormData | Record<string, unknown>) {
     try {
-      if (id !== null) {
-        await api.update(id, data)
-        toast.success("Record saved")
-      } else {
-        await api.create(data)
-        toast.success("Record created")
-      }
-      await queryClient.invalidateQueries({ queryKey: api.invalidationKey() })
-      resetToList()
-    } catch {
-      toast.error(id !== null ? "Failed to save record" : "Failed to create record")
+      await saveRecordMutation.mutateAsync(data)
+    } catch (error) {
+      console.warn("Record form submission failed:", String(error))
     }
   }
 
@@ -755,9 +765,9 @@
     {/if}
 
     <Sheet.Footer class="bg-card sticky bottom-0 z-30 flex flex-row border-t">
-      <Button class="!h-11 flex-1" variant="outline" onclick={closeSheet} disabled={recordFormStore.isLoading}>Cancel</Button>
-      <Button type="submit" class="bg-foreground text-background hover:bg-foreground/90 !h-11 flex-1" form="record-form" disabled={(id !== null && !editRecord) || recordFormStore.isLoading}>
-        {#if recordFormStore.isLoading}
+      <Button class="!h-11 flex-1" variant="outline" onclick={closeSheet} disabled={saveRecordMutation.isPending}>Cancel</Button>
+      <Button type="submit" class="bg-foreground text-background hover:bg-foreground/90 !h-11 flex-1" form="record-form" disabled={(id !== null && !editRecord) || saveRecordMutation.isPending}>
+        {#if saveRecordMutation.isPending}
           <Spinner />
         {/if}
         {id ? "Save changes" : "Create record"}

@@ -18,7 +18,7 @@
 
 import { SqlClient } from "effect/sql"
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Effect, Layer, References, Schema } from "effect"
+import { Cause, Effect, Layer, References, Schema } from "effect"
 import { BaseCollection, Field } from "@gettersethya/mira-client"
 import { defineRule, applyRulesToCollections } from "@/app/index.js"
 import { Dialect } from "@/dialect/dialect.js"
@@ -159,7 +159,13 @@ const program = Effect.gen(function* () {
 // Launch the demo against the in-memory SQLite layer
 // ---------------------------------------------------------------------------
 
-Effect.runPromise(program.pipe(Effect.provide(appLayer))).catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+await program.pipe(
+  Effect.provide(appLayer),
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.squash(cause))
+      process.exit(1)
+    })
+  ),
+  Effect.runPromise
+)

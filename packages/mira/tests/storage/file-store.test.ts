@@ -3,8 +3,8 @@ import { Effect, Result, Stream } from "effect"
 
 import { DEFAULT_BROWSER_MAX_STORE_BYTES } from "@/browser/config.js"
 import { CONTENT_OVERHEAD_BYTES, DEFAULT_MAX_FILE_SIZE } from "@/http/files.js"
-import type { DirectoryNode, FileNode, FileTree, FileWriter } from "@/storage/file-store.js"
-import { makeBrowserFileStore } from "@/storage/file-store.js"
+import type { DirectoryNode, FileNode, FileTree } from "@/storage/file-store.js"
+import { FileTreeIOError, makeBrowserFileStore } from "@/storage/file-store.js"
 import { FileStorageError, FileStorageNotFound } from "@/storage/storage.js"
 import { makeMemoryFileTree } from "@/storage/memory-tree.js"
 
@@ -40,47 +40,45 @@ const makeRecordingTree = (): RecordingTree => {
 
   const childPath = (base: string, name: string) => (base === "" ? name : `${base}/${name}`)
 
+  const injected = (operation: FailOperation, cause: unknown) =>
+    Effect.fail(new FileTreeIOError({ operation, cause }))
+
   const wrapFile = (node: FileNode): FileNode => ({
-    size: () => (fail === "size" ? Promise.reject(ioError()) : node.size()),
-    read: () => (fail === "read" ? Promise.reject(ioError()) : node.read()),
-    openWriter: async (): Promise<FileWriter> => {
-      const writer = await node.openWriter()
-      return {
-        write: (chunk) => (fail === "write" ? Promise.reject(quotaError()) : writer.write(chunk)),
-        close: () => writer.close(),
-        abort: () => writer.abort()
-      }
-    },
-    delete: () => (fail === "delete" ? Promise.reject(ioError()) : node.delete())
+    size: () => (fail === "size" ? injected("size", ioError()) : node.size()),
+    read: () => (fail === "read" ? injected("read", ioError()) : node.read()),
+    openWriter: () =>
+      Effect.gen(function* () {
+        const writer = yield* node.openWriter()
+        return {
+          write: (chunk: Uint8Array) =>
+            fail === "write" ? injected("write", quotaError()) : writer.write(chunk),
+          close: () => writer.close(),
+          abort: () => writer.abort()
+        }
+      }),
+    delete: () => (fail === "delete" ? injected("delete", ioError()) : node.delete())
   })
 
   const wrapDirectory = (node: DirectoryNode, path: string): DirectoryNode => ({
-    directory: async (name, create) => {
-      if (fail === "directory") throw ioError()
+    directory: (name, create) => {
+      if (fail === "directory") return injected("directory", ioError())
       const child = childPath(path, name)
       if (create) created.push(child)
-      return wrapDirectory(await node.directory(name, create), child)
+      return Effect.map(node.directory(name, create), (next) => wrapDirectory(next, child))
     },
-    file: async (name, create) => {
-      if (fail === "file") throw ioError()
-      return wrapFile(await node.file(name, create))
-    },
-    remove: async (name, recursive) => {
-      if (fail === "remove") throw ioError()
-      return node.remove(name, recursive)
-    },
-    async *entries() {
-      if (fail === "entries") throw ioError()
-      for await (const entry of node.entries()) yield entry
-    }
+    file: (name, create) =>
+      fail === "file" ? injected("file", ioError()) : Effect.map(node.file(name, create), wrapFile),
+    remove: (name, recursive) =>
+      fail === "remove" ? injected("remove", ioError()) : node.remove(name, recursive),
+    entries: () => (fail === "entries" ? injected("entries", ioError()) : node.entries())
   })
 
   const tree: FileTree = {
-    root: async () => {
-      if (fail === "root") throw ioError()
-      return wrapDirectory(await inner.root(), "")
-    },
-    quota: async () => quota
+    root: () =>
+      fail === "root"
+        ? injected("root", ioError())
+        : Effect.map(inner.root(), (root) => wrapDirectory(root, "")),
+    quota: () => Effect.succeed(quota)
   }
 
   return {
@@ -95,15 +93,15 @@ const makeRecordingTree = (): RecordingTree => {
   }
 }
 
-const failureTag = (result: Result.Result<unknown, unknown>): string => {
-  if (Result.isFailure(result)) {
-    if (typeof result.failure === "object" && result.failure !== null) {
-      const tag = Reflect.get(result.failure, "_tag")
-      if (typeof tag === "string") return tag
-    }
-    return "unknown"
-  }
-  return "success"
+const tagOf = (failure: unknown) => {
+  if (typeof failure !== "object" || failure === null) return undefined
+  const tag = Reflect.get(failure, "_tag")
+  return typeof tag === "string" ? tag : undefined
+}
+
+const failureTag = (result: Result.Result<unknown, unknown>) => {
+  if (Result.isSuccess(result)) return "success"
+  return tagOf(result.failure) ?? "unknown"
 }
 
 const failureQuota = (result: Result.Result<unknown, unknown>): boolean => {

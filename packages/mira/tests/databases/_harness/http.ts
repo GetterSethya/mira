@@ -244,7 +244,7 @@ const json = <S extends Schema.ConstraintCodec<unknown>, E>(
   schema: S
 ) => HttpIncomingMessage.schemaBodyJson(schema)(res)
 
-const realDelay = (millis: number) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, millis)))
+const realDelay = (millis: number) => Effect.sleep(`${millis} millis`)
 
 const noCtx: RequestCtx = { headers: {}, query: {} }
 const adminCtx: RequestCtx = { headers: {}, query: {}, admin: true }
@@ -571,7 +571,7 @@ describeE2E("PostgreSQL HTTP behavior", () => {
     120_000
   )
 
-  it.effect(
+  it.live(
     "boots internal stores and round-trips cron state through _config",
     () =>
       Effect.scoped(

@@ -10,7 +10,9 @@
  * library, so the module also type-checks in the Node project that pulls it in
  * through the browser eviction tests. The Chrome smoke exercises the real API.
  */
-import type { PgliteIdbPort } from "@/storage/pglite-idb.js"
+import { Effect } from "effect"
+
+import { PgliteIdbError, type PgliteIdbPort } from "@/storage/pglite-idb.js"
 
 interface IdbRequest<T> {
   onsuccess: (() => void) | null
@@ -57,86 +59,173 @@ const indexedDb = (): IdbFactory => {
   return value
 }
 
-const openExisting = (name: string): Promise<IdbDatabase | undefined> =>
-  new Promise((resolve, reject) => {
-    let settled = false
-    let upgradeStarted = false
-    const request = indexedDb().open(name)
-    request.onupgradeneeded = () => {
-      upgradeStarted = true
-      const transaction = request.transaction
-      if (transaction === null) {
-        settled = true
-        reject(new Error(`IndexedDB open for "${name}" started an unexpected upgrade.`))
-        return
-      }
-      transaction.abort()
-    }
-    request.onblocked = () => {
-      if (settled) return
-      settled = true
-      reject(new Error(`IndexedDB open for "${name}" was blocked.`))
-    }
-    request.onerror = () => {
-      if (settled) return
-      settled = true
-      if (upgradeStarted) {
-        resolve(undefined)
-        return
-      }
-      reject(request.error ?? new Error(`Could not open IndexedDB database "${name}".`))
-    }
-    request.onsuccess = () => {
-      if (settled) {
-        request.result.close()
-        return
-      }
-      settled = true
-      resolve(request.result)
-    }
+const factory = (): Effect.Effect<IdbFactory, PgliteIdbError> =>
+  Effect.try({
+    try: () => indexedDb(),
+    catch: (cause) => new PgliteIdbError({ operation: "open", cause })
   })
 
-const countKeys = async (databaseName: string, storeName: string): Promise<number> => {
-  const database = await openExisting(databaseName)
-  if (database === undefined) return 0
-  try {
-    if (!database.objectStoreNames.contains(storeName)) return 0
-    return await new Promise<number>((resolve, reject) => {
-      const transaction = database.transaction(storeName, "readonly")
-      const request = transaction.objectStore(storeName).count()
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () =>
-        reject(request.error ?? new Error(`Could not count "${storeName}" keys.`))
+const openExisting = (name: string): Effect.Effect<IdbDatabase | undefined, PgliteIdbError> =>
+  Effect.gen(function* () {
+    const idb = yield* factory()
+    const request = yield* Effect.try({
+      try: () => idb.open(name),
+      catch: (cause) => new PgliteIdbError({ operation: "open", cause })
     })
-  } finally {
-    database.close()
-  }
-}
-
-const deleteDatabase = (name: string): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const request = indexedDb().deleteDatabase(name)
-    request.onsuccess = () => resolve()
-    request.onerror = () =>
-      reject(request.error ?? new Error(`Could not delete IndexedDB database "${name}".`))
-    request.onblocked = () =>
-      reject(new Error(`Deleting IndexedDB database "${name}" was blocked by another connection.`))
+    return yield* Effect.callback<IdbDatabase | undefined, PgliteIdbError>((resume) => {
+      let settled = false
+      let interrupted = false
+      let upgradeStarted = false
+      request.onupgradeneeded = () => {
+        upgradeStarted = true
+        const transaction = request.transaction
+        if (transaction === null) {
+          settled = true
+          resume(
+            Effect.fail(
+              new PgliteIdbError({
+                operation: "open",
+                cause: new Error(`IndexedDB open for "${name}" started an unexpected upgrade.`)
+              })
+            )
+          )
+          return
+        }
+        transaction.abort()
+      }
+      request.onblocked = () => {
+        if (settled) return
+        settled = true
+        resume(
+          Effect.fail(
+            new PgliteIdbError({
+              operation: "open",
+              cause: new Error(`IndexedDB open for "${name}" was blocked.`)
+            })
+          )
+        )
+      }
+      request.onerror = () => {
+        if (settled) return
+        settled = true
+        if (upgradeStarted) {
+          resume(Effect.undefined)
+          return
+        }
+        resume(
+          Effect.fail(
+            new PgliteIdbError({
+              operation: "open",
+              cause: request.error ?? new Error(`Could not open IndexedDB database "${name}".`)
+            })
+          )
+        )
+      }
+      request.onsuccess = () => {
+        if (settled || interrupted) {
+          request.result.close()
+          return
+        }
+        settled = true
+        resume(Effect.succeed(request.result))
+      }
+      // A timed-out probe interrupts the fiber while `open` is pending. The
+      // connection that arrives afterwards has no owner, so close it here.
+      return Effect.sync(() => {
+        interrupted = true
+      })
+    })
   })
 
-const listDatabases = async (): Promise<ReadonlyArray<string>> => {
-  const factory = indexedDb()
-  const databases: unknown = Reflect.get(factory, "databases")
-  if (typeof databases !== "function") {
-    throw new Error("indexedDB.databases() is unavailable; the PGlite store cannot be checked.")
-  }
-  const infos: unknown = await Reflect.apply(databases, factory, [])
-  if (!Array.isArray(infos)) return []
-  return infos.flatMap((info: unknown) => {
-    if (!isRecord(info)) return []
-    const name: unknown = Reflect.get(info, "name")
-    return typeof name === "string" ? [name] : []
+const countStoreKeys = (
+  database: IdbDatabase,
+  storeName: string
+): Effect.Effect<number, PgliteIdbError> =>
+  Effect.gen(function* () {
+    const request = yield* Effect.try({
+      try: () => database.transaction(storeName, "readonly").objectStore(storeName).count(),
+      catch: (cause) => new PgliteIdbError({ operation: "count", cause })
+    })
+    return yield* Effect.callback<number, PgliteIdbError>((resume) => {
+      request.onsuccess = () => resume(Effect.succeed(request.result))
+      request.onerror = () =>
+        resume(
+          Effect.fail(
+            new PgliteIdbError({
+              operation: "count",
+              cause: request.error ?? new Error(`Could not count "${storeName}" keys.`)
+            })
+          )
+        )
+    })
   })
-}
+
+const countKeys = (databaseName: string, storeName: string): Effect.Effect<number, PgliteIdbError> =>
+  Effect.gen(function* () {
+    const database = yield* openExisting(databaseName)
+    if (database === undefined) return 0
+    const counted = Effect.gen(function* () {
+      if (!database.objectStoreNames.contains(storeName)) return 0
+      return yield* countStoreKeys(database, storeName)
+    })
+    return yield* counted.pipe(Effect.ensuring(Effect.sync(() => database.close())))
+  })
+
+const deleteDatabase = (name: string): Effect.Effect<void, PgliteIdbError> =>
+  Effect.gen(function* () {
+    const idb = yield* factory()
+    const request = yield* Effect.try({
+      try: () => idb.deleteDatabase(name),
+      catch: (cause) => new PgliteIdbError({ operation: "delete", cause })
+    })
+    return yield* Effect.callback<void, PgliteIdbError>((resume) => {
+      request.onsuccess = () => resume(Effect.void)
+      request.onerror = () =>
+        resume(
+          Effect.fail(
+            new PgliteIdbError({
+              operation: "delete",
+              cause: request.error ?? new Error(`Could not delete IndexedDB database "${name}".`)
+            })
+          )
+        )
+      request.onblocked = () =>
+        resume(
+          Effect.fail(
+            new PgliteIdbError({
+              operation: "delete",
+              cause: new Error(
+                `Deleting IndexedDB database "${name}" was blocked by another connection.`
+              )
+            })
+          )
+        )
+    })
+  })
+
+const listDatabases = (): Effect.Effect<ReadonlyArray<string>, PgliteIdbError> =>
+  Effect.gen(function* () {
+    const idb = yield* factory()
+    const databases: unknown = Reflect.get(idb, "databases")
+    if (typeof databases !== "function") {
+      return yield* new PgliteIdbError({
+        operation: "list",
+        cause: new Error(
+          "indexedDB.databases() is unavailable; the PGlite store cannot be checked."
+        )
+      })
+    }
+    const infos: unknown = yield* Effect.tryPromise({
+      try: () => Promise.resolve(Reflect.apply(databases, idb, [])),
+      catch: (cause) => new PgliteIdbError({ operation: "list", cause })
+    })
+    if (!Array.isArray(infos)) return []
+    return infos.flatMap((info: unknown) => {
+      if (!isRecord(info)) return []
+      const name: unknown = Reflect.get(info, "name")
+      return typeof name === "string" ? [name] : []
+    })
+  })
 
 /** The default port over the page's `indexedDB`. */
 export const makeIndexedDbPort = (): PgliteIdbPort => ({

@@ -248,11 +248,7 @@ Mira does not run DDL through the replica. Migrate the primary, sync the replica
 then start the app. Mira does not call `sync()` for you and does not claim
 read-your-writes across the replica.
 
-`@libsql/client` ships platform-native binaries and is loaded only when the
-preset's layer is built. The driver is not loaded by importing
-`@gettersethya/mira`. libSQL works on Node and Bun; the Bun entry exports the
-same `LibsqlDatabase` and `TursoDatabase` names. PostgreSQL is available on both
-runtimes through `PostgresDatabase`, described below.
+`@libsql/client` ships platform-native binaries and is statically imported. Importing `@gettersethya/mira` loads the driver and its native addon. libSQL works on Node and Bun; the Bun entry exports the same `LibsqlDatabase` and `TursoDatabase` names. PostgreSQL is available on both runtimes through `PostgresDatabase`, described below.
 
 #### PostgreSQL
 

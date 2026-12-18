@@ -4,7 +4,7 @@ import { expect } from "vitest"
 
 import { NodeCryptoLayer } from "@/crypto/index.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
-import { makeTelemetryLayerForClient } from "@/telemetry/core.js"
+import { makeTelemetryLayerForClient, TelemetryFlushTimeoutError } from "@/telemetry/core.js"
 import { TelemetryFlush } from "@/telemetry/core.js"
 import { makeSqlTelemetryStoreLayer } from "@/telemetry/sql-store.js"
 import { TelemetryStore, type TelemetryLogEntry } from "@/telemetry/store.js"
@@ -80,6 +80,29 @@ describe("TelemetryFlush", () => {
       yield* Deferred.succeed(gate, undefined)
       const page = yield* Fiber.join(fiber)
       expect(page.items.some((row) => row.message === "slow-marker")).toBe(true)
+    })
+  )
+
+  it.live("times out the flush deadline when the store stalls", () =>
+    Effect.gen(function* () {
+      const store = Layer.succeed(TelemetryStore, {
+        appendLogs: () => Effect.never,
+        appendSpans: () => Effect.void,
+        deleteOlderThan: () => Effect.succeed({ logs: 0, spans: 0 }),
+        read: null
+      })
+      const stalledLayer = makeTelemetryLayerForClient({ flushBatchSize: 10 }).pipe(
+        Layer.provideMerge(store),
+        Layer.provide(NodeCryptoLayer)
+      )
+      yield* Effect.gen(function* () {
+        yield* Effect.logInfo("stalled-marker")
+        yield* Effect.sleep("20 millis")
+        const flush = yield* TelemetryFlush
+        const error = yield* Effect.flip(flush.flush)
+        expect(error).toBeInstanceOf(TelemetryFlushTimeoutError)
+        expect(error.logs).toBe(1)
+      }).pipe(Effect.provide(stalledLayer))
     })
   )
 })

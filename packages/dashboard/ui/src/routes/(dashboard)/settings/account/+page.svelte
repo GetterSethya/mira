@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query"
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query"
   import { mira } from "$lib/mira.js"
   import * as Field from "$lib/components/ui/field/index.js"
   import * as InputGroup from "$lib/components/ui/input-group/index.js"
@@ -35,30 +35,33 @@
     seededFor = me.id
   })
 
-  let saving = $state(false)
-
   const passwordError = $derived(password.length > 0 && password !== passwordConfirm)
-  const canSave = $derived(!saving && email.trim().length > 0 && !passwordError)
 
-  async function save() {
-    const me = meQuery.data
-    if (!me || !canSave) return
-    const passwordChanging = password.length > 0
-    saving = true
-    try {
+  const saveMutation = createMutation(() => ({
+    mutationFn: async (input: {
+      id: string
+      name: string
+      email: string
+      password: string
+      passwordConfirm: string
+    }) => {
+      const passwordChanging = input.password.length > 0
       await mira.superadmin.update().raw({
-        id: me.id,
+        id: input.id,
         data: {
-          name,
-          email,
-          ...(passwordChanging ? { password, passwordConfirm } : {})
+          name: input.name,
+          email: input.email,
+          ...(passwordChanging ? { password: input.password, passwordConfirm: input.passwordConfirm } : {})
         }
       })
+      return passwordChanging
+    },
+    onSuccess: async (passwordChanging) => {
       password = ""
       passwordConfirm = ""
       if (passwordChanging) {
         // The session token embeds a fingerprint of the stored password hash, so
-        // changing the password invalidates the current session — sign out and
+        // changing the password invalidates the current session. Sign out and
         // send the user to the login screen instead of leaving a dead page.
         mira.auth.clear()
         clearLoggedIn()
@@ -68,11 +71,18 @@
       }
       await queryClient.invalidateQueries({ queryKey: ["_superadmin"] })
       toast.success("Account updated")
-    } catch {
+    },
+    onError: () => {
       toast.error("Failed to update account")
-    } finally {
-      saving = false
     }
+  }))
+
+  const canSave = $derived(!saveMutation.isPending && email.trim().length > 0 && !passwordError)
+
+  function save() {
+    const me = meQuery.data
+    if (!me || !canSave) return
+    saveMutation.mutate({ id: me.id, name, email, password, passwordConfirm })
   }
 </script>
 
@@ -166,10 +176,10 @@
 
     <div class="flex justify-end">
       <Button onclick={save} disabled={!canSave}>
-        {#if saving}
+        {#if saveMutation.isPending}
           <Spinner />
         {/if}
-        {saving ? "Saving…" : "Save changes"}
+        {saveMutation.isPending ? "Saving…" : "Save changes"}
       </Button>
     </div>
   {/if}

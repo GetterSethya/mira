@@ -9,7 +9,7 @@
 
 import { SqlClient } from "effect/sql"
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Effect, Layer, Schema } from "effect"
+import { Cause, Effect, Layer, Schema } from "effect"
 import { existsSync, unlinkSync } from "node:fs"
 import { resolve } from "node:path"
 import { AuthCollection, BaseCollection, Field, ViewCollection } from "@gettersethya/mira-client"
@@ -204,7 +204,13 @@ if (existsSync(DB_PATH)) {
   unlinkSync(DB_PATH)
 }
 
-Effect.runPromise(Effect.provide(program, appLayer)).catch((err: unknown) => {
-  console.error("Script failed:", err)
-  process.exit(1)
-})
+await program.pipe(
+  Effect.provide(appLayer),
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error("Script failed:", Cause.squash(cause))
+      process.exit(1)
+    })
+  ),
+  Effect.runPromise
+)

@@ -31,13 +31,17 @@ const waitReady = async (child: ReturnType<typeof Bun.spawn>, path: string) => {
 
 try {
   const dir = join(root, "file")
-  const rows = await Effect.runPromise(
-    Effect.scoped(program.pipe(Effect.provide(PgliteDatabase({ dataDir: dir }).layer)))
+  const rows = await program.pipe(
+    Effect.provide(PgliteDatabase({ dataDir: dir }).layer),
+    Effect.scoped,
+    Effect.runPromise
   )
   if (rows[0]?.v !== "bun") throw new Error("file-backed row mismatch")
 
-  const memoryRows = await Effect.runPromise(
-    Effect.scoped(program.pipe(Effect.provide(PgliteDatabase({}).layer)))
+  const memoryRows = await program.pipe(
+    Effect.provide(PgliteDatabase({}).layer),
+    Effect.scoped,
+    Effect.runPromise
   )
   if (memoryRows[0]?.v !== "bun") throw new Error("memory row mismatch")
 

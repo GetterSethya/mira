@@ -12,31 +12,30 @@
   import { Spinner } from "$lib/components/ui/spinner"
   import { resolve } from "$app/paths"
 
-  let submitted = $state(false)
-  let error = $state("")
-
   const requestMutation = createMutation(() => ({
     mutationFn: async (address: string) => {
       await mira.superadmin.requestPasswordReset().raw({ email: address })
     },
 
     onSuccess: () => {
-      submitted = true
-      error = ""
       toast.success("If that email has an account, a reset link is on its way")
     },
 
     onError: () => {
-      error = "Could not send the reset email. Please try again."
       toast.error("Password reset request failed")
     }
   }))
+
+  const submitted = $derived(requestMutation.isSuccess)
+  const error = $derived(
+    requestMutation.isError ? "Could not send the reset email. Please try again." : ""
+  )
 
   const form = createAppForm(() => ({
     defaultValues: { email: "" },
     validators: { onChange: Schema.toStandardSchemaV1(ForgotPasswordSchema) },
     onSubmit: async ({ value }) => {
-      error = ""
+      requestMutation.reset()
       await requestMutation.mutateAsync(value.email)
     }
   }))

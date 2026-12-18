@@ -24,8 +24,8 @@ afterAll(() => {
   for (const dir of dirs) {
     try {
       rmSync(dir, { recursive: true, force: true })
-    } catch {
-      // best effort
+    } catch (error) {
+      console.warn(`libSQL telemetry temp cleanup failed: ${String(error)}`)
     }
   }
 })

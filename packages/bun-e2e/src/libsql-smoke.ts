@@ -40,7 +40,7 @@ const program = Effect.gen(function* () {
 })
 
 try {
-  const result = await Effect.runPromise(program.pipe(Effect.provide(layer)))
+  const result = await program.pipe(Effect.provide(layer), Effect.runPromise)
   if (result.rows.length !== 1 || result.rows[0]?.["name"] !== "bun-libsql") {
     throw new Error(`unexpected libSQL rows: ${encodeRows(result.rows)}`)
   }
@@ -56,8 +56,7 @@ try {
 } finally {
   try {
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-  } catch {
-    // Windows can keep the native libSQL handle briefly. The OS temp cleanup
-    // still applies.
+  } catch (error) {
+    console.warn(`bun libSQL temp cleanup failed: ${String(error)}`)
   }
 }

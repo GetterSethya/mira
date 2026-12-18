@@ -1,5 +1,6 @@
 import type { BrowserClient } from "@gettersethya/mira/browser/client"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Effect } from "effect"
 import { useState } from "react"
 
 import type { DemoConfig } from "./browser-client.js"
@@ -47,8 +48,8 @@ export const Demo = (props: {
     queryKey: ["telemetry"],
     queryFn: async () => {
       const [logs, spans] = await Promise.all([
-        client.telemetry.logs({ limit: 1000 }),
-        client.telemetry.spans({ limit: 5 })
+        Effect.runPromise(client.telemetry.logs({ limit: 1000 })),
+        Effect.runPromise(client.telemetry.spans({ limit: 5 }))
       ])
       return { logs, spans }
     },
@@ -129,7 +130,7 @@ export const Demo = (props: {
       const url = withToken
         ? await mira.posts.fields.attachment.asyncUrl(lastAttachment.id, lastAttachment.key).raw()
         : `${location.origin}/api/files/posts/${lastAttachment.id}/${lastAttachment.key}`
-      const response = await client.fetch(new Request(url))
+      const response = await Effect.runPromise(client.fetch(new Request(url)))
       if (!response.ok) {
         const text = await response.text()
         setFileStatus(`Read failed (${response.status} ${text}).`)

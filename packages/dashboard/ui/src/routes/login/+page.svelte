@@ -13,20 +13,16 @@
   import { Button } from "$lib/components/ui/button"
   import { Spinner } from "$lib/components/ui/spinner"
   import { resolve } from "$app/paths"
-  import { tick } from "svelte"
 
   type OtpFlow = "login" | "passwordless"
 
-  let error = $state("")
   let email = $state("")
   let challengeId = $state("")
   let otpFlow = $state<OtpFlow | null>(null)
   let otpInput: HTMLInputElement | undefined = $state(undefined)
 
   $effect(() => {
-    if (otpFlow !== null) {
-      void tick().then(() => otpInput?.focus())
-    }
+    if (otpFlow !== null) otpInput?.focus()
   })
 
   const authConfigQuery = createQuery(() => ({
@@ -67,12 +63,10 @@
 
       challengeId = result.challengeId
       otpFlow = "login"
-      error = ""
       toast.success("Enter the code we emailed you")
     },
 
     onError: () => {
-      error = "Invalid email or password."
       toast.error("Login failed")
     }
   }))
@@ -104,7 +98,6 @@
     },
 
     onError: () => {
-      error = "That code is invalid or has expired."
       toast.error("Code verification failed")
     }
   }))
@@ -116,7 +109,6 @@
 
     onSuccess: (next) => {
       challengeId = next.challengeId
-      error = ""
       toast.success("A new code is on its way")
     },
 
@@ -133,22 +125,34 @@
     onSuccess: (result) => {
       challengeId = result.challengeId
       otpFlow = "passwordless"
-      error = ""
       toast.success("Enter the code we emailed you")
     },
 
     onError: () => {
-      error = "Could not send a sign-in code."
       toast.error("Could not send a sign-in code")
     }
   }))
+
+  const error = $derived(
+    otpFlow !== null
+      ? otpMutation.isError
+        ? "That code is invalid or has expired."
+        : resendMutation.isError
+          ? "Could not resend the code"
+          : passwordlessMutation.isError
+            ? "Could not send a sign-in code."
+            : ""
+      : loginMutation.isError
+        ? "Invalid email or password."
+        : ""
+  )
 
   const form = createAppForm(() => ({
     defaultValues: { email: "", password: "" },
     validators: { onChange: Schema.toStandardSchemaV1(LoginSchema) },
     onSubmit: async ({ value }) => {
       email = value.email
-      error = ""
+      loginMutation.reset()
       await loginMutation.mutateAsync(value)
     }
   }))
@@ -158,11 +162,11 @@
     validators: { onChange: Schema.toStandardSchemaV1(LoginOtpSchema) },
     onSubmit: async ({ value }) => {
       if (!otpFlow || !challengeId) {
-        error = "Your sign-in session expired. Please start again."
+        toast.error("Your sign-in session expired. Please start again.")
         return
       }
 
-      error = ""
+      otpMutation.reset()
       await otpMutation.mutateAsync({ challengeId, code: value.code, flow: otpFlow })
     }
   }))
@@ -180,7 +184,10 @@
   function backToPassword() {
     otpFlow = null
     challengeId = ""
-    error = ""
+    loginMutation.reset()
+    otpMutation.reset()
+    resendMutation.reset()
+    passwordlessMutation.reset()
     otpForm.reset()
   }
 </script>

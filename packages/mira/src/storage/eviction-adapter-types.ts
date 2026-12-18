@@ -6,6 +6,13 @@
  * OPFS implementation or the driver graph. It lives under `src/storage` so the
  * Node and browser type projects both resolve it.
  */
+import type { Effect } from "effect"
+
+import type {
+  BrowserEvictionCheckError,
+  BrowserStorageLockError,
+  BrowserStorageResetError
+} from "@/browser/eviction-adapter.js"
 import type {
   EvictionMarker,
   MarkerRead,
@@ -48,7 +55,7 @@ export interface BrowserEvictionResetOptions {
   readonly appId: string
   readonly databaseName: string
   readonly storages: ReadonlyArray<StorageLike>
-  readonly lock: () => Promise<() => void>
+  readonly lock: () => Effect.Effect<() => void, BrowserStorageLockError>
   readonly authorization: BrowserStorageResetAuthorization
 }
 
@@ -61,14 +68,14 @@ export interface BrowserEvictionAdapter {
     appId: string,
     marker: EvictionMarker
   ): MarkerWrite
-  probe(appId: string, databaseName: string): Promise<EvictionPresence>
+  probe(appId: string, databaseName: string): Effect.Effect<EvictionPresence, BrowserEvictionCheckError>
   /**
    * True when `files/<appId>/` has at least one entry; never opens the database.
    * Optional on a custom adapter; the client falls back to `probe` when absent.
    */
-  probeFiles?(appId: string, databaseName: string): Promise<boolean>
+  probeFiles?(appId: string, databaseName: string): Effect.Effect<boolean, BrowserEvictionCheckError>
   decide(input: EvictionInputs): EvictionDecision
   shouldWrite(decision: EvictionDecision, marker: EvictionMarker | null): boolean
   matchesDatabase(value: EvictionMarker | null, databaseName: string): boolean
-  reset(options: BrowserEvictionResetOptions): Promise<void>
+  reset(options: BrowserEvictionResetOptions): Effect.Effect<void, BrowserStorageResetError>
 }

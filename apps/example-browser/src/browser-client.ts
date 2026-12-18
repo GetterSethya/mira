@@ -4,6 +4,7 @@ import {
   browserSqliteWasm,
   createBrowserClient
 } from "@gettersethya/mira/browser/client"
+import { Effect } from "effect"
 
 import { resolveDatabaseName } from "./database-name.js"
 
@@ -67,14 +68,16 @@ export const createDemoClient = async (config: DemoConfig): Promise<BrowserClien
         ? undefined
         : browserSqliteWasm({ workerUrl: sqliteWorkerUrl })
 
-  const client = await createBrowserClient({
-    appId: config.appId,
-    databaseName: config.databaseName,
-    requestWorkerUrl,
-    ...(database === undefined ? {} : { database }),
-    ...(config.maxUploadBytes === undefined ? {} : { maxUploadBytes: config.maxUploadBytes }),
-    ...(config.maxStoreBytes === undefined ? {} : { maxStoreBytes: config.maxStoreBytes })
-  })
-  await client.ready
+  const client = await Effect.runPromise(
+    createBrowserClient({
+      appId: config.appId,
+      databaseName: config.databaseName,
+      requestWorkerUrl,
+      ...(database === undefined ? {} : { database }),
+      ...(config.maxUploadBytes === undefined ? {} : { maxUploadBytes: config.maxUploadBytes }),
+      ...(config.maxStoreBytes === undefined ? {} : { maxStoreBytes: config.maxStoreBytes })
+    })
+  )
+  await Effect.runPromise(client.ready)
   return client
 }

@@ -1,6 +1,6 @@
 import type { FilterNode } from "@gettersethya/mira-client"
 import { FilterNodeSchema } from "@gettersethya/mira-client"
-import { Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import type { TelemetryDeleteResult, TelemetryLogPage, TelemetrySpanPage } from "@/telemetry/store.js"
 import { TelemetryLogRowsSchema, TelemetrySpanRowsSchema } from "@/telemetry/wire.js"
@@ -121,21 +121,23 @@ export const telemetryUrl = (
 }
 
 /** Convert a failed internal telemetry response into a tagged browser error. */
-export const telemetryFailure = async (response: Response) => {
-  const text = await response.text()
-  const decoded = decodeErrorBody(text)
-  const detail = Option.isSome(decoded) ? decoded.value.error : "telemetry request failed"
-  const tag = Option.isSome(decoded) ? decoded.value.tag : undefined
-  const message = `${detail} (${response.status})`
+export const telemetryFailure = (response: Response) =>
+  Effect.gen(function* () {
+    const text = yield* Effect.promise(() => response.text())
+    const decoded = decodeErrorBody(text)
+    const detail = Option.isSome(decoded) ? decoded.value.error : "telemetry request failed"
+    const tag = Option.isSome(decoded) ? decoded.value.tag : undefined
+    const message = `${detail} (${response.status})`
 
-  if (tag === "TelemetryQuotaExceededError" || response.status === 507) {
-    return new BrowserTelemetryQuotaError({ message })
-  }
-  if (response.status === 503) {
-    return new BrowserTelemetryUnavailableError({ message })
-  }
-  return new BrowserTelemetryRequestError({ message, status: response.status })
-}
+    if (tag === "TelemetryQuotaExceededError" || response.status === 507) {
+      return new BrowserTelemetryQuotaError({ message })
+    }
+    if (response.status === 503) {
+      return new BrowserTelemetryUnavailableError({ message })
+    }
+    return new BrowserTelemetryRequestError({ message, status: response.status })
+  })
+
 
 /** Rehydrate a bridge error tag for a page-side telemetry caller. */
 export const telemetryClientError = (tag: string | undefined, message: string, status = 500) => {

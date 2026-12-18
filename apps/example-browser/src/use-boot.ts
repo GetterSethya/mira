@@ -6,6 +6,7 @@ import {
 } from "@gettersethya/mira/browser/client"
 import { createMiraClient } from "@gettersethya/mira-client"
 import { collectionAdapter } from "@gettersethya/mira-tanstack-adapter"
+import { Effect } from "effect"
 import { useEffect, useRef, useState } from "react"
 
 import { createDemoClient, type DemoConfig } from "./browser-client.js"
@@ -49,7 +50,7 @@ export const useBoot = (config: DemoConfig) => {
       try {
         const client = await createDemoClient(config)
         if (!active) {
-          await client.dispose()
+          await Effect.runPromise(client.dispose())
           return
         }
         clientRef.current = client
@@ -62,11 +63,19 @@ export const useBoot = (config: DemoConfig) => {
       } catch (error) {
         if (!active) return
         if (isBrowserEvictionDetectedError(error)) {
-          setState({ status: "evicted", message: error.message, reset: error.reset })
+          setState({
+            status: "evicted",
+            message: error.message,
+            reset: () => Effect.runPromise(error.reset())
+          })
           return
         }
         if (isBrowserDatabaseVersionMismatchError(error)) {
-          setState({ status: "version-mismatch", message: error.message, reset: error.reset })
+          setState({
+            status: "version-mismatch",
+            message: error.message,
+            reset: () => Effect.runPromise(error.reset())
+          })
           return
         }
         if (isBrowserEvictionCheckError(error)) {
@@ -79,7 +88,8 @@ export const useBoot = (config: DemoConfig) => {
 
     return () => {
       active = false
-      void clientRef.current?.dispose()
+      const current = clientRef.current
+      if (current !== undefined) void Effect.runPromise(current.dispose())
     }
   }, [config])
 

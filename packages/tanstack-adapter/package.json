@@ -29,6 +29,7 @@
     "@gettersethya/mira-client": "*"
   },
   "devDependencies": {
+    "@effect/vitest": "^4.0.0",
     "@gettersethya/mira-client": "workspace:*",
     "effect": "^4.0.0",
     "typescript": "^6.0.3",

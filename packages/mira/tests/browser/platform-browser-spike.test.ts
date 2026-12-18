@@ -1,4 +1,4 @@
-import { BrowserCrypto, BrowserRuntime } from "@effect/platform-browser"
+import { BrowserCrypto } from "@effect/platform-browser"
 import { describe, expect, it } from "@effect/vitest"
 import { Crypto, Effect, Exit, Layer } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -7,6 +7,7 @@ import { fromWeb } from "effect/http/HttpClientResponse"
 
 import type { MiraPlatform } from "@/app/types.js"
 import { CryptoService } from "@/crypto/crypto.js"
+import { BrowserPlatform } from "@/platforms/browser.js"
 
 const CryptoServiceLive = Layer.effect(
   CryptoService,
@@ -52,17 +53,17 @@ describe("effect platform browser spike", () => {
     }).pipe(Effect.provide(CryptoServiceLive))
   )
 
-  it("assigns BrowserRuntime.runMain to MiraPlatform.runMain", () => {
-    const runMain: MiraPlatform["runMain"] = BrowserRuntime.runMain
-    expect(runMain).toBe(BrowserRuntime.runMain)
+  it("exposes a runMain entry on MiraPlatform", () => {
+    const runMain: MiraPlatform["runMain"] = BrowserPlatform.runMain
+    expect(typeof runMain).toBe("function")
   })
 
   it.effect("bridges an absolute HttpClientRequest through Request and back", () =>
     Effect.gen(function* () {
       let seen: Request | undefined
-      const transport = makeBridgeTransport(async (request) => {
+      const transport = makeBridgeTransport((request) => {
         seen = request
-        return Response.json({ ok: true })
+        return Promise.resolve(Response.json({ ok: true }))
       })
 
       const response = yield* transport.execute(

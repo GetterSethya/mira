@@ -235,6 +235,12 @@ export const checkPgliteMarker = (
   return { ok: true, marker }
 }
 
+const errorCode = (error: unknown): string | undefined => {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined
+  const code = error.code
+  return typeof code === "string" ? code : undefined
+}
+
 const fsyncParent = (path: string) => {
   try {
     const fd = openSync(dirname(path), "r")
@@ -243,8 +249,11 @@ const fsyncParent = (path: string) => {
     } finally {
       closeSync(fd)
     }
-  } catch {
-    // Directory fsync is not portable on Windows.
+  } catch (error) {
+    const code = errorCode(error)
+    if (code !== "EINVAL" && code !== "ENOTSUP" && code !== "EBADF" && code !== "EISDIR" && code !== "EPERM") {
+      console.warn(`[pglite] directory fsync failed for ${path}: ${String(error)}`)
+    }
   }
 }
 
@@ -266,8 +275,10 @@ export const writePgliteMarker = (dataDir: string, marker: Omit<PgliteMarker, "v
   } catch (error) {
     try {
       unlinkSync(temp)
-    } catch {
-      // The temp file may not exist.
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") {
+        console.warn(`[pglite] failed to remove temp marker ${temp}: ${String(error)}`)
+      }
     }
     throw new PgliteConfigError(`cannot write PGlite version marker at ${path}`, { cause: error })
   }

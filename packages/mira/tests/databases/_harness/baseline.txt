@@ -7,7 +7,7 @@ packages/mira/tests/databases/_harness/cursor.ts	pages across 2^53 with string c
 packages/mira/tests/databases/_harness/http.ts	boots internal stores and round-trips cron state through _config	7	6ec7718dd38d108d4685f55daaffba352173c0546c2ee47fec2d4eb509ef5986
 packages/mira/tests/databases/_harness/http.ts	migrateAtStartup false leaves collection tables absent but bootstraps internal stores	2	f2a99818cb3595fa8e82eec46de9a4a1f1f53c949fe79595d75dfe483c00d44d
 packages/mira/tests/databases/_harness/http.ts	persists shared telemetry and retention	4	320153f6273a6075cac53b0b149b040b2269aaf0706876de70cb490e67fd10fb
-packages/mira/tests/databases/_harness/http.ts	serves CRUD, filters, rules, auth, views, and a high-water admin seqId	55	9cc1f89179081acf6bdd9cbd2e93b3e7f608e7d31056f98efe3cbcbb40c109c5
+packages/mira/tests/databases/_harness/http.ts	serves CRUD, filters, rules, auth, views, and a high-water admin seqId	63	361c9be46ac7cff65eda2cb4cbdd6bea087c42aa713b05d36552e3c613a7cffe
 packages/mira/tests/databases/_harness/migrator.ts	creates, alters, and drops columns, indexes, and native types	16	daa1ea9fb1f8c51a098fd0ea1ec6d4216bea9d0fc340bbb76a4dd3de734d14dc
 packages/mira/tests/databases/_harness/migrator.ts	fails a createView name conflict at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01
 packages/mira/tests/databases/_harness/migrator.ts	fails an untracked view at the statement and rolls back	3	04762752317126532cd89a540b3505f2cee1183199998fc850ada75f656d3b01

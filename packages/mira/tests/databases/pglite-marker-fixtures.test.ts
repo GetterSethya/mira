@@ -37,11 +37,12 @@ const boot = (dataDir: string, allowUnmarkedAdopt = false) =>
     })
   )
 
-const rawCluster = async (dataDir: string) => {
-  const engine = await PGlite.create({ dataDir })
-  await engine.query("SELECT 1")
-  await engine.close()
-}
+const rawCluster = (dataDir: string) =>
+  Effect.gen(function* () {
+    const engine = yield* Effect.promise(() => PGlite.create({ dataDir }))
+    yield* Effect.promise(() => engine.query("SELECT 1"))
+    yield* Effect.promise(() => engine.close())
+  })
 
 describeE2E("PGlite marker fixtures", () => {
   it.live(
@@ -65,7 +66,7 @@ describeE2E("PGlite marker fixtures", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        yield* Effect.promise(() => rawCluster(dir))
+        yield* rawCluster(dir)
         rmSync(pgliteMarkerPath(dir), { force: true })
         expect(readPgliteMarker(dir)).toEqual({ ok: false, issue: "missing" })
         yield* boot(dir, true).pipe(Effect.timeout("60 seconds"))
@@ -81,7 +82,7 @@ describeE2E("PGlite marker fixtures", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        yield* Effect.promise(() => rawCluster(dir))
+        yield* rawCluster(dir)
         rmSync(pgliteMarkerPath(dir), { force: true })
         const exit = yield* Effect.exit(boot(dir).pipe(Effect.timeout("30 seconds")))
         expect(Exit.isFailure(exit)).toBe(true)
@@ -97,7 +98,7 @@ describeE2E("PGlite marker fixtures", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        yield* Effect.promise(() => rawCluster(dir))
+        yield* rawCluster(dir)
         writeFileSync(pgliteMarkerPath(dir), "not json")
         const exit = yield* Effect.exit(boot(dir).pipe(Effect.timeout("30 seconds")))
         expect(Exit.isFailure(exit)).toBe(true)
@@ -111,7 +112,7 @@ describeE2E("PGlite marker fixtures", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        yield* Effect.promise(() => rawCluster(dir))
+        yield* rawCluster(dir)
         writePgliteMarker(dir, {
           engineVersion: "0.5.18",
           postgresVersion: "18.7",
@@ -130,7 +131,7 @@ describeE2E("PGlite marker fixtures", () => {
     () =>
       Effect.gen(function* () {
         const dir = nextDir()
-        yield* Effect.promise(() => rawCluster(dir))
+        yield* rawCluster(dir)
         writePgliteMarker(dir, {
           engineVersion: "0.5.17",
           postgresVersion: "18.7",

@@ -770,33 +770,37 @@ function makeCollectionServiceLayerWith(
               : undefined
           const effectiveSort: SortOrder = sortOrder ?? { field: "seqId", direction: "asc" }
 
-          let cursorWhere: WhereClause | null = null
-          if (cursor !== null) {
-            if (effectiveSort.field === "seqId") {
-              cursorWhere = cursorClause(cursor, dialect.quoteIdentifier, effectiveSort.direction)
-            } else {
-              if (isNullableSortField(collection.schema, effectiveSort.field)) {
+          const keysetCursorWhere = (target: SortOrder, from: Cursor) =>
+            Effect.gen(function* () {
+              if (isNullableSortField(collection.schema, target.field)) {
                 return yield* new ValidationError({
                   collection: collection.name,
                   issues: [
-                    `Cannot paginate a sorted list on nullable field "${effectiveSort.field}"; sort by seqId or a non-null field`
+                    `Cannot paginate a sorted list on nullable field "${target.field}"; sort by seqId or a non-null field`
                   ]
                 })
               }
               const cursorRows = yield* repo.viewFilter(collection.name, {
-                where: seqIdEqualsClause(cursor, dialect.quoteIdentifier),
-                fields: [effectiveSort.field]
+                where: seqIdEqualsClause(from, dialect.quoteIdentifier),
+                fields: [target.field]
               })
               const cursorRow = cursorRows[0]
-              const value = cursorRow?.[effectiveSort.field]
-              if (cursorRow === undefined || value === null || value === undefined) {
+              const cursorValue = cursorRow?.[target.field]
+              if (cursorRow === undefined || cursorValue === null || cursorValue === undefined) {
                 return yield* new ValidationError({
                   collection: collection.name,
-                  issues: [`Invalid cursor: row ${cursor} no longer exists`]
+                  issues: [`Invalid cursor: row ${from} no longer exists`]
                 })
               }
-              cursorWhere = keysetClause(effectiveSort, value, cursor, dialect.quoteIdentifier)
-            }
+              return keysetClause(target, cursorValue, from, dialect.quoteIdentifier)
+            })
+
+          let cursorWhere: WhereClause | null = null
+          if (cursor !== null) {
+            cursorWhere =
+              effectiveSort.field === "seqId"
+                ? cursorClause(cursor, dialect.quoteIdentifier, effectiveSort.direction)
+                : yield* keysetCursorWhere(effectiveSort, cursor)
           }
           const combined = cursorWhere !== null ? (where !== null ? andWhere(where, cursorWhere) : cursorWhere) : where
 
@@ -1183,6 +1187,26 @@ function makeCollectionServiceLayerWith(
           let existingRecord: RepoRecord | null = null
           let canManage = false
 
+          const enforcedUpdateAllowed = (ctxWithBody: RequestCtx) =>
+            Effect.gen(function* () {
+              if (prepared.admin || prepared.ctx.internal !== undefined) return true
+              const ruleWhere = yield* compileRule(
+                collection,
+                "update",
+                ctxWithBody,
+                dialect,
+                "column",
+                resolveOptions
+              )
+              const allowed = yield* mapRuleSqlError(
+                collection,
+                repo.viewFilter(collection.name, {
+                  where: andWhere(ruleWhere, idClause(prepared.id, dialect.quoteIdentifier))
+                })
+              )
+              return allowed.length > 0
+            })
+
           if (fastPath && updateEnforcer !== null && updateBodyPlan !== null) {
             const ruleWhere = yield* resolveCtxPlaceholders(
               updateEnforcer,
@@ -1232,17 +1256,9 @@ function makeCollectionServiceLayerWith(
               body: { ...existing.value, ...prepared.cleaned }
             }
 
-            if (!prepared.admin && prepared.ctx.internal === undefined) {
-              const ruleWhere = yield* compileRule(collection, "update", ctxWithBody, dialect, "column", resolveOptions)
-              const allowed = yield* mapRuleSqlError(
-                collection,
-                repo.viewFilter(collection.name, {
-                  where: andWhere(ruleWhere, idClause(prepared.id, dialect.quoteIdentifier))
-                })
-              )
-              if (allowed.length === 0) {
-                return yield* new ForbiddenError({ collection: collection.name, action: "update" })
-              }
+            const updateAllowed = yield* enforcedUpdateAllowed(ctxWithBody)
+            if (!updateAllowed) {
+              return yield* new ForbiddenError({ collection: collection.name, action: "update" })
             }
 
             canManage = yield* canManageRecord(collection, prepared.id, ctxWithBody)
@@ -1419,6 +1435,25 @@ function makeCollectionServiceLayerWith(
                 !(prepared.ctx.auth === undefined && refs.authFields.length > 0)))
 
           let existingRecord: RepoRecord | null = null
+          const enforcedDeleteAllowed = () =>
+            Effect.gen(function* () {
+              if (prepared.admin) return true
+              const ruleWhere = yield* compileRule(
+                prepared.collection,
+                "delete",
+                prepared.ctx,
+                dialect,
+                "column",
+                resolveOptions
+              )
+              const allowed = yield* mapRuleSqlError(
+                prepared.collection,
+                repo.viewFilter(prepared.collection.name, {
+                  where: andWhere(ruleWhere, idClause(prepared.id, dialect.quoteIdentifier))
+                })
+              )
+              return allowed.length > 0
+            })
           if (fastPath && !prepared.admin && refs !== null) {
             const ruleWhere = yield* compileRule(
               prepared.collection,
@@ -1455,27 +1490,12 @@ function makeCollectionServiceLayerWith(
             }
             existingRecord = existing.value
 
-            if (!prepared.admin) {
-              const ruleWhere = yield* compileRule(
-                prepared.collection,
-                "delete",
-                prepared.ctx,
-                dialect,
-                "column",
-                resolveOptions
-              )
-              const allowed = yield* mapRuleSqlError(
-                prepared.collection,
-                repo.viewFilter(prepared.collection.name, {
-                  where: andWhere(ruleWhere, idClause(prepared.id, dialect.quoteIdentifier))
-                })
-              )
-              if (allowed.length === 0) {
-                return yield* new ForbiddenError({
-                  collection: prepared.collection.name,
-                  action: "delete"
-                })
-              }
+            const deleteAllowed = yield* enforcedDeleteAllowed()
+            if (!deleteAllowed) {
+              return yield* new ForbiddenError({
+                collection: prepared.collection.name,
+                action: "delete"
+              })
             }
           }
 

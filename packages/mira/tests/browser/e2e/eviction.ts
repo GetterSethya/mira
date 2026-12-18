@@ -61,31 +61,31 @@ const waitText = async (page: Page, selector: string, expected: string): Promise
   )
 }
 
-const waitStatus = (page: Page, expected: string): Promise<void> => waitText(page, "#status", expected)
+const waitStatus = (page: Page, expected: string) => waitText(page, "#status", expected)
 
 const click = async (page: Page, name: string): Promise<void> => {
   await page.getByRole("button", { name }).click()
 }
 
-const markers = (page: Page): Promise<{ local: string | null; session: string | null }> =>
+const markers = (page: Page) =>
   page.evaluate((key) => ({
     local: localStorage.getItem(key),
     session: sessionStorage.getItem(key)
   }), MARKER_KEY)
 
-const clearMarkers = (page: Page): Promise<void> =>
+const clearMarkers = (page: Page) =>
   page.evaluate((key) => {
     localStorage.removeItem(key)
     sessionStorage.removeItem(key)
   }, MARKER_KEY)
 
-const resetMarkerWrites = (page: Page): Promise<void> =>
+const resetMarkerWrites = (page: Page) =>
   page.evaluate(() => sessionStorage.setItem("__markerWrites", "0"))
 
-const markerWrites = (page: Page): Promise<number> =>
+const markerWrites = (page: Page) =>
   page.evaluate(() => Number(sessionStorage.getItem("__markerWrites") ?? "0"))
 
-const opfsEntries = (page: Page): Promise<ReadonlyArray<string>> =>
+const opfsEntries = (page: Page) =>
   page.evaluate(async () => {
     const root = await navigator.storage.getDirectory()
     const entries: Array<string> = []
@@ -100,7 +100,7 @@ const opfsEntries = (page: Page): Promise<ReadonlyArray<string>> =>
     return entries
   })
 
-const removeOpfsChildren = (page: Page): Promise<void> =>
+const removeOpfsChildren = (page: Page) =>
   page.evaluate(async () => {
     const root = await navigator.storage.getDirectory()
     let opfs: FileSystemDirectoryHandle
@@ -114,13 +114,13 @@ const removeOpfsChildren = (page: Page): Promise<void> =>
     for (const name of names) await opfs.removeEntry(name, { recursive: true })
   })
 
-const idbNames = (page: Page): Promise<ReadonlyArray<string>> =>
+const idbNames = (page: Page) =>
   page.evaluate(async () => {
     const databases = await indexedDB.databases()
     return databases.flatMap((database) => (database.name === undefined ? [] : [database.name]))
   })
 
-const deleteIdb = (page: Page, name: string): Promise<void> =>
+const deleteIdb = (page: Page, name: string) =>
   page.evaluate(
     async (databaseName) =>
       new Promise<void>((resolve, reject) => {
@@ -132,15 +132,15 @@ const deleteIdb = (page: Page, name: string): Promise<void> =>
     name
   )
 
-const removeAppFiles = (page: Page, appId: string): Promise<void> =>
+const removeAppFiles = (page: Page, appId: string) =>
   page.evaluate(
     async (id) => {
       const root = await navigator.storage.getDirectory()
       try {
         const files = await root.getDirectoryHandle("files")
         await files.removeEntry(id, { recursive: true })
-      } catch {
-        // The namespace may already be gone.
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error
       }
     },
     appId
@@ -168,7 +168,7 @@ const setMarker = async (
   )
 }
 
-const createKeepMe = (page: Page): Promise<void> =>
+const createKeepMe = (page: Page) =>
   page.evaluate(async () => {
     const root = await navigator.storage.getDirectory()
     const files = await root.getDirectoryHandle("files", { create: true })
@@ -200,7 +200,7 @@ const waitNoLock = async (
   )
 }
 
-const lockHeld = (page: Page, lockName = "mira-browser-db"): Promise<boolean> =>
+const lockHeld = (page: Page, lockName = "mira-browser-db") =>
   page.evaluate(async (name: string) => {
     const result = await navigator.locks.query()
     return (result.held ?? []).some((lock) => lock.name === name)

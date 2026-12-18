@@ -177,8 +177,8 @@ const assertKindMismatch = async (page: Page, serverUrl: string) => {
     const root = await navigator.storage.getDirectory()
     try {
       await root.removeEntry("opfs", { recursive: true })
-    } catch {
-      // The directory may already be gone.
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error
     }
     const files = await root.getDirectoryHandle("files", { create: true })
     const app = await files.getDirectoryHandle("example-browser", { create: true })

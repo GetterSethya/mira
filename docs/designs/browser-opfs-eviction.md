@@ -173,14 +173,12 @@ createBrowserClient(config)
   catch:
       release()
       throw
-  workerReady = promise resolved by the worker "ready" message
-  ready = detection is "on" and shouldWriteMarker(decision)
-      ? workerReady.then(writeMarker([localStorage, sessionStorage], ...) unless disposed)
-      : workerReady
+  workerReady = Deferred completed by the worker "ready" message
+  ready = Effect that completes when the marker write has been attempted
   return client with a live storageWarning getter
 ```
 
-`createBrowserClient` keeps its current early return. It returns after starting the workers; `ready` is the worker-ready promise chained with the marker write. The page awaits `client.ready` before reading `storageWarning`. A marker write failure, or a marker read failure with a present database, sets the warning and does not reject `ready`. A worker failure rejects `ready` and never reaches the write.
+`createBrowserClient` returns an Effect that acquires the locks and workers and returns the client. `ready` is an Effect that awaits the worker-ready Deferred and the marker write; callers run it with `Effect.runPromise(client.ready)` before reading `storageWarning`. A marker write failure, or a marker read failure with a present database, sets the warning and does not fail `ready`. A worker failure fails `ready` and never reaches the write.
 
 The lock release is a request, not an observable free. The design says "request release, then throw".
 
@@ -233,14 +231,19 @@ Marker values are the `databaseName`, not a timestamp. The marker is a same-orig
 ### API shape
 
 ```ts
+import { Effect } from "effect"
+import { browserSqliteWasm, createBrowserClient } from "@gettersethya/mira/browser/client"
+
 try {
-  const client = await createBrowserClient({
-    appId,
-    databaseName,
-    requestWorkerUrl,
-    sqliteWorkerUrl
-  })
-  await client.ready
+  const client = await Effect.runPromise(
+    createBrowserClient({
+      appId,
+      databaseName,
+      database: browserSqliteWasm({ workerUrl: sqliteWorkerUrl }),
+      requestWorkerUrl
+    })
+  )
+  await Effect.runPromise(client.ready)
   if (client.storageWarning !== undefined) showStorageWarning(client.storageWarning)
 } catch (error) {
   if (isBrowserEvictionDetectedError(error)) {
@@ -408,7 +411,7 @@ Show `estimate()` and the persist result.
   - `createBrowserClient` calls `assertAppId` and `assertDatabaseName`, resolves the defaults, and keeps the early return.
   - For OPFS, acquire the lock; when detection is on, read the marker, probe, reject a marker/database mismatch, and run `decideOpfsBoot` before any worker. On eviction, request lock release and throw `BrowserEvictionDetectedError`.
   - Wrap worker creation and init in `try/catch`; request lock release on any throw.
-  - `ready` is the worker-ready promise chained with the marker write for first-boot/adopt. The write skips when disposed. A marker write failure, or a marker read failure with a present database, sets `storageWarning`; it does not reject `ready`. A marker read failure with no database throws `BrowserEvictionCheckError` before the workers start.
+  - `ready` is an Effect that awaits the worker-ready Deferred and runs the marker write for first-boot/adopt. The write skips when disposed. A marker write failure, or a marker read failure with a present database, sets `storageWarning`; it does not fail `ready`. A marker read failure with no database fails with `BrowserEvictionCheckError` before the workers start.
   - `storageWarning` is a live getter over a mutable field; `databaseName` is a plain field.
   - Re-export the three errors and guards from this page entry only.
 - **Why:** every caller of the page client gets the check and the marker lifecycle. The worker entry stays free of page-only recovery types.
@@ -504,12 +507,12 @@ Show `estimate()` and the persist result.
   - Import the errors/guards, `resolveDatabaseName`, and `DEMO_DATABASE_NAME`.
   - Compute `databaseName = verificationDb ?? DEMO_DATABASE_NAME`; pass `databaseName` and `evictionDetection: verifyMode ? "off" : "on"`.
   - Pass a `failBoot=1` query parameter to the request worker URL for the failed-boot smoke. `evictionDetection` stays on; the worker throws before app creation.
-  - At the start of every boot, set `client = undefined`; on success, hide the storage state, show `storageWarning` if present, and enable controls only after `await client.ready`.
+  - At the start of every boot, set `client = undefined`; on success, hide the storage state, show `storageWarning` if present, and enable controls only after `await Effect.runPromise(client.ready)`.
   - On `BrowserEvictionDetectedError`: set `evictionActive`, store `pendingEviction`, show the warning, disable every button/input/textarea/select except Reset and Reload, clear `token`, `accountId`, session text, `lastPostId`, `lastAttachmentKey`, and telemetry text, and return without rethrowing. The module-level boot catch must not overwrite the state.
   - On `BrowserEvictionCheckError`: show the message and Reload, keep everything disabled, and do not offer Reset.
   - `apiFetch`, telemetry reads, retention, and file actions require `!evictionActive` and a live client.
-  - Reset handler: single-flight; keep controls disabled; await `pendingEviction.reset()`; on success call `location.reload()`. On `BrowserStorageResetError`, show its step and message, keep controls disabled, and re-enable Reset. The reload destroys the old client and acquires the lock fresh.
-  - Expose `window.__miraDispose = async () => { await client?.dispose() }` as the smoke teardown hook.
+  - Reset handler: single-flight; keep controls disabled; run `pendingEviction.reset()` with `Effect.runPromise`; on success call `location.reload()`. On `BrowserStorageResetError`, show its step and message, keep controls disabled, and re-enable Reset. The reload destroys the old client and acquires the lock fresh.
+  - Expose `window.__miraDispose = async () => { if (client !== undefined) await Effect.runPromise(client.dispose()) }` as the smoke teardown hook.
 - **Why:** the example is the reference for the warning, the structural write gate, the telemetry gate, Reset, and the recovery from a probe failure.
 
 #### 19. `apps/example-browser/scripts/eviction.ts` (Create)

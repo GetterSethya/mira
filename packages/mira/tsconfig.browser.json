@@ -18,7 +18,8 @@
     "src/databases/sqlite-wasm.ts",
     "src/databases/sqlite-wasm-worker.ts",
     "src/databases/pglite-browser.ts",
-    "src/http/bridge.ts"
+    "src/http/bridge.ts",
+    "tests/browser/client-cleanup.test.ts"
   ],
-  "exclude": ["node_modules", "dist", "tests"]
+  "exclude": ["node_modules", "dist", "tests/browser/e2e"]
 }

@@ -50,7 +50,7 @@ const program = Effect.gen(function* () {
 })
 
 try {
-  const result = await Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(appLayer))))
+  const result = await program.pipe(Effect.provide(appLayer), Effect.scoped, Effect.runPromise)
   if (result.inserted !== "one" || result.updated !== "two" || result.remaining !== 0) {
     throw new Error(`Bun PGlite CRUD failed: inserted=${result.inserted} updated=${result.updated} remaining=${result.remaining}`)
   }

@@ -1,4 +1,4 @@
-import { Data, Option, Schema } from "effect"
+import { Data, Effect, Option, Schema } from "effect"
 
 import { errorMessage, errorTag } from "@/errors/cause.js"
 import {
@@ -214,28 +214,46 @@ export const copyBody = (body: Uint8Array) => {
   return copy
 }
 
+const isBodyTooLarge = (value: unknown): value is BridgeBodyTooLargeError =>
+  typeof value === "object" &&
+  value !== null &&
+  "_tag" in value &&
+  value._tag === "BridgeBodyTooLargeError"
+
+/** Keep the cap as a typed failure; any other throw is a bridge message error. */
+const copyBodyEffect = (body: Uint8Array) =>
+  Effect.try({
+    try: () => copyBody(body),
+    catch: (cause) =>
+      isBodyTooLarge(cause)
+        ? cause
+        : new BridgeMessageError({ message: errorMessage(cause) })
+  })
+
 /**
  * Split a `Request` into a cloneable message. Every body is carried as bytes so
  * text and JSON survive the hop exactly, including invalid UTF-8.
  */
-export const encodeRequest = async (id: number, request: Request) => {
-  const headers: Array<readonly [string, string]> = []
-  request.headers.forEach((value, key) => {
-    headers.push([key, value])
+export const encodeRequest = (id: number, request: Request) =>
+  Effect.gen(function* () {
+    const headers: Array<readonly [string, string]> = []
+    request.headers.forEach((value, key) => {
+      headers.push([key, value])
+    })
+
+    if (request.body === null || request.method === "GET" || request.method === "HEAD") {
+      return { id, method: request.method, url: request.url, headers }
+    }
+
+    const buffer = yield* Effect.promise(() => request.arrayBuffer())
+    return {
+      id,
+      method: request.method,
+      url: request.url,
+      headers,
+      body: yield* copyBodyEffect(new Uint8Array(buffer))
+    }
   })
-
-  if (request.body === null || request.method === "GET" || request.method === "HEAD") {
-    return { id, method: request.method, url: request.url, headers }
-  }
-
-  return {
-    id,
-    method: request.method,
-    url: request.url,
-    headers,
-    body: copyBody(new Uint8Array(await request.arrayBuffer()))
-  }
-}
 
 /** Rebuild a `Request` inside the worker. */
 export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal) => {
@@ -260,26 +278,31 @@ export const decodeRequest = (message: BridgeRequest, signal?: AbortSignal) => {
 }
 
 /** Serialize a `Response` for the page. Bodies are always bytes. */
-export const encodeResponse = async (id: number, response: Response): Promise<BridgeResponse> => {
-  const headers: Array<readonly [string, string]> = []
-  response.headers.forEach((value, key) => {
-    headers.push([key, value])
+export const encodeResponse = (
+  id: number,
+  response: Response
+): Effect.Effect<BridgeResponse, BridgeBodyTooLargeError | BridgeMessageError> =>
+  Effect.gen(function* () {
+    const headers: Array<readonly [string, string]> = []
+    response.headers.forEach((value, key) => {
+      headers.push([key, value])
+    })
+
+    const status = response.status
+    if (status === 204 || status === 304 || response.body === null) {
+      return { type: "response", id, status, statusText: response.statusText, headers }
+    }
+
+    const buffer = yield* Effect.promise(() => response.arrayBuffer())
+    return {
+      type: "response",
+      id,
+      status,
+      statusText: response.statusText,
+      headers,
+      body: yield* copyBodyEffect(new Uint8Array(buffer))
+    }
   })
-
-  const status = response.status
-  if (status === 204 || status === 304 || response.body === null) {
-    return { type: "response", id, status, statusText: response.statusText, headers }
-  }
-
-  return {
-    type: "response",
-    id,
-    status,
-    statusText: response.statusText,
-    headers,
-    body: copyBody(new Uint8Array(await response.arrayBuffer()))
-  }
-}
 
 /** Rebuild the page-side `Response`. */
 export const decodeResponse = (message: BridgeResponse) => {

@@ -49,16 +49,16 @@ const postsRules = defineRule(Posts, (R) => ({
   delete: R.public()
 }))
 
-const platform =
-  platformName === "bun"
-    ? await import("@gettersethya/mira/bun").then((m) => ({
-        preset: m.BunPlatform,
-        database: m.BunSqliteDatabase
-      }))
-    : await import("@gettersethya/mira").then((m) => ({
-        preset: m.NodePlatform,
-        database: m.SqliteDatabase
-      }))
+const loadPlatform = async () => {
+  if (platformName === "bun") {
+    const m = await import("@gettersethya/mira/bun")
+    return { preset: m.BunPlatform, database: m.BunSqliteDatabase }
+  }
+  const m = await import("@gettersethya/mira")
+  return { preset: m.NodePlatform, database: m.SqliteDatabase }
+}
+
+const platform = await loadPlatform()
 
 const pingRoute = HttpRouter.route("GET", "/__bench/ping", Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })))
 
@@ -138,7 +138,7 @@ const countRoute = HttpRouter.route(
 let profileSession: Session | null = null
 let heapProfiling = false
 
-function sessionPost(session: Session, method: string, params?: object): Promise<unknown> {
+function sessionPost(session: Session, method: string, params?: object) {
   return new Promise((resolve, reject) => {
     const callback = (error: Error | null, result: unknown) => {
       if (error !== null) reject(error)

@@ -81,11 +81,11 @@ describeE2E("PGlite backup and restore", () => {
         const target = nextDir()
         const dump = join(root, "dump.gz")
         yield* insert(source)
-        const backup = yield* Effect.promise(() => backupPglite({ dataDir: source, outputFile: dump }))
+        const backup = yield* backupPglite({ dataDir: source, outputFile: dump })
         expect(backup._tag).toBe("ok")
-        const verify = yield* Effect.promise(() => verifyPgliteDump(dump))
+        const verify = yield* verifyPgliteDump(dump)
         expect(verify._tag).toBe("ok")
-        const restore = yield* Effect.promise(() => restorePglite({ dumpFile: dump, dataDir: target }))
+        const restore = yield* restorePglite({ dumpFile: dump, dataDir: target })
         if (restore._tag !== "ok") {
           throw new Error(`restore ${restore._tag}: ${restore.reason}: ${restore.message}`)
         }

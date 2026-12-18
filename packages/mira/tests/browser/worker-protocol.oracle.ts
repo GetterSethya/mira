@@ -615,8 +615,8 @@ const controlModel = (history: ControlHistory) => {
     return { some: false, ...emptyControl }
   }
   if (history.kind === "init") {
-    if (tamper === "wrong-type" || tamper === "real-port") {
-      if (tamper === "wrong-type") return { some: false, ...emptyControl }
+    if (tamper === "wrong-type") return { some: false, ...emptyControl }
+    if (tamper === "real-port") {
       return {
         some: true,
         ...emptyControl,

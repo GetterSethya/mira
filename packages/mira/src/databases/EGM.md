@@ -39,7 +39,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - `migrateAtStartup` defaults to true when omitted and returns `migrateAtStartup: false` only when configured. The flag disables collection migrations only; internal stores and shared telemetry still run their idempotent bootstrap DDL on each boot [postgres.ts:PostgresDatabase] [app.ts:buildServiceLayer]
 - `MiraDatabase` has `{ layer, migrateAtStartup? }`. `migrateAtStartup` defaults to true when omitted [types.ts:MiraDatabase]
 - Each layer is `Layer.mergeAll` of its SQL client layer and `Layer.succeed(Dialect, ...)` - the SQL client and its dialect are always paired [sqlite.ts:SqliteDatabase] [sqlite-bun.ts:BunSqliteDatabase] [libsql.ts:LibsqlDatabase]
-- The libSQL driver is loaded with a dynamic import inside `Layer.unwrap`, so importing `@gettersethya/mira` does not load the native libSQL addon [libsql.ts:LibsqlDatabase]
+- The libSQL driver is imported statically from `@effect/sql-libsql`, so importing `@gettersethya/mira` loads the native libSQL addon [libsql.ts:LibsqlDatabase]
 - `Layer.orDie` turns a config error into a defect, so bad database config panics at startup instead of surfacing as a typed error callers must handle [sqlite.ts:SqliteDatabase]
 - The boolean storage convention comes from the bundled dialect (`sqliteDialect`), not from the preset [sqlite.ts:SqliteDatabase]
 - The Bun preset's `index.bun.ts` aliases `BunSqliteDatabase` as `SqliteDatabase` so the builder code is portable [index.bun.ts:SqliteDatabase]
@@ -53,7 +53,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - libSQL remote setup is a network operation when the first migration or query runs; the preset itself does not probe the endpoint [libsql.ts:LibsqlDatabase]
 - PostgreSQL opens one pooled connection during the readiness probe when the layer is built. The probe is a `SELECT 1`; the pool otherwise connects lazily [postgres.ts:PostgresDatabase]
 - Building a PostgreSQL layer registers `postgresDialect`, so migrations, internal stores, and shared telemetry see the PostgreSQL capabilities without a second selection step [postgres.ts:PostgresDatabase]
-- `PgliteDatabase` opens the embedded PostgreSQL 18.7 engine and takes the sibling lock before the engine starts. The factory creates no directory, lock, or driver import [pglite.ts:PgliteDatabase]
+- `PgliteDatabase` opens the embedded PostgreSQL 18.7 engine and takes the sibling lock before the engine starts. The factory creates no directory or lock; `@electric-sql/pglite` is imported statically [pglite.ts:PgliteDatabase]
 - `PgliteDatabase` creates PGlite itself and closes it with `closeTimeoutMs`, because the managed `PgliteClient.layer` uses a fixed 1 second close and cannot keep the lock when close hangs [pglite.ts:PgliteDatabase] [pglite-lock.ts:acquirePgliteLockEffect]
 - `PgliteDatabase` supports `memory://` and omitted `dataDir` for ephemeral use. A missing `dataDir` logs a warning [pglite.ts:PgliteDatabase]
 
@@ -88,7 +88,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - MySQL 8.4 and MariaDB 11.4.6+ are supported; 8.4.13 and 11.4.13 are the validated versions and CI images. `MysqlDatabase` parses the URL into the driver's non-URL options, because the URL branch ignores `poolConfig`. It exposes `maxConnections`, `connectionTTL`, `ssl`, `connectTimeout`, `disablePreparedStatements`, and `migrateAtStartup`, validates the URL and `maxConnections` synchronously, and runs a readiness probe that logs the engine version and database [mysql.ts:MysqlDatabase].
 - `@effect/sql-mysql2` is a runtime dependency. `mysql2` remains transitive; the tests import it directly as a dev dependency. The `./mysql` entry mirrors `./postgres` and does not load the other presets.
 - SQLite 3.35+ is required for `DROP COLUMN` and `RENAME COLUMN`. Both tested engines are above it.
-- `@libsql/client` ships platform-native binaries. It is a direct dependency so the packed package pins the version; the dynamic import keeps it out of the root import graph.
+- `@libsql/client` ships platform-native binaries. It is a direct dependency so the packed package pins the version. The libSQL driver does not lazily load on import.
 
 ## Verification
 
@@ -97,7 +97,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 - libSQL remote e2e: `docker run --rm -d --name mira-libsql-sqld -p 18080:8080 ghcr.io/tursodatabase/libsql-server:v0.24.33`, then `MIRA_LIBSQL_E2E=1 pnpm --filter @gettersethya/mira exec vitest run tests/databases/libsql-sqld.e2e.test.ts`
 - PostgreSQL e2e: `docker run --rm -d --name mira-pg-29 -e POSTGRES_PASSWORD=mira -e POSTGRES_DB=mira_test -p 55432:5432 postgres:17.12-alpine`, set `MIRA_TEST_POSTGRES_URL=postgres://postgres:mira@127.0.0.1:55432/mira_test`, then run the three `tests/databases/postgres*.e2e.test.ts` files plus `postgres-batch` and `postgres-shared` with `--no-file-parallelism`
 - Bun PostgreSQL smoke: `bun run packages/mira/tests/databases/postgres-bun.e2e.ts`
-- PGlite lock, path, preset, cross-process, CLI, and telemetry tests: `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite-lock.test.ts tests/databases/pglite-path.test.ts tests/databases/pglite-preset.test.ts tests/databases/pglite-lock-cross.test.ts tests/databases/pglite-missing-peer.test.ts tests/bin/pglite-unlock.test.ts tests/telemetry/pglite-telemetry-guard.test.ts --no-file-parallelism`
+- PGlite lock, path, preset, cross-process, CLI, and telemetry tests: `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite-lock.test.ts tests/databases/pglite-path.test.ts tests/databases/pglite-preset.test.ts tests/databases/pglite-lock-cross.test.ts tests/bin/pglite-unlock.test.ts tests/telemetry/pglite-telemetry-guard.test.ts --no-file-parallelism`
 - PGlite behavior, backup, marker, and seqid tests: `$env:MIRA_PGLITE_E2E = "1"` then `pnpm --filter @gettersethya/mira exec vitest run tests/databases/pglite.e2e.test.ts tests/databases/pglite-backup.e2e.test.ts tests/databases/pglite-seqid.test.ts tests/databases/pglite-version.test.ts --no-file-parallelism`
 - PGlite parity: start PostgreSQL on 55432 and 55433, set `MIRA_TEST_POSTGRES_URL` and `MIRA_PGLITE_PARITY=1`, then run `tests/databases/pglite-parity.test.ts` against each URL with `--no-file-parallelism`
 - Packed backup CLI: `pnpm pack:smoke`

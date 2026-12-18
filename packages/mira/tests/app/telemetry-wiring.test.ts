@@ -16,14 +16,6 @@ import { makeTelemetryLayerForClient, TelemetryFlush } from "@/telemetry/core.js
 import { makeTelemetryLayer } from "@/telemetry/layer.js"
 import { type TelemetryStoreShape, TelemetryStore } from "@/telemetry/store.js"
 
-function closeEffect<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, never> {
-  // The built app layer is closed at runtime; the test graph widens R through
-  // plugin/cron config, so this helper restores the closed run type. The cast is
-  // a deliberate boundary, not a test assertion.
-  // oxlint-disable-next-line typescript/consistent-type-assertions, effecttsgo/unsafe-effect-type-assertion -- closed at runtime, R is widened only by the test graph types
-  return effect as Effect.Effect<A, E, never>
-}
-
 const Posts = BaseCollection.define("posts", {
   title: Field.text({ required: true })
 })
@@ -37,7 +29,7 @@ const readSpans = (store: TelemetryStoreShape) =>
   Effect.succeed({ items: [], total: 0, nextCursor: null })
 
 describe("telemetry app wiring", () => {
-  it("exposes a dedicated TelemetryStore and keeps the app database separate", async () => {
+  it.effect("exposes a dedicated TelemetryStore and keeps the app database separate", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-telemetry-wiring-"))
     const appDb = join(dir, "app.db")
     const telemetryDb = join(dir, "telemetry.db")
@@ -79,10 +71,10 @@ describe("telemetry app wiring", () => {
       Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
     )
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 20_000)
 
-  it("skips dedicated telemetry DDL when the database is a replica", async () => {
+  it.effect("skips dedicated telemetry DDL when the database is a replica", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-telemetry-replica-"))
     const appDb = join(dir, "app.db")
     const telemetryDb = join(dir, "telemetry.db")
@@ -118,10 +110,10 @@ describe("telemetry app wiring", () => {
       Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
     )
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 20_000)
 
-  it("keeps a non-SQL TelemetryStore in the built app context", async () => {
+  it.effect("keeps a non-SQL TelemetryStore in the built app context", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-telemetry-custom-"))
     const appDb = join(dir, "app.db")
     const uploads = join(dir, "uploads")
@@ -156,10 +148,10 @@ describe("telemetry app wiring", () => {
       Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
     )
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 20_000)
 
-  it("writes shared telemetry into the application database without changing pragmas", async () => {
+  it.effect("writes shared telemetry into the application database without changing pragmas", () => {
     const dir = mkdtempSync(join(tmpdir(), "mira-telemetry-shared-"))
     const appDb = join(dir, "app.db")
     const uploads = join(dir, "uploads")
@@ -195,6 +187,6 @@ describe("telemetry app wiring", () => {
       Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
     )
 
-    await Effect.runPromise(closeEffect(program))
+    return program
   }, 20_000)
 })

@@ -1,5 +1,6 @@
+import { LibsqlClient } from "@effect/sql-libsql"
 import type { Redacted } from "effect"
-import { Effect, Layer } from "effect"
+import { Layer } from "effect"
 
 import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
 import { withSqlitePragmas } from "@/databases/pragmas.js"
@@ -92,8 +93,9 @@ const validate = (config: LibsqlDatabaseConfig, mode: ReturnType<typeof libsqlCo
  * synchronous mode. Remote URLs skip all writable pragmas and keep only the
  * dialect's telemetry retry and duplicate classification.
  *
- * The driver is imported only when this preset's layer is built, so importing
- * the main `@gettersethya/mira` entry does not load the native libSQL addon.
+ * `@effect/sql-libsql` is a static import, so the native libSQL addon loads
+ * whenever the main entry loads this module. Keeping the preset exported from
+ * the main entry costs that module init even for apps on another backend.
  *
  * @example
  * Mira.builder()
@@ -117,37 +119,32 @@ export const LibsqlDatabase = (config: LibsqlDatabaseConfig): MiraDatabase => {
   }
   validate(config, mode)
 
-  const layer = Layer.unwrap(
-    Effect.gen(function* () {
-      const { LibsqlClient } = yield* Effect.promise(() => import("@effect/sql-libsql"))
-
-      const databaseLayer: Layer.Layer<DatabaseServices> = Layer.mergeAll(
-        LibsqlClient.layer({
-          url: config.url,
-          authToken: config.authToken,
-          syncUrl: config.syncUrl,
-          syncInterval: config.syncInterval,
-          // The local client pools connections. One connection is required so
-          // the per-connection pragmas apply to every later statement. The
-          // Effect adapter already serializes statements, so no throughput is
-          // lost. Embedded replicas and :memory: are single-connection anyway.
-          concurrency: 1
-        }).pipe(Layer.orDie),
-        Layer.succeed(Dialect, libsqlDialect(mode))
-      )
-
-      return mode === "local"
-        ? withSqlitePragmas(databaseLayer, {
-            synchronous: config.synchronous,
-            busyTimeout: 5000,
-            // libSQL defaults foreign_keys to ON while Mira's other SQLite
-            // presets leave it off. The drop/create rebuild must not cascade
-            // into user-defined child tables.
-            foreignKeys: false
-          })
-        : databaseLayer
-    })
+  const databaseLayer: Layer.Layer<DatabaseServices> = Layer.mergeAll(
+    LibsqlClient.layer({
+      url: config.url,
+      authToken: config.authToken,
+      syncUrl: config.syncUrl,
+      syncInterval: config.syncInterval,
+      // The local client pools connections. One connection is required so
+      // the per-connection pragmas apply to every later statement. The
+      // Effect adapter already serializes statements, so no throughput is
+      // lost. Embedded replicas and :memory: are single-connection anyway.
+      concurrency: 1
+    }).pipe(Layer.orDie),
+    Layer.succeed(Dialect, libsqlDialect(mode))
   )
+
+  const layer =
+    mode === "local"
+      ? withSqlitePragmas(databaseLayer, {
+          synchronous: config.synchronous,
+          busyTimeout: 5000,
+          // libSQL defaults foreign_keys to ON while Mira's other SQLite
+          // presets leave it off. The drop/create rebuild must not cascade
+          // into user-defined child tables.
+          foreignKeys: false
+        })
+      : databaseLayer
 
   return {
     layer,

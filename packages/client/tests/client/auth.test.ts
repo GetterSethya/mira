@@ -1,6 +1,7 @@
 import { Effect, MutableRef, Schema } from "effect"
 import type { HttpClientRequest } from "effect/http"
-import { describe, expect, it } from "vitest"
+import { describe, it } from "@effect/vitest"
+import { expect } from "vitest"
 
 import { makeBrowserAuth, makeServerAuth } from "@/client/auth.js"
 import { MiraError } from "@/client/errors.js"
@@ -12,80 +13,93 @@ import { respondWith } from "./respond.js"
 const encodeJwtPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Struct({ exp: Schema.Finite })))
 
 describe("BrowserAuth", () => {
-  it("refresh() checks /api/auth/me, sets the flag, and returns true", async () => {
-    const loggedInRef = MutableRef.make(false)
-    let calls = 0
-    const execute: ExecuteFn = <T>() =>
-      Effect.sync(() => {
-        calls++
-        return respondWith<T>({ collection: "users", record: {} })
-      })
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
+  it.effect("refresh() checks /api/auth/me, sets the flag, and returns true", () =>
+    Effect.gen(function* () {
+      const loggedInRef = MutableRef.make(false)
+      let calls = 0
+      const execute: ExecuteFn = <T>() =>
+        Effect.sync(() => {
+          calls++
+          return respondWith<T>({ collection: "users", record: {} })
+        })
+      const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
 
-    expect(await auth.refresh()).toBe(true)
-    expect(calls).toBe(1)
-    expect(auth.isLoggedIn()).toBe(true)
-  })
+      expect(yield* Effect.promise(() => auth.refresh())).toBe(true)
+      expect(calls).toBe(1)
+      expect(auth.isLoggedIn()).toBe(true)
+    })
+  )
 
-  it("refresh() returns false and clears the flag when the check fails", async () => {
-    const loggedInRef = MutableRef.make(true)
-    const execute: ExecuteFn = () => Effect.fail(new MiraError({ status: 401, body: "unauthorized" }))
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
+  it.effect("refresh() returns false and clears the flag when the check fails", () =>
+    Effect.gen(function* () {
+      const loggedInRef = MutableRef.make(true)
+      const execute: ExecuteFn = () => Effect.fail(new MiraError({ status: 401, body: "unauthorized" }))
+      const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
 
-    expect(await auth.refresh()).toBe(false)
-    expect(auth.isLoggedIn()).toBe(false)
-  })
+      expect(yield* Effect.promise(() => auth.refresh())).toBe(false)
+      expect(auth.isLoggedIn()).toBe(false)
+    })
+  )
 
-  it("ensureSession() memoizes — concurrent calls share a single check", async () => {
-    const loggedInRef = MutableRef.make(false)
-    let calls = 0
-    const execute: ExecuteFn = <T>() =>
-      Effect.sync(() => {
-        calls++
-        return respondWith<T>({ collection: "users", record: {} })
-      })
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
+  it.effect("ensureSession() memoizes - concurrent calls share a single check", () =>
+    Effect.gen(function* () {
+      const loggedInRef = MutableRef.make(false)
+      let calls = 0
+      const execute: ExecuteFn = <T>() =>
+        Effect.sync(() => {
+          calls++
+          return respondWith<T>({ collection: "users", record: {} })
+        })
+      const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
 
-    const [first, second] = await Promise.all([auth.ensureSession(), auth.ensureSession()])
-    expect(first).toBe(true)
-    expect(second).toBe(true)
-    expect(calls).toBe(1)
-    expect(auth.isLoggedIn()).toBe(true)
-  })
+      const [first, second] = yield* Effect.all(
+        [Effect.promise(() => auth.ensureSession()), Effect.promise(() => auth.ensureSession())],
+        { concurrency: "unbounded" }
+      )
+      expect(first).toBe(true)
+      expect(second).toBe(true)
+      expect(calls).toBe(1)
+      expect(auth.isLoggedIn()).toBe(true)
+    })
+  )
 
-  it("ensureSession() reuses the resolved check on later calls", async () => {
-    const loggedInRef = MutableRef.make(false)
-    let calls = 0
-    const execute: ExecuteFn = <T>() =>
-      Effect.sync(() => {
-        calls++
-        return respondWith<T>({ collection: "users", record: {} })
-      })
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
+  it.effect("ensureSession() reuses the resolved check on later calls", () =>
+    Effect.gen(function* () {
+      const loggedInRef = MutableRef.make(false)
+      let calls = 0
+      const execute: ExecuteFn = <T>() =>
+        Effect.sync(() => {
+          calls++
+          return respondWith<T>({ collection: "users", record: {} })
+        })
+      const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
 
-    await auth.ensureSession()
-    await auth.ensureSession()
-    expect(calls).toBe(1)
-  })
+      yield* Effect.promise(() => auth.ensureSession())
+      yield* Effect.promise(() => auth.ensureSession())
+      expect(calls).toBe(1)
+    })
+  )
 
-  it("clear() pins the memo to false so ensureSession() short-circuits without a re-check", async () => {
-    const loggedInRef = MutableRef.make(false)
-    let meCalls = 0
-    const execute: ExecuteFn = <T>(req: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        if (req.url.includes("/api/auth/me")) meCalls++
-        return respondWith<T>({ collection: "users", record: {} })
-      })
-    const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
+  it.effect("clear() pins the memo to false so ensureSession() short-circuits without a re-check", () =>
+    Effect.gen(function* () {
+      const loggedInRef = MutableRef.make(false)
+      let meCalls = 0
+      const execute: ExecuteFn = <T>(req: HttpClientRequest.HttpClientRequest) =>
+        Effect.sync(() => {
+          if (req.url.includes("/api/auth/me")) meCalls++
+          return respondWith<T>({ collection: "users", record: {} })
+        })
+      const auth = makeBrowserAuth(execute, makeClientHandler, loggedInRef)
 
-    await auth.ensureSession()
-    expect(meCalls).toBe(1)
-    auth.clear()
-    // Post-logout the memo is pinned to `false` (the logout POST is async and
-    // the cookie may still be valid), so no new `/api/auth/me` request is made.
-    expect(await auth.ensureSession()).toBe(false)
-    expect(meCalls).toBe(1)
-  })
+      yield* Effect.promise(() => auth.ensureSession())
+      expect(meCalls).toBe(1)
+      auth.clear()
+      // Post-logout the memo is pinned to `false` (the logout POST is async and
+      // the cookie may still be valid), so no new `/api/auth/me` request is made.
+      expect(yield* Effect.promise(() => auth.ensureSession())).toBe(false)
+      expect(meCalls).toBe(1)
+    })
+  )
 })
 
 describe("ServerAuth", () => {

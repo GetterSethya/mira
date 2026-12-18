@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createQuery } from "@tanstack/svelte-query";
 	import { IconCopy } from "@tabler/icons-svelte";
 	import type { Snippet } from "svelte";
 	import { toast } from "svelte-sonner";
@@ -19,34 +20,12 @@
 		headerExtra?: Snippet;
 	} = $props();
 
-	let html = $state<string | null>(null);
-	let loading = $state(true);
-
-	$effect(() => {
-		const currentCode = code;
-		const currentLanguage = language;
-		let cancelled = false;
-
-		loading = true;
-		html = null;
-
-		void highlight(currentCode, currentLanguage)
-			.then((result) => {
-				if (cancelled) return;
-				html = result;
-			})
-			.catch(() => {
-				if (cancelled) return;
-				html = null;
-			})
-			.finally(() => {
-				if (!cancelled) loading = false;
-			});
-
-		return () => {
-			cancelled = true;
-		};
-	});
+	const highlightQuery = createQuery(() => ({
+		queryKey: ["shiki-highlight", language, code],
+		queryFn: () => highlight(code, language),
+	}));
+	const html = $derived(highlightQuery.data ?? null);
+	const loading = $derived(highlightQuery.isLoading);
 
 	async function copyCode() {
 		try {

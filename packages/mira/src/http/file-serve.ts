@@ -10,7 +10,7 @@ import { Repository } from "@/repository/repository.js"
 import { enforcerForAction } from "@/rule/enforcer.js"
 import { FileStorage } from "@/storage/storage.js"
 import type { FileStorageError } from "@/storage/storage.js"
-import { parseThumbSpec, ThumbnailService } from "@/thumbnail/types.js"
+import { parseThumbSpec, ThumbnailService, type ThumbSpec } from "@/thumbnail/types.js"
 
 import { verifyFileToken } from "./auth.js"
 
@@ -174,6 +174,47 @@ function serveFile(
       castValue: dialect.castValue
     }
 
+    const forbiddenResponse = () =>
+      HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
+
+    const viewRuleAllows = (ctx: RequestCtx) =>
+      Effect.gen(function* () {
+        const ruleResult = enforcerForAction(collection.schema, "view", dialect)
+        if (ruleResult === null) return false
+        const ruleWhere = yield* resolveCtxPlaceholders(ruleResult, ctx, collection.name, "view", resolveOptions).pipe(
+          Effect.catchTag("ForbiddenError", () => Effect.succeed(null))
+        )
+        if (ruleWhere === null) return false
+        const allowed = yield* repo
+          .viewFilter(collection.name, {
+            where: andWhere(ruleWhere, idClause(recordId, dialect.quoteIdentifier))
+          })
+          .pipe(Effect.orElseSucceed(() => []))
+        return allowed.length > 0
+      })
+
+    // A protected field needs a file token whose subject still exists. Admin
+    // tokens (declared by an admin plugin, e.g. the dashboard) bypass the
+    // per-collection view rule. Returns a 403 response to stop the serve, or
+    // null when the request may continue.
+    const protectedFileDecision = (tokenParam: string | undefined) =>
+      Effect.gen(function* () {
+        if (tokenParam === undefined) return forbiddenResponse()
+        const tokenPayload = yield* verifyFileToken(tokenParam, jwtSecret).pipe(Effect.orElseSucceed(() => null))
+        if (tokenPayload === null || tokenPayload.filecol !== collection.name) return forbiddenResponse()
+        const authRows = yield* repo
+          .viewFilter(tokenPayload.col, { where: idClause(tokenPayload.sub, dialect.quoteIdentifier) })
+          .pipe(Effect.orElseSucceed(() => []))
+        if (authRows.length === 0) return forbiddenResponse()
+        if (adminSet.has(tokenPayload.col)) return null
+        const ctx: RequestCtx = {
+          auth: { collection: tokenPayload.col, record: authRows[0] },
+          headers: {},
+          query: {}
+        }
+        return (yield* viewRuleAllows(ctx)) ? null : forbiddenResponse()
+      })
+
     // Step 2: fetch record directly (no rule enforcement yet)
     const rows = yield* repo
       .viewFilter(collection.name, { where: idClause(recordId, dialect.quoteIdentifier) })
@@ -200,58 +241,8 @@ function serveFile(
 
     // Step 4: protected field — verify token and enforce view rule
     if (matchedProps.some((prop) => prop["x-protected"] === true)) {
-      const tokenParam = getQueryParam(req, "token")
-      if (tokenParam === undefined) {
-        return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-      }
-
-      const tokenPayload = yield* verifyFileToken(tokenParam, jwtSecret).pipe(Effect.orElseSucceed(() => null))
-      if (tokenPayload === null || tokenPayload.filecol !== collection.name) {
-        return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-      }
-
-      // Reconstruct auth context from file token sub + col
-      const authRows = yield* repo
-        .viewFilter(tokenPayload.col, { where: idClause(tokenPayload.sub, dialect.quoteIdentifier) })
-        .pipe(Effect.orElseSucceed(() => []))
-
-      if (authRows.length === 0) {
-        return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-      }
-
-      const ctx: RequestCtx = {
-        auth: { collection: tokenPayload.col, record: authRows[0] },
-        headers: {},
-        query: {}
-      }
-
-      // Admin tokens (declared by an admin plugin, e.g. the dashboard) bypass
-      // the per-collection view rule for protected file downloads.
-      if (!adminSet.has(tokenPayload.col)) {
-        // Enforce the collection's view rule against the specific record
-        const ruleResult = enforcerForAction(collection.schema, "view", dialect)
-        if (ruleResult === null) {
-          return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-        }
-
-        const ruleWhere = yield* resolveCtxPlaceholders(ruleResult, ctx, collection.name, "view", resolveOptions).pipe(
-          Effect.catchTag("ForbiddenError", () => Effect.succeed(null))
-        )
-
-        if (ruleWhere === null) {
-          return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-        }
-
-        const allowed = yield* repo
-          .viewFilter(collection.name, {
-            where: andWhere(ruleWhere, idClause(recordId, dialect.quoteIdentifier))
-          })
-          .pipe(Effect.orElseSucceed(() => []))
-
-        if (allowed.length === 0) {
-          return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403 })
-        }
-      }
+      const denial = yield* protectedFileDecision(getQueryParam(req, "token"))
+      if (denial !== null) return denial
     }
 
     // Steps 5-8: derive MIME, handle thumbnail with persistent cache, serve bytes
@@ -268,29 +259,34 @@ function serveFile(
         .read(key)
         .pipe(Effect.catchTag("FileStorageNotFound", () => Effect.succeed(null)))
 
+    // A hit is served as-is; a miss resizes the original and best-effort
+    // persists the thumbnail. Null means the original is gone, so the caller
+    // answers 404.
+    const thumbnailBytes = (cacheKey: string, spec: ThumbSpec) =>
+      Effect.gen(function* () {
+        const hit = yield* fileStorage.exists(cacheKey).pipe(Effect.orElseSucceed(() => false))
+        const cached = hit ? yield* readOrMissing(cacheKey) : null
+        if (cached !== null) return cached
+        const original = yield* readOrMissing(filename)
+        if (original === null) return null
+        const resized = yield* thumbSvc
+          .resize(original, mimeType, spec)
+          .pipe(Effect.orElseSucceed(() => original))
+        yield* fileStorage
+          .upload(cacheKey, Stream.fromArray([resized]), mimeType)
+          .pipe(Effect.catch(() => Effect.void))
+        return resized
+      })
+
     let bytes: Uint8Array
 
     if (thumbSpec !== null && rawThumb !== undefined && thumbSvc.supported(mimeType)) {
       const cacheKey = `_thumbs/${filename}/${rawThumb}`
-      const hit = yield* fileStorage.exists(cacheKey).pipe(Effect.orElseSucceed(() => false))
-      const cached = hit ? yield* readOrMissing(cacheKey) : null
-
-      if (cached !== null) {
-        bytes = cached
-      } else {
-        const original = yield* readOrMissing(filename)
-        if (original === null) {
-          return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })
-        }
-
-        // On thumb error fall back to original rather than returning an error
-        const resized = yield* thumbSvc.resize(original, mimeType, thumbSpec).pipe(Effect.orElseSucceed(() => original))
-
-        // Best-effort: persist the thumbnail for future requests
-        yield* fileStorage.upload(cacheKey, Stream.fromArray([resized]), mimeType).pipe(Effect.catch(() => Effect.void))
-
-        bytes = resized
+      const thumb = yield* thumbnailBytes(cacheKey, thumbSpec)
+      if (thumb === null) {
+        return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })
       }
+      bytes = thumb
     } else {
       const result = yield* readOrMissing(filename)
       if (result === null) {

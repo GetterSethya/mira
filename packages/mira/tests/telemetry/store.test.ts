@@ -13,8 +13,7 @@ import {
   type TelemetryStoreShape
 } from "@/telemetry/store.js"
 
-const fakeDelay = (millis: number) =>
-  Effect.promise(() => new Promise((resolve) => setTimeout(resolve, millis)))
+const fakeDelay = (millis: number) => Effect.sleep(`${millis} millis`)
 
 const makeFakeStore = () => {
   const logs = new Map<string, TelemetryLogEntry>()
@@ -84,7 +83,7 @@ describe("TelemetryStore boundary", () => {
     }).pipe(Effect.provide(layerFor(fake.store)))
   })
 
-  it.effect("delivers logs and spans without SQL", () => {
+  it.live("delivers logs and spans without SQL", () => {
     const fake = makeFakeStore()
     return Effect.gen(function* () {
       yield* Effect.logInfo("fake-store-log")
@@ -96,7 +95,7 @@ describe("TelemetryStore boundary", () => {
     }).pipe(Effect.provide(layerFor(fake.store)))
   })
 
-  it("flushes a partial batch after flushInterval", async () => {
+  it.live("flushes a partial batch after flushInterval", () => {
     const fake = makeFakeStore()
     const layer = makeTelemetryLayerForClient({
       flushBatchSize: 100,
@@ -106,13 +105,11 @@ describe("TelemetryStore boundary", () => {
       Layer.provide(NodeCryptoLayer)
     )
 
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* Effect.logInfo("interval-log")
-        yield* fakeDelay(120)
-        expect(fake.logs.size).toBe(1)
-      }).pipe(Effect.provide(layer), Effect.scoped)
-    )
+    return Effect.gen(function* () {
+      yield* Effect.logInfo("interval-log")
+      yield* fakeDelay(120)
+      expect(fake.logs.size).toBe(1)
+    }).pipe(Effect.provide(layer), Effect.scoped)
   })
 
   it.effect("deduplicates a re-flushed batch by id", () => {

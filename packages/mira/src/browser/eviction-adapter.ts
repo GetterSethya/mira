@@ -7,9 +7,9 @@
  * import: the page client supplies the tree, the storages, and the IndexedDB
  * port, so the adapter can run in Node tests with the memory tree.
  */
-import { Data } from "effect"
+import { Cause, Data, Effect, Result } from "effect"
 
-import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
+import type { DirectoryNode, FileTree, FileTreeFailure } from "@/storage/file-store.js"
 import {
   decideOpfsBoot,
   foreignDatabaseAppId,
@@ -27,6 +27,7 @@ import {
   type ResetStep
 } from "@/storage/paths.js"
 import { probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import type { PgliteIdbError } from "@/storage/pglite-idb.js"
 import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
 
 export type BrowserStorageResetStep =
@@ -42,7 +43,7 @@ export class BrowserEvictionDetectedError extends Data.TaggedError("BrowserEvict
   readonly appId: string
   readonly databaseName: string
   readonly message: string
-  readonly reset: () => Promise<void>
+  readonly reset: () => Effect.Effect<void, BrowserStorageResetError>
 }> {}
 
 export class BrowserDatabaseVersionMismatchError extends Data.TaggedError(
@@ -53,7 +54,7 @@ export class BrowserDatabaseVersionMismatchError extends Data.TaggedError(
   readonly storedVersion: string
   readonly runtimeVersion: string
   readonly message: string
-  readonly reset: () => Promise<void>
+  readonly reset: () => Effect.Effect<void, BrowserStorageResetError>
 }> {}
 
 export class BrowserEvictionCheckError extends Data.TaggedError("BrowserEvictionCheckError")<{
@@ -68,6 +69,14 @@ export class BrowserStorageResetError extends Data.TaggedError("BrowserStorageRe
   readonly cause?: unknown
 }> {}
 
+export class BrowserStorageLockError extends Data.TaggedError("BrowserStorageLockError")<{
+  readonly cause: unknown
+}> {}
+
+class MarkerRemovalError extends Data.TaggedError("MarkerRemovalError")<{
+  readonly cause: unknown
+}> {}
+
 const errorMessage = (error: unknown): string => {
   if (typeof error === "object" && error !== null) {
     const message: unknown = Reflect.get(error, "message")
@@ -78,24 +87,16 @@ const errorMessage = (error: unknown): string => {
   return String(error)
 }
 
-const isMissingTreeError = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  Reflect.get(error, "_tag") === "FileTreeMissingError"
+const openDirectory = (
+  parent: DirectoryNode,
+  name: string
+): Effect.Effect<DirectoryNode | undefined, FileTreeFailure> =>
+  parent.directory(name, false).pipe(
+    Effect.catchTag("FileTreeMissingError", () => Effect.undefined)
+  )
 
-const openDirectory = async (parent: DirectoryNode, name: string) => {
-  try {
-    return await parent.directory(name, false)
-  } catch (error) {
-    if (isMissingTreeError(error)) return undefined
-    throw error
-  }
-}
-
-const hasEntries = async (directory: DirectoryNode): Promise<boolean> => {
-  for await (const _entry of directory.entries()) return true
-  return false
-}
+const hasEntries = (directory: DirectoryNode): Effect.Effect<boolean, FileTreeFailure> =>
+  directory.entries().pipe(Effect.map((entries) => entries.length > 0))
 
 export interface OpfsPresence {
   readonly databasePresent: boolean
@@ -105,90 +106,105 @@ export interface OpfsPresence {
   readonly foreignAppId?: string
 }
 
-const probeFilesAt = async (root: DirectoryNode, appId: string): Promise<boolean> => {
-  const filesRoot = await openDirectory(root, FILE_NAMESPACE_ROOT)
-  const appFiles = filesRoot === undefined ? undefined : await openDirectory(filesRoot, appId)
-  return appFiles === undefined ? false : await hasEntries(appFiles)
-}
+const probeFilesAt = (root: DirectoryNode, appId: string): Effect.Effect<boolean, FileTreeFailure> =>
+  Effect.gen(function* () {
+    const filesRoot = yield* openDirectory(root, FILE_NAMESPACE_ROOT)
+    if (filesRoot === undefined) return false
+    const appFiles = yield* openDirectory(filesRoot, appId)
+    if (appFiles === undefined) return false
+    return yield* hasEntries(appFiles)
+  })
 
 /** Probe only `files/<appId>/`; never opens the database store. */
-export const probeFileNamespace = async (
+export const probeFileNamespace = (
   tree: FileTree,
   appId: string,
   databaseName: string
-): Promise<boolean> => {
-  try {
-    const root = await tree.root()
-    return await probeFilesAt(root, appId)
-  } catch (error) {
-    throw new BrowserEvictionCheckError({
-      appId,
-      databaseName,
-      message: `Could not check the app files for "${appId}": ${errorMessage(error)}`
+): Effect.Effect<boolean, BrowserEvictionCheckError> =>
+  Effect.gen(function* () {
+    const root = yield* tree.root()
+    return yield* probeFilesAt(root, appId)
+  }).pipe(
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+      return Effect.fail(
+        new BrowserEvictionCheckError({
+          appId,
+          databaseName,
+          message: `Could not check the app files for "${appId}": ${errorMessage(Cause.squash(cause))}`
+        })
+      )
     })
-  }
-}
+  )
 
 /** Probe the driver directory and the app file namespace without creating either. */
-export const probeOpfs = async (
+export const probeOpfs = (
   tree: FileTree,
   appId: string,
   databaseName: string,
-  foreignProbe?: () => Promise<boolean>
-): Promise<OpfsPresence> => {
-  try {
-    const root = await tree.root()
-    const database = await openDirectory(root, OPFS_DATABASE_DIRECTORY)
-    const databasePresent = database === undefined ? false : await hasEntries(database)
-    const filesPresent = await probeFilesAt(root, appId)
-    const foreignDatabasePresent = foreignProbe === undefined ? false : await foreignProbe()
+  foreignProbe?: () => Effect.Effect<boolean, BrowserEvictionCheckError>
+): Effect.Effect<OpfsPresence, BrowserEvictionCheckError> =>
+  Effect.gen(function* () {
+    const root = yield* tree.root()
+    const database = yield* openDirectory(root, OPFS_DATABASE_DIRECTORY)
+    const databasePresent = database === undefined ? false : yield* hasEntries(database)
+    const filesPresent = yield* probeFilesAt(root, appId)
+    const foreignDatabasePresent = foreignProbe === undefined ? false : yield* foreignProbe()
     return { databasePresent, filesPresent, foreignDatabasePresent }
-  } catch (error) {
-    throw new BrowserEvictionCheckError({
-      appId,
-      databaseName,
-      message:
-        `Could not check OPFS for app "${appId}" (database "${databaseName}"): ` +
-        errorMessage(error)
+  }).pipe(
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+      return Effect.fail(
+        new BrowserEvictionCheckError({
+          appId,
+          databaseName,
+          message:
+            `Could not check OPFS for app "${appId}" (database "${databaseName}"): ` +
+            errorMessage(Cause.squash(cause))
+        })
+      )
     })
-  }
-}
+  )
 
 /** Probe PGlite's IndexedDB store and the app file namespace without opening PGlite. */
-export const probePglite = async (
+export const probePglite = (
   port: PgliteIdbPort,
   tree: FileTree,
   appId: string,
   databaseName: string
-): Promise<OpfsPresence> => {
-  try {
-    const opfs = await probeOpfs(tree, appId, databaseName)
-    const databasePresent = await probePgliteStore(port, databaseName)
+): Effect.Effect<OpfsPresence, BrowserEvictionCheckError> =>
+  Effect.gen(function* () {
+    const opfs = yield* probeOpfs(tree, appId, databaseName)
+    const databasePresent = yield* probePgliteStore(port, databaseName)
     return {
       databasePresent,
       filesPresent: opfs.filesPresent,
       foreignDatabasePresent: opfs.databasePresent
     }
-  } catch (error) {
-    throw new BrowserEvictionCheckError({
-      appId,
-      databaseName,
-      message:
-        `Could not check the PGlite IndexedDB store for app "${appId}" (database "${databaseName}"): ` +
-        errorMessage(error)
+  }).pipe(
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+      return Effect.fail(
+        new BrowserEvictionCheckError({
+          appId,
+          databaseName,
+          message:
+            `Could not check the PGlite IndexedDB store for app "${appId}" (database "${databaseName}"): ` +
+            errorMessage(Cause.squash(cause))
+        })
+      )
     })
-  }
-}
+  )
 
 export interface ResetBrowserStorageOptions {
   readonly appId: string
   readonly databaseName: string
   readonly tree: FileTree
   readonly storages: ReadonlyArray<StorageLike>
-  readonly lock: () => Promise<() => void>
+  readonly lock: () => Effect.Effect<() => void, BrowserStorageLockError>
   readonly authorization: BrowserStorageResetAuthorization
   /** A store of another family on the origin, such as any PGlite IndexedDB store. */
-  readonly foreignProbe?: () => Promise<boolean>
+  readonly foreignProbe?: () => Effect.Effect<boolean, BrowserEvictionCheckError>
 }
 
 export interface ResetPgliteStorageOptions extends ResetBrowserStorageOptions {
@@ -206,59 +222,89 @@ const resetError = (
     cause
   })
 
-const executeStep = async (
+const removeDatabaseDirectory = (
+  root: DirectoryNode,
+  path: string
+): Effect.Effect<void, BrowserStorageResetError> =>
+  root.remove(path, true).pipe(
+    Effect.catchTag("FileTreeMissingError", () => Effect.void),
+    Effect.mapError((error) =>
+      resetError("database", `Could not remove the database directory: ${errorMessage(error)}`, error)
+    )
+  )
+
+const removeIndexedDbStore = (
+  name: string,
+  deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined
+): Effect.Effect<void, BrowserStorageResetError> => {
+  if (deleteIndexedDb === undefined) {
+    return Effect.fail(
+      resetError("indexeddb", `No IndexedDB port was supplied for "${name}".`, undefined)
+    )
+  }
+  return deleteIndexedDb(name).pipe(
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+      const error = Cause.squash(cause)
+      return Effect.fail(
+        resetError("indexeddb", `Could not delete the PGlite store: ${errorMessage(error)}`, error)
+      )
+    })
+  )
+}
+
+const removeAppFiles = (
+  root: DirectoryNode,
+  appId: string
+): Effect.Effect<void, BrowserStorageResetError> =>
+  Effect.gen(function* () {
+    const files = yield* openDirectory(root, FILE_NAMESPACE_ROOT)
+    if (files !== undefined) yield* files.remove(appId, true)
+  }).pipe(
+    Effect.catchTag("FileTreeMissingError", () => Effect.void),
+    Effect.mapError((error) =>
+      resetError("files", `Could not remove the app files: ${errorMessage(error)}`, error)
+    )
+  )
+
+const removeMarker = (
+  storage: StorageLike,
+  key: string
+): Effect.Effect<void, MarkerRemovalError> =>
+  Effect.try({
+    try: () => storage.removeItem(key),
+    catch: (cause) => new MarkerRemovalError({ cause })
+  })
+
+const removeMarkers = (
+  key: string,
+  storages: ReadonlyArray<StorageLike>
+): Effect.Effect<void, BrowserStorageResetError> =>
+  Effect.gen(function* () {
+    let failure: unknown
+    for (const storage of storages) {
+      const outcome = yield* Effect.result(removeMarker(storage, key))
+      if (Result.isFailure(outcome)) failure = outcome.failure.cause
+    }
+    if (failure !== undefined) {
+      return yield* resetError(
+        "marker",
+        `Could not remove the eviction marker: ${errorMessage(failure)}`,
+        failure
+      )
+    }
+  })
+
+const executeStep = (
   step: ResetStep,
   root: DirectoryNode,
   options: ResetBrowserStorageOptions,
-  deleteIndexedDb: ((name: string) => Promise<void>) | undefined
-): Promise<void> => {
-  if (step.kind === "database") {
-    try {
-      await root.remove(step.path, true)
-    } catch (error) {
-      if (!isMissingTreeError(error)) {
-        throw resetError("database", `Could not remove the database directory: ${errorMessage(error)}`, error)
-      }
-    }
-    return
-  }
-  if (step.kind === "indexeddb") {
-    if (deleteIndexedDb === undefined) {
-      throw resetError("indexeddb", `No IndexedDB port was supplied for "${step.name}".`, undefined)
-    }
-    try {
-      await deleteIndexedDb(step.name)
-    } catch (error) {
-      throw resetError("indexeddb", `Could not delete the PGlite store: ${errorMessage(error)}`, error)
-    }
-    return
-  }
-  if (step.kind === "files") {
-    try {
-      const files = await openDirectory(root, FILE_NAMESPACE_ROOT)
-      if (files !== undefined) await files.remove(options.appId, true)
-    } catch (error) {
-      if (!isMissingTreeError(error)) {
-        throw resetError("files", `Could not remove the app files: ${errorMessage(error)}`, error)
-      }
-    }
-    return
-  }
-  let failure: unknown
-  for (const storage of options.storages) {
-    try {
-      storage.removeItem(step.key)
-    } catch (error) {
-      failure = error
-    }
-  }
-  if (failure !== undefined) {
-    throw resetError(
-      "marker",
-      `Could not remove the eviction marker: ${errorMessage(failure)}`,
-      failure
-    )
-  }
+  deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined
+): Effect.Effect<void, BrowserStorageResetError> => {
+  if (step.kind === "database") return removeDatabaseDirectory(root, step.path)
+  if (step.kind === "indexeddb") return removeIndexedDbStore(step.name, deleteIndexedDb)
+  if (step.kind === "files") return removeAppFiles(root, options.appId)
+  return removeMarkers(step.key, options.storages)
 }
 
 export type ResetRefusal = "version" | "instance" | "state" | "foreign-app"
@@ -324,34 +370,26 @@ const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undef
   return "The database is present or not initialized; reload instead of resetting."
 }
 
-const runReset = async (
+const resetUnderLock = (
   options: ResetBrowserStorageOptions,
-  probe: () => Promise<OpfsPresence>,
+  probe: () => Effect.Effect<OpfsPresence, BrowserEvictionCheckError>,
   steps: ReadonlyArray<ResetStep>,
-  deleteIndexedDb: ((name: string) => Promise<void>) | undefined,
+  deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined,
   storeKind: string
-): Promise<void> => {
-  let release: (() => void) | undefined
-  try {
-    try {
-      release = await options.lock()
-    } catch (error) {
-      throw resetError("lock", `Could not acquire the database lock: ${errorMessage(error)}`, error)
-    }
-
-    let presence: OpfsPresence
-    try {
-      presence = await probe()
-    } catch (error) {
-      throw resetError("probe", `Could not check the database state: ${errorMessage(error)}`, error)
-    }
+): Effect.Effect<void, BrowserStorageResetError> =>
+  Effect.gen(function* () {
+    const presence = yield* probe().pipe(
+      Effect.mapError((error) =>
+        resetError("probe", `Could not check the database state: ${errorMessage(error)}`, error)
+      )
+    )
 
     const marker = readEvictionMarker(options.storages, options.appId)
     if (!marker.ok) {
-      throw new BrowserStorageResetError({ step: "state", message: marker.message })
+      return yield* new BrowserStorageResetError({ step: "state", message: marker.message })
     }
     if (marker.value !== null && !markerMatchesDatabase(marker.value, options.databaseName)) {
-      throw new BrowserStorageResetError({
+      return yield* new BrowserStorageResetError({
         step: "state",
         message: "The marker belongs to a different database; reload instead."
       })
@@ -368,33 +406,47 @@ const runReset = async (
       foreignAppId === undefined ? presence : { ...presence, foreignAppId }
     const refusal = authorizeReset(options.authorization, marker.value, checkedPresence, storeKind)
     if (refusal !== undefined) {
-      throw new BrowserStorageResetError({
+      return yield* new BrowserStorageResetError({
         step: "state",
         message: resetRefusalMessage(refusal, foreignAppId)
       })
     }
 
-    let root: DirectoryNode
-    try {
-      root = await options.tree.root()
-    } catch (error) {
-      throw resetError("database", `Could not open the file system root: ${errorMessage(error)}`, error)
-    }
+    const root = yield* options.tree.root().pipe(
+      Effect.mapError((error) =>
+        resetError("database", `Could not open the file system root: ${errorMessage(error)}`, error)
+      )
+    )
     for (const step of steps) {
-      await executeStep(step, root, options, deleteIndexedDb)
+      yield* executeStep(step, root, options, deleteIndexedDb)
     }
-  } finally {
-    release?.()
-  }
-}
+  })
+
+const runReset = (
+  options: ResetBrowserStorageOptions,
+  probe: () => Effect.Effect<OpfsPresence, BrowserEvictionCheckError>,
+  steps: ReadonlyArray<ResetStep>,
+  deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined,
+  storeKind: string
+): Effect.Effect<void, BrowserStorageResetError> =>
+  Effect.gen(function* () {
+    const release = yield* options.lock().pipe(
+      Effect.mapError((error) =>
+        resetError("lock", `Could not acquire the database lock: ${errorMessage(error)}`, error)
+      )
+    )
+    return yield* resetUnderLock(options, probe, steps, deleteIndexedDb, storeKind).pipe(
+      Effect.ensuring(Effect.sync(() => release()))
+    )
+  })
 
 /**
  * Delete the app's OPFS database, files, and marker after re-checking the state
  * under the Web Lock. A populated database is never deleted.
  */
-export const resetBrowserStorage = async (
+export const resetBrowserStorage = (
   options: ResetBrowserStorageOptions
-): Promise<void> =>
+): Effect.Effect<void, BrowserStorageResetError> =>
   runReset(
     options,
     () =>
@@ -413,14 +465,14 @@ export const resetBrowserStorage = async (
  * Delete the PGlite IndexedDB database, the app files, and the marker after
  * re-checking the authorized state under the Web Lock.
  */
-export const resetPgliteStorage = async (
+export const resetPgliteStorage = (
   options: ResetPgliteStorageOptions
-): Promise<void> =>
+): Effect.Effect<void, BrowserStorageResetError> =>
   runReset(
     options,
     () => probePglite(options.port, options.tree, options.appId, options.databaseName),
     pgliteResetPlan(options.appId, options.databaseName),
-    options.port.delete,
+    (name) => options.port.delete(name),
     "pglite-idb"
   )
 

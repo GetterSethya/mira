@@ -1075,22 +1075,21 @@ const textDataPreflight = (
           )
         }
 
-        if (column.maxLength !== undefined && actual.defaultRaw !== null) {
-          const raw = actual.defaultRaw
-          if (raw.trim().toUpperCase() !== "NULL") {
-            if (isExpressionDefault(raw, actual.extra)) {
-              return yield* fail(
-                "alterColumn",
-                `column "${table}"."${column.name}" has an expression default; automatic reconciliation does not rewrite expression defaults. Use a manual ALTER`
-              )
-            }
-            const value = normalizeTextDefault(raw)
-            if (codePointLength(value) > column.maxLength) {
-              return yield* fail(
-                "alterColumn",
-                `column "${table}"."${column.name}" has a catalog default of ${codePointLength(value)} characters, longer than maxLength ${column.maxLength}`
-              )
-            }
+        const maxLength = column.maxLength
+        const defaultRaw = actual.defaultRaw
+        if (maxLength !== undefined && defaultRaw !== null && defaultRaw.trim().toUpperCase() !== "NULL") {
+          if (isExpressionDefault(defaultRaw, actual.extra)) {
+            return yield* fail(
+              "alterColumn",
+              `column "${table}"."${column.name}" has an expression default; automatic reconciliation does not rewrite expression defaults. Use a manual ALTER`
+            )
+          }
+          const value = normalizeTextDefault(defaultRaw)
+          if (codePointLength(value) > maxLength) {
+            return yield* fail(
+              "alterColumn",
+              `column "${table}"."${column.name}" has a catalog default of ${codePointLength(value)} characters, longer than maxLength ${maxLength}`
+            )
           }
         }
 

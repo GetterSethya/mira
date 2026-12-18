@@ -506,14 +506,19 @@ const fsyncParent = (lockPath: string) => {
   try {
     fd = openSync(dirname(lockPath), "r")
     fsyncSync(fd)
-  } catch {
-    // Best effort. A directory fsync is not supported everywhere.
+  } catch (error) {
+    const code = errorCode(error)
+    if (code !== "EINVAL" && code !== "ENOTSUP" && code !== "EBADF" && code !== "EISDIR" && code !== "EPERM") {
+      console.warn(`[pglite-lock] directory fsync failed for ${lockPath}: ${String(error)}`)
+    }
   } finally {
     if (fd !== undefined) {
       try {
         closeSync(fd)
-      } catch {
-        // ignore
+      } catch (closeError) {
+        if (errorCode(closeError) !== "EBADF") {
+          console.warn(`[pglite-lock] failed to close directory fd: ${String(closeError)}`)
+        }
       }
     }
   }
@@ -665,8 +670,10 @@ const withClaim = <A>(
         if (age > claimStaleMs) {
           rmSync(claimPath, { recursive: true, force: true })
         }
-      } catch {
-        // Another process may have removed it. Retry on the next loop.
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") {
+          console.warn(`[pglite-lock] failed to inspect stale claim ${claimPath}: ${String(error)}`)
+        }
       }
     }
     return { ok: false, reason: "claim-busy" }
@@ -687,8 +694,10 @@ const withClaim = <A>(
       if (claimOwner(claimPath) === token) {
         rmSync(claimPath, { recursive: true, force: true })
       }
-    } catch {
-      // A removal failure is logged by the caller only if it matters.
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") {
+        console.warn(`[pglite-lock] failed to remove claim ${claimPath}: ${String(error)}`)
+      }
     }
   }
 }
@@ -858,12 +867,16 @@ const pruneQuarantines = (lockPath: string) => {
       const path = join(dirname(lockPath), entry)
       try {
         if (Date.now() - statSync(path).mtimeMs > QUARANTINE_MAX_AGE_MS) unlinkSync(path)
-      } catch {
-        // best effort
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") {
+          console.warn(`[pglite-lock] failed to prune quarantine ${path}: ${String(error)}`)
+        }
       }
     }
-  } catch {
-    // best effort
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") {
+      console.warn(`[pglite-lock] failed to scan quarantine directory: ${String(error)}`)
+    }
   }
 }
 

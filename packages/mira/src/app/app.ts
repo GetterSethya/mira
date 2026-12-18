@@ -356,8 +356,10 @@ export class MiraApp<
     // A platform supplies a native thumbnail backend; when a collection can
     // store a file the app uses it, otherwise (or when the platform omitted it)
     // the no-op layer is used. `app.ts` imports only the no-op, so the browser
-    // source graph never reaches Photon; `NodePlatform` supplies the lazy
-    // Photon layer and an app with no file fields never pays its WASM cost.
+    // source graph never reaches Photon. `NodePlatform` supplies the Photon
+    // layer, and `thumbnail/lazy.ts` imports `@cf-wasm/photon/node` statically,
+    // so the WASM init is paid when the Node entry loads even for an app with
+    // no file fields.
     const hasFileFields = allCollections.some((collection) =>
       Object.values(collection.schema.properties).some((prop) => prop["x-kind"] === "file")
     )

@@ -16,8 +16,8 @@
   onMount(() => {
     try {
       if (sessionStorage.getItem(STORAGE_KEY) === '1') dismissed = true;
-    } catch {
-      // Storage may be unavailable; the bar still dismisses for this session.
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
     }
   });
 
@@ -26,8 +26,8 @@
 
     try {
       sessionStorage.setItem(STORAGE_KEY, '1');
-    } catch {
-      // Ignore storage failures; the in-memory state still hides the bar.
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
     }
 
     document.documentElement.dataset.announcement = 'dismissed';

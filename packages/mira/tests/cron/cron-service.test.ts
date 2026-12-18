@@ -1,12 +1,11 @@
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, it } from "@effect/vitest"
-import { Cause, Data, Deferred, Effect, Exit, Layer, Option, Schedule } from "effect"
+import { Cause, Data, Deferred, Effect, Exit, Layer, Schedule } from "effect"
 import { adjust as adjustTestClock } from "effect/testing/TestClock"
 import { expect } from "vitest"
 
 import { CronService, makeCronServiceLayer } from "@/cron/cron-service.js"
 import type { CronDef } from "@/cron/types.js"
-import { CronNotFoundError } from "@/cron/types.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { makeHookServiceLayer } from "@/hooks/hook-service.js"
@@ -102,18 +101,9 @@ describe("CronService unit tests", () => {
   it.effect("runNow('nonexistent') fails with CronNotFoundError", () =>
     Effect.gen(function* () {
       const svc = yield* CronService
-      const result = yield* Effect.exit(svc.runNow("no-such-cron"))
-      expect(Exit.isFailure(result)).toBe(true)
-      if (Exit.isFailure(result)) {
-        const failure = Cause.findErrorOption(result.cause)
-        expect(Option.isSome(failure)).toBe(true)
-        if (Option.isSome(failure)) {
-          const value = failure.value
-          expect(value instanceof CronNotFoundError).toBe(true)
-          if (!(value instanceof CronNotFoundError)) throw new Error("expected CronNotFoundError")
-          expect(value.name).toBe("no-such-cron")
-        }
-      }
+      const failure = yield* svc.runNow("no-such-cron").pipe(Effect.flip)
+      expect(failure._tag).toBe("CronNotFoundError")
+      expect(failure.name).toBe("no-such-cron")
     }).pipe(Effect.provide(makeUnitLayer([{ name: "some-job", schedule: Schedule.once, handler: () => Effect.void }])))
   )
 

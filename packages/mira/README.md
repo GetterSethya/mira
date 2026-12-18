@@ -16,13 +16,7 @@ npm install @gettersethya/mira @gettersethya/mira-collection effect
 pnpm add @gettersethya/mira @gettersethya/mira-collection effect
 ```
 
-PGlite is optional. Install it only when you want an in-process PostgreSQL engine:
-
-```bash
-npm install @effect/sql-pglite @electric-sql/pglite
-# or
-pnpm add @effect/sql-pglite @electric-sql/pglite
-```
+PGlite is bundled as a regular dependency of `@gettersethya/mira`; no separate driver install is needed.
 
 ## Quick start
 
@@ -130,13 +124,7 @@ SqliteDatabase({ filename: ":memory:" })  // in-memory for tests
 
 ### PGlite (in-process PostgreSQL)
 
-PGlite runs PostgreSQL 18.7 inside your process. Install both driver packages in your app, not in Mira itself:
-
-```bash
-npm install @effect/sql-pglite @electric-sql/pglite
-# or
-pnpm add @effect/sql-pglite @electric-sql/pglite
-```
+PGlite runs PostgreSQL 18.7 inside your process. Both driver packages are regular dependencies of `@gettersethya/mira`; no separate install step is needed.
 
 You do not need a separate database server or a `DATABASE_URL`. Pass the preset to the builder's `.database()` step:
 
@@ -164,13 +152,13 @@ const database = PgliteDatabase({
 })
 ```
 
-`@electric-sql/pglite@0.5.17` is 9,321,695 bytes as a tarball and 26,369,652 bytes unpacked. `@effect/sql-pglite@4.0.0` is 65,245 bytes as a tarball and 246,558 bytes unpacked. Tested with `@electric-sql/pglite` 0.5.17 and PostgreSQL 18.7. Installing Mira without these packages adds about 26,609,997 bytes less than installing them.
+`@electric-sql/pglite@0.5.17` is 9,321,695 bytes as a tarball and 26,369,652 bytes unpacked. `@effect/sql-pglite@4.0.0` is 65,245 bytes as a tarball and 246,558 bytes unpacked. Tested with `@electric-sql/pglite` 0.5.17 and PostgreSQL 18.7. Both packages are regular dependencies of `@gettersethya/mira`.
 
-The driver is loaded lazily when the layer is built, so importing Mira never loads the engine. A layer built without the peers fails with `PgliteConfigError` and an install command.
+The driver is loaded statically when Mira is imported; there is no missing-peer fallback.
 
 One writer may hold a `dataDir` at a time. If a crashed process left a lock, run `mira-pglite-unlock <dataDir> --force` after confirming the process is gone.
 
-When bundling with `bun build` in a project without the peers, pass `--external @electric-sql/pglite --external @effect/sql-pglite` even if your app does not use PGlite. The public entry re-exports the preset, so the bundler sees the dynamic imports. With the peers installed, copy these three files from the installed engine's `dist` directory next to your bundle: `initdb.wasm`, `pglite.data`, and `pglite.wasm`.
+When bundling with `bun build`, copy `initdb.wasm`, `pglite.data`, and `pglite.wasm` from the installed `@electric-sql/pglite` `dist` directory next to your bundle.
 
 Node and Bun are supported. Browser/IndexedDB support is not included.
 

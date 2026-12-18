@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect"
 
 import { computeDimensions } from "./dimensions.js"
-import { loadPhotonModule } from "./lazy.js"
+import { resizePhoton } from "./photon.js"
 import {
   DEFAULT_THUMBNAIL_MAX_PIXELS,
   SUPPORTED_THUMBNAIL_MIME_TYPES,
@@ -71,28 +71,49 @@ const encode = (image: BunImagePipeline, mimeType: string): BunImagePipeline => 
 }
 
 /**
- * Photon fallback. The backend is imported on the first fallback resize, never
- * when the layer is built, so a Bun app that only uses the native path does not
- * pay Photon's WASM module-init cost.
+ * Photon fallback. `lazy.ts` imports the backend statically, so Photon's WASM
+ * module is initialized when this module loads; the fallback only decides when
+ * its resize function runs, and a Bun app that uses only the native path still
+ * pays the module-init cost.
  */
 const resizeWithPhoton = (
   input: Uint8Array,
   mimeType: string,
   spec: ThumbSpec
 ): Effect.Effect<Uint8Array, ThumbnailError> =>
-  loadPhotonModule.pipe(
-    Effect.catchTag("ThumbnailBackendLoadError", (error) =>
-      Effect.fail(
-        new ThumbnailError({ reason: `Photon backend unavailable: ${String(error.cause)}` })
-      )
-    ),
-    Effect.flatMap((photon) => photon.resizePhoton(input, mimeType, spec))
-  )
+  resizePhoton(input, mimeType, spec)
 
 type ImageInput = {
   readonly image: BunImagePipeline
   readonly width: number
   readonly height: number
+}
+
+type ImageMetadata = { readonly width: number; readonly height: number }
+
+const metadataFailure = (error: unknown) =>
+  new ThumbnailError({ reason: `Bun.Image metadata failed: ${String(error)}` })
+
+const resizeFailure = (error: unknown) =>
+  new ThumbnailError({ reason: `Bun.Image resize failed: ${String(error)}` })
+
+const assertValidDimensions = (meta: ImageMetadata) => {
+  if (
+    !Number.isFinite(meta.width) ||
+    !Number.isFinite(meta.height) ||
+    meta.width <= 0 ||
+    meta.height <= 0
+  ) {
+    throw new Error(`invalid image dimensions: ${meta.width}x${meta.height}`)
+  }
+}
+
+const assertWithinPixelBudget = (meta: ImageMetadata, maxPixels: number) => {
+  // Defense in depth: do not rely solely on Bun.Image enforcing maxPixels.
+  const pixels = meta.width * meta.height
+  if (!Number.isSafeInteger(pixels) || pixels > maxPixels) {
+    throw new Error(`image exceeds ${maxPixels} pixels (${meta.width}x${meta.height})`)
+  }
 }
 
 /**
@@ -105,27 +126,23 @@ const readBoundedImage = (
   input: Uint8Array,
   maxPixels: number
 ): Effect.Effect<ImageInput, ThumbnailError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const image = new Image(input, { maxPixels })
-      const meta = await image.metadata()
-      if (
-        !Number.isFinite(meta.width) ||
-        !Number.isFinite(meta.height) ||
-        meta.width <= 0 ||
-        meta.height <= 0
-      ) {
-        throw new Error(`invalid image dimensions: ${meta.width}x${meta.height}`)
-      }
-      // Defense in depth: do not rely solely on Bun.Image enforcing maxPixels.
-      const pixels = meta.width * meta.height
-      if (!Number.isSafeInteger(pixels) || pixels > maxPixels) {
-        throw new Error(`image exceeds ${maxPixels} pixels (${meta.width}x${meta.height})`)
-      }
-      return { image, width: meta.width, height: meta.height }
-    },
-    catch: (error) =>
-      new ThumbnailError({ reason: `Bun.Image metadata failed: ${String(error)}` })
+  Effect.gen(function* () {
+    const image = yield* Effect.try({
+      try: () => new Image(input, { maxPixels }),
+      catch: metadataFailure
+    })
+    const meta = yield* Effect.tryPromise({
+      try: () => image.metadata(),
+      catch: metadataFailure
+    })
+    yield* Effect.try({
+      try: () => {
+        assertValidDimensions(meta)
+        assertWithinPixelBudget(meta, maxPixels)
+      },
+      catch: metadataFailure
+    })
+    return { image, width: meta.width, height: meta.height }
   })
 
 /**
@@ -138,17 +155,14 @@ const resizeWithBunImage = (
   mimeType: string,
   spec: ThumbSpec
 ): Effect.Effect<Uint8Array, ThumbnailError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const dims = computeDimensions(input.width, input.height, spec)
-      const bytes = await encode(
-        input.image.resize(dims.width, dims.height),
-        mimeType
-      ).bytes()
-      if (bytes.length === 0) throw new Error("Bun.Image encoded zero bytes")
-      return new Uint8Array(bytes)
-    },
-    catch: (error) => new ThumbnailError({ reason: `Bun.Image resize failed: ${String(error)}` })
+  Effect.gen(function* () {
+    const dims = computeDimensions(input.width, input.height, spec)
+    const bytes = yield* Effect.tryPromise({
+      try: () => encode(input.image.resize(dims.width, dims.height), mimeType).bytes(),
+      catch: resizeFailure
+    })
+    if (bytes.length === 0) return yield* resizeFailure(new Error("Bun.Image encoded zero bytes"))
+    return new Uint8Array(bytes)
   })
 
 const makeLayer = (options: BunThumbnailOptions): Layer.Layer<ThumbnailService> => {

@@ -30,6 +30,7 @@
  * Chrome eviction smoke.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
+import { Cause, Effect, Exit, Option } from "effect"
 import fc from "fast-check"
 
 import {
@@ -39,7 +40,7 @@ import {
   type MarkerRead
 } from "@/storage/eviction-policy.js"
 import { pgliteIdbName, pgliteResetPlan } from "@/storage/paths.js"
-import { probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import { PgliteIdbError, probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
 import { authorizeReset, type ResetRefusal } from "@/browser/eviction-adapter.js"
 import type { EvictionPresence } from "@/storage/eviction-adapter-types.js"
 import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
@@ -1353,17 +1354,31 @@ const presenceModel = (
 }
 
 const makePort = (input: PresenceHistory): PgliteIdbPort => ({
-  list: async () => {
-    if (input.listFails) throw new Error("list failed")
-    return input.listed ? [listedName(input)] : []
-  },
-  count: async (databaseName, storeName) => {
-    if (input.countFails) throw new Error("count failed")
-    if (databaseName !== expectedIdbName(input) || storeName !== "FILE_DATA") return 0
-    return input.store ? input.keys : 0
-  },
-  delete: async () => undefined
+  list: () =>
+    input.listFails
+      ? Effect.fail(new PgliteIdbError({ operation: "list", cause: new Error("list failed") }))
+      : Effect.succeed(input.listed ? [listedName(input)] : []),
+  count: (databaseName, storeName) =>
+    input.countFails
+      ? Effect.fail(new PgliteIdbError({ operation: "count", cause: new Error("count failed") }))
+      : Effect.succeed(
+          databaseName !== expectedIdbName(input) || storeName !== "FILE_DATA"
+            ? 0
+            : input.store
+              ? input.keys
+              : 0
+        ),
+  delete: () => Effect.void
 })
+
+const causeMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+
+const errorCause = (error: unknown): unknown =>
+  typeof error === "object" &&
+  error !== null &&
+  Reflect.get(error, "_tag") === "PgliteIdbError"
+    ? Reflect.get(error, "cause")
+    : error
 
 oracleProperty({
   id: "browser-pglite-eviction/presence",
@@ -1454,16 +1469,37 @@ oracleProperty({
     ]
   },
   model: presenceModel,
-  driver: async (input, observe) => {
-    const expected = presenceModel(input)
-    observe("reach", "threw" in expected ? "error" : expected.present ? "present" : "absent")
-    try {
-      observe("present", await probePgliteStore(makePort(input), input.databaseName))
-    } catch (error) {
-      observe("threw", true)
-      observe("error", error instanceof Error ? error.message : String(error))
-    }
-  },
+  driver: (input, observe) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const expected = presenceModel(input)
+        observe("reach", "threw" in expected ? "error" : expected.present ? "present" : "absent")
+        const program = yield* Effect.try({
+          try: () => probePgliteStore(makePort(input), input.databaseName),
+          catch: (error) => new PgliteIdbError({ operation: "list", cause: error })
+        })
+        if (!Effect.isEffect(program)) {
+          observe("threw", true)
+          observe("error", "probePgliteStore did not return an Effect")
+          return
+        }
+        const exit = yield* Effect.exit(program)
+        if (Exit.isSuccess(exit)) {
+          observe("present", exit.value)
+          return
+        }
+        const failure = Cause.findErrorOption(exit.cause)
+        observe("threw", true)
+        observe(
+          "error",
+          causeMessage(
+            Option.isSome(failure)
+              ? errorCause(failure.value)
+              : Cause.squash(exit.cause)
+          )
+        )
+      })
+    ),
   check: (_input, trace, expected) => checkAll("M5", trace, expected),
   calibrations: [
     {
