@@ -8,6 +8,15 @@ import { PostgresConfigError, PostgresDatabase } from "@/databases/postgres.js"
 const url = Redacted.make("postgres://mira:secret@127.0.0.1:5432/mira")
 const badUrl = Redacted.make("postgres://mira:secret@127.0.0.1:not-a-port/mira")
 
+const capturedError = (run: () => void): unknown => {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    return error
+  }
+}
+
 describe("PostgresDatabase preset", () => {
   it("rejects a non-positive maxConnections before building a layer", () => {
     expect(() => PostgresDatabase({ url, maxConnections: 0 })).toThrow(PostgresConfigError)
@@ -16,6 +25,13 @@ describe("PostgresDatabase preset", () => {
     expect(() => PostgresDatabase({ url, maxConnections: 0 })).toThrow(
       "maxConnections must be a positive integer"
     )
+    const error = capturedError(() => PostgresDatabase({ url, maxConnections: 0 }))
+    expect(error).toBeInstanceOf(PostgresConfigError)
+    if (error instanceof PostgresConfigError) {
+      expect(error._tag).toBe("PostgresConfigError")
+      expect(error.setting).toBe("maxConnections")
+      expect(error.message).toBe("maxConnections must be a positive integer")
+    }
   })
 
   it("accepts a positive integer maxConnections", () => {

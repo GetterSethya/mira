@@ -8,7 +8,11 @@ import { arch, cpus, platform, totalmem } from "node:os"
 import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 
-import { Schema } from "effect"
+import { Cause, Data, Effect, Option, Schema } from "effect"
+
+class BenchmarkError extends Data.TaggedError("BenchmarkError")<{ readonly message: string }> {}
+
+class TransientProbeError extends Data.TaggedError("TransientProbeError")<{ readonly message: string }> {}
 
 type PlatformName = "node" | "bun"
 
@@ -35,6 +39,8 @@ type PlatformSummary = {
   readonly runs: ReadonlyArray<PlatformRun>
 }
 
+type RequestFactory = (index: number) => Effect.Effect<Response, BenchmarkError>
+
 const packageRoot = process.cwd()
 const repoRoot = join(packageRoot, "../..")
 const RUNS = Number(process.env.BENCH_RUNS ?? "5")
@@ -58,25 +64,36 @@ const ListFilterSchema = Schema.Struct({
 const encodePostWrite = Schema.encodeSync(Schema.fromJsonString(PostWriteSchema))
 const encodeListFilter = Schema.encodeSync(Schema.fromJsonString(ListFilterSchema))
 const encodeBenchmarkOutput = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+const decodeListBody = Schema.decodeUnknownSync(Schema.fromJsonString(ListBodySchema))
 
 if (!Number.isInteger(RUNS) || RUNS < 1) {
-  throw new Error("BENCH_RUNS must be a positive integer")
+  throw new BenchmarkError({ message: "BENCH_RUNS must be a positive integer" })
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 const freePort = () =>
-  new Promise<number>((resolve, reject) => {
+  Effect.callback<number, BenchmarkError>((resume) => {
     const server = createServer()
-    server.once("error", reject)
+    server.once("error", (error) => {
+      resume(
+        Effect.fail(new BenchmarkError({ message: `Could not allocate a benchmark port: ${String(error)}` }))
+      )
+    })
     server.listen(0, "127.0.0.1", () => {
       const address = server.address()
       if (address === null || typeof address === "string") {
         server.close()
-        reject(new Error("Could not allocate a benchmark port"))
+        resume(Effect.fail(new BenchmarkError({ message: "Could not allocate a benchmark port" })))
         return
       }
-      server.close(() => resolve(address.port))
+      server.close((error) => {
+        if (error !== undefined) {
+          resume(
+            Effect.fail(new BenchmarkError({ message: `Could not release benchmark port: ${String(error)}` }))
+          )
+          return
+        }
+        resume(Effect.succeed(address.port))
+      })
     })
   })
 
@@ -94,43 +111,55 @@ const median = (values: ReadonlyArray<number>) => {
   return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
 }
 
-const runLoad = async (
-  total: number,
-  concurrency: number,
-  makeRequest: (index: number) => Promise<Response>
-): Promise<LoadResult> => {
-  const latencies: Array<number> = []
-  let next = 0
-  const started = performance.now()
+const fetchEffect = (url: string, init?: RequestInit) =>
+  Effect.tryPromise({
+    try: () => fetch(url, init),
+    catch: (error) => new BenchmarkError({ message: `Request to ${url} failed: ${String(error)}` })
+  })
 
-  const worker = async () => {
-    while (true) {
-      const index = next
-      next += 1
-      if (index >= total) return
+const readArrayBuffer = (response: Response) =>
+  Effect.tryPromise({
+    try: () => response.arrayBuffer(),
+    catch: (error) => new BenchmarkError({ message: `Response body read failed: ${String(error)}` })
+  }).pipe(Effect.asVoid)
 
-      const requestStarted = performance.now()
-      const response = await makeRequest(index)
-      await response.arrayBuffer()
-      latencies.push(performance.now() - requestStarted)
-      if (!response.ok) {
-        throw new Error(`Benchmark request ${index} failed with ${response.status}`)
-      }
+const readText = (response: Response) =>
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: (error) => new BenchmarkError({ message: `Response body read failed: ${String(error)}` })
+  })
+
+const runLoad = (input: { readonly total: number; readonly concurrency: number; readonly makeRequest: RequestFactory }) =>
+  Effect.gen(function* () {
+    const started = performance.now()
+    const latencies = yield* Effect.forEach(
+      Array.from({ length: input.total }, (_, index) => index),
+      (index) =>
+        Effect.gen(function* () {
+          const requestStarted = performance.now()
+          const response = yield* input.makeRequest(index)
+          yield* readArrayBuffer(response)
+          const latency = performance.now() - requestStarted
+          if (!response.ok) {
+            return yield* new BenchmarkError({
+              message: `Benchmark request ${index} failed with ${response.status}`
+            })
+          }
+          return latency
+        }),
+      { concurrency: input.concurrency }
+    )
+    const durationMs = performance.now() - started
+    const sorted = [...latencies].sort((a, b) => a - b)
+
+    return {
+      throughput: input.total / (durationMs / 1000),
+      p50: percentile(sorted, 0.5),
+      p95: percentile(sorted, 0.95),
+      p99: percentile(sorted, 0.99),
+      durationMs
     }
-  }
-
-  await Promise.all(Array.from({ length: concurrency }, worker))
-  const durationMs = performance.now() - started
-  const sorted = [...latencies].sort((a, b) => a - b)
-
-  return {
-    throughput: total / (durationMs / 1000),
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
-    p99: percentile(sorted, 0.99),
-    durationMs
-  }
-}
+  })
 
 const isTransientProbeError = (error: unknown) =>
   error instanceof TypeError ||
@@ -139,62 +168,114 @@ const isTransientProbeError = (error: unknown) =>
     "name" in error &&
     (error.name === "TimeoutError" || error.name === "AbortError"))
 
-const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => string) => {
-  const deadline = performance.now() + 30_000
-  while (performance.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`Benchmark server exited before readiness:\n${logs()}`)
-    }
-    try {
-      const response = await fetch(`${baseUrl}/api/collections/posts?limit=1`, {
-        signal: AbortSignal.timeout(500)
-      })
-      if (response.ok) {
-        await response.arrayBuffer()
-        return
+const classifyProbeError = (error: unknown) =>
+  isTransientProbeError(error)
+    ? new TransientProbeError({ message: `Transient probe error: ${String(error)}` })
+    : new BenchmarkError({ message: `Probe request failed: ${String(error)}` })
+
+const probeReady = (url: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () => fetch(url, { signal: AbortSignal.timeout(500) }),
+      catch: classifyProbeError
+    })
+    if (!response.ok) return false
+    yield* Effect.tryPromise({
+      try: () => response.arrayBuffer(),
+      catch: classifyProbeError
+    }).pipe(Effect.asVoid)
+    return true
+  })
+
+const waitForReady = (input: {
+  readonly baseUrl: string
+  readonly child: ChildProcess
+  readonly logs: () => string
+}) =>
+  Effect.gen(function* () {
+    const deadline = performance.now() + 30_000
+    while (performance.now() < deadline) {
+      if (input.child.exitCode !== null) {
+        return yield* new BenchmarkError({
+          message: `Benchmark server exited before readiness:\n${input.logs()}`
+        })
       }
-    } catch (error) {
-      if (!isTransientProbeError(error)) throw error
+      const ready = yield* probeReady(`${input.baseUrl}/api/collections/posts?limit=1`).pipe(
+        Effect.catchTag("TransientProbeError", () => Effect.succeed(false))
+      )
+      if (ready) return
+      yield* Effect.sleep("5 millis")
     }
-    await sleep(5)
-  }
-  throw new Error(`Timed out waiting for ${baseUrl}:\n${logs()}`)
-}
+    return yield* new BenchmarkError({
+      message: `Timed out waiting for ${input.baseUrl}:\n${input.logs()}`
+    })
+  })
 
-const sleepFalse = async () => {
-  await sleep(5_000)
-  return false
-}
+const waitForExit = (child: ChildProcess) =>
+  Effect.callback<void>((resume) => {
+    if (child.exitCode !== null) {
+      resume(Effect.void)
+      return
+    }
+    const onExit = () => resume(Effect.void)
+    child.once("exit", onExit)
+    return Effect.sync(() => {
+      child.off("exit", onExit)
+    })
+  })
 
-const stopServer = async (child: ChildProcess) => {
-  if (child.exitCode !== null) return
-  child.kill("SIGTERM")
-  const exited = await Promise.race([
-    new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
-    sleepFalse()
-  ])
-  if (!exited && child.exitCode === null) {
-    child.kill("SIGKILL")
-  }
-}
+const stopServer = (child: ChildProcess) =>
+  Effect.gen(function* () {
+    if (child.exitCode !== null) return
+    child.kill("SIGTERM")
+    const timedOut = yield* waitForExit(child).pipe(
+      Effect.timeoutOption("5 seconds"),
+      Effect.map(Option.isNone)
+    )
+    if (timedOut && child.exitCode === null) {
+      child.kill("SIGKILL")
+    }
+  })
 
-const startServer = (platform: PlatformName, port: number, dbPath: string, uploads: string) => {
+const removeTempDir = (dir: string) =>
+  Effect.try({
+    try: () => {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    },
+    catch: (error) => new BenchmarkError({ message: `benchmark temp cleanup failed: ${String(error)}` })
+  }).pipe(
+    Effect.catchTag("BenchmarkError", (error) =>
+      Effect.sync(() => {
+        console.warn(error.message)
+      })
+    )
+  )
+
+const startServer = (input: {
+  readonly platform: PlatformName
+  readonly port: number
+  readonly dbPath: string
+  readonly uploads: string
+}) => {
   const command =
-    platform === "node"
+    input.platform === "node"
       ? {
           executable: process.execPath,
-          args: NODE_LOADER === "native" ? ["src/server.ts"] : ["--import", "tsx", "src/server.ts"]
+          args:
+            NODE_LOADER === "native"
+              ? ["src/server-node.ts"]
+              : ["--import", "tsx", "src/server-node.ts"]
         }
-      : { executable: "bun", args: ["run", "src/server.ts"] }
+      : { executable: "bun", args: ["run", "src/server-bun.ts"] }
 
   const child = spawn(command.executable, command.args, {
     cwd: packageRoot,
     env: {
       ...process.env,
-      BENCH_PLATFORM: platform,
-      BENCH_PORT: String(port),
-      BENCH_DB: dbPath,
-      BENCH_UPLOADS: uploads
+      BENCH_PLATFORM: input.platform,
+      BENCH_PORT: String(input.port),
+      BENCH_DB: input.dbPath,
+      BENCH_UPLOADS: input.uploads
     },
     stdio: ["ignore", "pipe", "pipe"]
   })
@@ -209,91 +290,124 @@ const startServer = (platform: PlatformName, port: number, dbPath: string, uploa
   return { child, logs: () => output }
 }
 
-const runOnce = async (platform: PlatformName): Promise<PlatformRun> => {
-  const dir = mkdtempSync(join(tmpdir(), `mira-bench-${platform}-`))
-  const dbPath = join(dir, "bench.sqlite")
-  const uploads = join(dir, "uploads")
-  const port = await freePort()
-  const baseUrl = `http://127.0.0.1:${port}`
-  const started = performance.now()
-  const { child, logs } = startServer(platform, port, dbPath, uploads)
-
-  try {
-    await waitForReady(baseUrl, child, logs)
-    const startupMs = performance.now() - started
-
-    await runLoad(SEED_RECORDS, 10, (index) =>
-      fetch(`${baseUrl}/api/collections/posts`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: encodePostWrite({ title: `Seed ${index}`, body: BODY })
-      })
-    )
-
-    const create = await runLoad(RECORDS, CONCURRENCY, (index) =>
-      fetch(`${baseUrl}/api/collections/posts`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: encodePostWrite({ title: `Post ${index}`, body: BODY })
-      })
-    )
-
-    const listUrl = (prefix: string, index: number) => {
-      const filter = encodeURIComponent(encodeListFilter({ op: "neq", field: "title", value: `${prefix}-${index}` }))
-      return `${baseUrl}/api/collections/posts?limit=30&filter=${filter}`
-    }
-
-    const validation = await fetch(listUrl("validate", 0))
-    const validationBody = Schema.decodeUnknownSync(ListBodySchema)(await validation.json())
-    if (!validation.ok || validationBody.items.length !== 30) {
-      throw new Error("Filtered list validation failed: expected 30 items")
-    }
-
-    const positive = await fetch(
-      `${baseUrl}/api/collections/posts?limit=30&filter=${encodeURIComponent(
-        encodeListFilter({ op: "eq", field: "title", value: "Post 0" })
-      )}`
-    )
-    const positiveBody = Schema.decodeUnknownSync(ListBodySchema)(await positive.json())
-    if (!positive.ok || positiveBody.items.length !== 1) {
-      throw new Error("Filter positive control failed: expected one Post 0")
-    }
-
-    const negative = await fetch(
-      `${baseUrl}/api/collections/posts?limit=30&filter=${encodeURIComponent(
-        encodeListFilter({ op: "eq", field: "title", value: "__absent__" })
-      )}`
-    )
-    const negativeBody = Schema.decodeUnknownSync(ListBodySchema)(await negative.json())
-    if (!negative.ok || negativeBody.items.length !== 0) {
-      throw new Error("Filter negative control failed: expected no rows")
-    }
-
-    await runLoad(100, 10, (index) => fetch(listUrl("warm", index)))
-
-    const list = await runLoad(LIST_REQUESTS, CONCURRENCY, (index) => fetch(listUrl("cache-miss", index)))
-
-    // Cache-hit path: one stable URL, warmed after the write phase so the
-    // create invalidation cannot hide the cache metric.
-    const cachedListUrl = `${baseUrl}/api/collections/posts?limit=30`
-    const cachedValidation = await fetch(cachedListUrl)
-    const cachedValidationBody = Schema.decodeUnknownSync(ListBodySchema)(await cachedValidation.json())
-    if (!cachedValidation.ok || cachedValidationBody.items.length !== 30) {
-      throw new Error("Cached list validation failed: expected 30 items")
-    }
-    await runLoad(100, 10, () => fetch(cachedListUrl))
-    const listCached = await runLoad(LIST_REQUESTS, CONCURRENCY, () => fetch(cachedListUrl))
-
-    return { startupMs, create, list, listCached }
-  } finally {
-    await stopServer(child)
-    try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    } catch (error) {
-      console.warn(`benchmark temp cleanup failed: ${String(error)}`)
-    }
-  }
+const listUrl = (input: { readonly baseUrl: string; readonly prefix: string; readonly index: number }) => {
+  const filter = encodeURIComponent(
+    encodeListFilter({ op: "neq", field: "title", value: `${input.prefix}-${input.index}` })
+  )
+  return `${input.baseUrl}/api/collections/posts?limit=30&filter=${filter}`
 }
+
+const listEqUrl = (input: { readonly baseUrl: string; readonly title: string }) => {
+  const filter = encodeURIComponent(encodeListFilter({ op: "eq", field: "title", value: input.title }))
+  return `${input.baseUrl}/api/collections/posts?limit=30&filter=${filter}`
+}
+
+const validateListResponse = (input: {
+  readonly url: string
+  readonly expected: number
+  readonly message: string
+}) =>
+  Effect.gen(function* () {
+    const response = yield* fetchEffect(input.url)
+    const text = yield* readText(response)
+    const body = yield* Effect.try({
+      try: () => decodeListBody(text),
+      catch: (error) => new BenchmarkError({ message: `Invalid list response: ${String(error)}` })
+    })
+    if (!response.ok || body.items.length !== input.expected) {
+      return yield* new BenchmarkError({ message: input.message })
+    }
+  })
+
+const runOnce = (platform: PlatformName) =>
+  Effect.gen(function* () {
+    const dir = mkdtempSync(join(tmpdir(), `mira-bench-${platform}-`))
+    const dbPath = join(dir, "bench.sqlite")
+    const uploads = join(dir, "uploads")
+    const port = yield* freePort()
+    const baseUrl = `http://127.0.0.1:${port}`
+    const started = performance.now()
+    const { child, logs } = startServer({ platform, port, dbPath, uploads })
+
+    const work = Effect.gen(function* () {
+      yield* waitForReady({ baseUrl, child, logs })
+      const startupMs = performance.now() - started
+
+      yield* runLoad({
+        total: SEED_RECORDS,
+        concurrency: 10,
+        makeRequest: (index) =>
+          fetchEffect(`${baseUrl}/api/collections/posts`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodePostWrite({ title: `Seed ${index}`, body: BODY })
+          })
+      })
+
+      const create = yield* runLoad({
+        total: RECORDS,
+        concurrency: CONCURRENCY,
+        makeRequest: (index) =>
+          fetchEffect(`${baseUrl}/api/collections/posts`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodePostWrite({ title: `Post ${index}`, body: BODY })
+          })
+      })
+
+      yield* validateListResponse({
+        url: listUrl({ baseUrl, prefix: "validate", index: 0 }),
+        expected: 30,
+        message: "Filtered list validation failed: expected 30 items"
+      })
+      yield* validateListResponse({
+        url: listEqUrl({ baseUrl, title: "Post 0" }),
+        expected: 1,
+        message: "Filter positive control failed: expected one Post 0"
+      })
+      yield* validateListResponse({
+        url: listEqUrl({ baseUrl, title: "__absent__" }),
+        expected: 0,
+        message: "Filter negative control failed: expected no rows"
+      })
+
+      yield* runLoad({
+        total: 100,
+        concurrency: 10,
+        makeRequest: (index) => fetchEffect(listUrl({ baseUrl, prefix: "warm", index }))
+      })
+      const list = yield* runLoad({
+        total: LIST_REQUESTS,
+        concurrency: CONCURRENCY,
+        makeRequest: (index) => fetchEffect(listUrl({ baseUrl, prefix: "cache-miss", index }))
+      })
+
+      // Cache-hit path: one stable URL, warmed after the write phase so the
+      // create invalidation cannot hide the cache metric.
+      const cachedListUrl = `${baseUrl}/api/collections/posts?limit=30`
+      yield* validateListResponse({
+        url: cachedListUrl,
+        expected: 30,
+        message: "Cached list validation failed: expected 30 items"
+      })
+      yield* runLoad({
+        total: 100,
+        concurrency: 10,
+        makeRequest: () => fetchEffect(cachedListUrl)
+      })
+      const listCached = yield* runLoad({
+        total: LIST_REQUESTS,
+        concurrency: CONCURRENCY,
+        makeRequest: () => fetchEffect(cachedListUrl)
+      })
+
+      return { startupMs, create, list, listCached }
+    })
+
+    return yield* work.pipe(
+      Effect.ensuring(stopServer(child).pipe(Effect.andThen(removeTempDir(dir))))
+    )
+  })
 
 const summarize = (runs: ReadonlyArray<PlatformRun>): PlatformSummary => ({
   startupMs: median(runs.map((run) => run.startupMs)),
@@ -321,82 +435,109 @@ const summarize = (runs: ReadonlyArray<PlatformRun>): PlatformSummary => ({
   runs
 })
 
-const nodeRuns: Array<PlatformRun> = []
-const bunRuns: Array<PlatformRun> = []
+const execTrimmed = (input: { readonly command: string; readonly cwd?: string }) =>
+  Effect.try({
+    try: () =>
+      (input.cwd === undefined
+        ? execSync(input.command, { encoding: "utf8" })
+        : execSync(input.command, { cwd: input.cwd, encoding: "utf8" })
+      ).trim(),
+    catch: (error) => new BenchmarkError({ message: `Command failed: ${input.command}: ${String(error)}` })
+  })
 
-for (let run = 0; run < RUNS; run += 1) {
-  const nodeFirst = run % 2 === 0
-  const order: ReadonlyArray<PlatformName> = nodeFirst ? ["node", "bun"] : ["bun", "node"]
-  for (const platformName of order) {
-    console.log(`run ${run + 1}/${RUNS}: ${platformName}`)
-    const result = await runOnce(platformName)
-    if (platformName === "node") nodeRuns.push(result)
-    else bunRuns.push(result)
+const program = Effect.gen(function* () {
+  const nodeRuns: Array<PlatformRun> = []
+  const bunRuns: Array<PlatformRun> = []
+
+  for (let run = 0; run < RUNS; run += 1) {
+    const nodeFirst = run % 2 === 0
+    const order: ReadonlyArray<PlatformName> = nodeFirst ? ["node", "bun"] : ["bun", "node"]
+    for (const platformName of order) {
+      yield* Effect.sync(() => {
+        console.log(`run ${run + 1}/${RUNS}: ${platformName}`)
+      })
+      const result = yield* runOnce(platformName)
+      if (platformName === "node") nodeRuns.push(result)
+      else bunRuns.push(result)
+    }
   }
-}
 
-const bunVersion = execSync("bun --version", { encoding: "utf8" }).trim()
-const gitCommit = execSync("git rev-parse --short HEAD", {
-  cwd: repoRoot,
-  encoding: "utf8"
-}).trim()
+  const bunVersion = yield* execTrimmed({ command: "bun --version" })
+  const gitCommit = yield* execTrimmed({ command: "git rev-parse --short HEAD", cwd: repoRoot })
 
-const data = {
-  generatedAt: new Date().toISOString(),
-  environment: {
-    os: `${platform()} ${arch()}`,
-    cpu: cpus()[0]?.model ?? "unknown",
-    cores: cpus().length,
-    memoryGb: Math.round(totalmem() / 1024 ** 3),
-    node: process.version,
-    bun: bunVersion,
-    harnessCommit: gitCommit
-  },
-  method: {
-    runs: RUNS,
-    nodeLoader: NODE_LOADER,
-    runOrder: "alternating node-first / bun-first",
-    seedRecords: SEED_RECORDS,
-    seedConcurrency: 10,
-    records: SEED_RECORDS + RECORDS,
-    createRequests: RECORDS,
-    listRequests: LIST_REQUESTS,
-    warmupRequests: 100,
-    warmupConcurrency: 10,
-    concurrency: CONCURRENCY,
-    responseLimit: 30,
-    payloadBytes: BODY.length,
-    listFilter: "unique title neq value per request (cache bypass)",
-    listCached: "same URL repeated after warm-up (cache hit)",
-    batchMutation: {
-      create: {
-        enabled: BATCH_MUTATION_ENABLED,
-        windowMs: BATCH_MUTATION_WINDOW_MS,
-        maxBatchSize: BATCH_MUTATION_MAX
+  const data = {
+    generatedAt: new Date().toISOString(),
+    environment: {
+      os: `${platform()} ${arch()}`,
+      cpu: cpus()[0]?.model ?? "unknown",
+      cores: cpus().length,
+      memoryGb: Math.round(totalmem() / 1024 ** 3),
+      node: process.version,
+      bun: bunVersion,
+      harnessCommit: gitCommit
+    },
+    method: {
+      runs: RUNS,
+      nodeLoader: NODE_LOADER,
+      runOrder: "alternating node-first / bun-first",
+      seedRecords: SEED_RECORDS,
+      seedConcurrency: 10,
+      records: SEED_RECORDS + RECORDS,
+      createRequests: RECORDS,
+      listRequests: LIST_REQUESTS,
+      warmupRequests: 100,
+      warmupConcurrency: 10,
+      concurrency: CONCURRENCY,
+      responseLimit: 30,
+      payloadBytes: BODY.length,
+      listFilter: "unique title neq value per request (cache bypass)",
+      listCached: "same URL repeated after warm-up (cache hit)",
+      batchMutation: {
+        create: {
+          enabled: BATCH_MUTATION_ENABLED,
+          windowMs: BATCH_MUTATION_WINDOW_MS,
+          maxBatchSize: BATCH_MUTATION_MAX
+        }
+      },
+      cache: {
+        enabled: process.env.BENCH_CACHE !== "off",
+        listTtlMs: 10_000,
+        maxLists: 5_000
+      },
+      telemetry: "off",
+      schemaCompiler: process.env.BENCH_SCHEMA_JIT === "on" ? "jit" : "off",
+      validation: {
+        filteredItems: 30,
+        positiveItems: 1,
+        negativeItems: 0
       }
     },
-    cache: {
-      enabled: process.env.BENCH_CACHE !== "off",
-      listTtlMs: 10_000,
-      maxLists: 5_000
-    },
-    telemetry: "off",
-    schemaCompiler: process.env.BENCH_SCHEMA_JIT === "on" ? "jit" : "off",
-    validation: {
-      filteredItems: 30,
-      positiveItems: 1,
-      negativeItems: 0
+    results: {
+      node: summarize(nodeRuns),
+      bun: summarize(bunRuns)
     }
-  },
-  results: {
-    node: summarize(nodeRuns),
-    bun: summarize(bunRuns)
   }
-}
 
-const outputPath = process.env.BENCH_OUTPUT ?? join(repoRoot, "apps/landing/src/lib/benchmarks.json")
-const tempPath = `${outputPath}.tmp`
-writeFileSync(tempPath, `${encodeBenchmarkOutput(data)}\n`)
-renameSync(tempPath, outputPath)
+  const outputPath = process.env.BENCH_OUTPUT ?? join(repoRoot, "apps/landing/src/lib/benchmarks.json")
+  const tempPath = `${outputPath}.tmp`
+  yield* Effect.try({
+    try: () => {
+      writeFileSync(tempPath, `${encodeBenchmarkOutput(data)}\n`)
+      renameSync(tempPath, outputPath)
+    },
+    catch: (error) => new BenchmarkError({ message: `Failed to write ${outputPath}: ${String(error)}` })
+  })
+  yield* Effect.sync(() => {
+    console.log(`Wrote ${outputPath}`)
+  })
+})
 
-console.log(`Wrote ${outputPath}`)
+void program.pipe(
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.pretty(cause))
+      process.exitCode = 1
+    })
+  ),
+  Effect.runPromise
+)

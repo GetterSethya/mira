@@ -1,6 +1,6 @@
 export { makeHookedEmailServiceLayer } from "./hooked.js"
 export { NoopEmail } from "./noop.js"
-export { SmtpEmail } from "./smtp.js"
+export { SmtpEmail, smtpTemplateConfigError } from "./smtp.js"
 export type { SmtpConfigValue, SmtpEmailConfig } from "./smtp.js"
 export {
   EMAIL_TEMPLATE_IDS,

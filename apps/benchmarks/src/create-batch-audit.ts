@@ -32,7 +32,12 @@ import { cpus, tmpdir } from "node:os"
 import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 
-import { Schema } from "effect"
+import { Cause, Data, Effect, Fiber, Result, Schema } from "effect"
+
+class AuditError extends Data.TaggedError("AuditError")<{
+  readonly message: string
+  readonly transient: boolean
+}> {}
 
 const PlatformSchema = Schema.Literals(["node", "bun"])
 type PlatformName = typeof PlatformSchema.Type
@@ -167,29 +172,36 @@ const READ_WARMUPS = fast ? 20 : 100
 const OPEN_LOOP_IN_FLIGHT_CAP = 1_000
 
 const matrixConcurrencies = fast ? [1, 50] : [1, 10, 50, 100]
-const samplesFor = (concurrency: number): number => {
+const samplesFor = (concurrency: number) => {
   if (fast) return concurrency === 1 ? 30 : 200
   if (concurrency === 1) return 200
   if (concurrency === 10) return 1_000
   return 5_000
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const errorMessage = (error: unknown) => {
+  if (error instanceof Error) return error.message
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message
+  }
+  return String(error)
+}
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer()
-    server.once("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      if (address === null || typeof address === "string") {
-        server.close()
-        reject(new Error("Could not allocate a port"))
-        return
-      }
-      server.close(() => resolve(address.port))
-    })
+const freePort = Effect.callback<number, AuditError>((resume) => {
+  const server = createServer()
+  server.once("error", (error) => {
+    resume(Effect.fail(new AuditError({ message: errorMessage(error), transient: false })))
   })
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address()
+    if (address === null || typeof address === "string") {
+      server.close()
+      resume(Effect.fail(new AuditError({ message: "Could not allocate a port", transient: false })))
+      return
+    }
+    server.close(() => resume(Effect.succeed(address.port)))
+  })
+})
 
 const percentile = (sorted: ReadonlyArray<number>, p: number) => {
   if (sorted.length === 0) return 0
@@ -212,36 +224,40 @@ interface RunningServer {
   readonly logs: () => string
 }
 
-const startServer = (spec: CellSpec, directory: string, port: number, databaseName: string): RunningServer => {
-  const args = platform === "node" ? ["src/server.ts"] : ["run", "src/server.ts"]
-  const child = spawn(platform === "node" ? process.execPath : "bun", args, {
-    cwd: packageRoot,
-    env: {
-      ...process.env,
-      BENCH_PLATFORM: platform,
-      BENCH_PORT: String(port),
-      BENCH_DB: join(directory, databaseName),
-      BENCH_UPLOADS: join(directory, "uploads"),
-      BENCH_SYNCHRONOUS: spec.synchronous,
-      BENCH_CACHE: spec.cache ? "on" : "off",
-      BENCH_TRACING: "off",
-      BENCH_STACK_TRACES: "off",
-      BENCH_CREATE_BATCH: spec.batch,
-      BENCH_CREATE_BATCH_WINDOW_MS: String(spec.windowMs),
-      BENCH_CREATE_BATCH_MAX: String(spec.maxBatchSize)
+const startServer = (spec: CellSpec, directory: string, port: number, databaseName: string) =>
+  Effect.try({
+    try: () => {
+      const args = platform === "node" ? ["src/server-node.ts"] : ["run", "src/server-bun.ts"]
+      const child = spawn(platform === "node" ? process.execPath : "bun", args, {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          BENCH_PLATFORM: platform,
+          BENCH_PORT: String(port),
+          BENCH_DB: join(directory, databaseName),
+          BENCH_UPLOADS: join(directory, "uploads"),
+          BENCH_SYNCHRONOUS: spec.synchronous,
+          BENCH_CACHE: spec.cache ? "on" : "off",
+          BENCH_TRACING: "off",
+          BENCH_STACK_TRACES: "off",
+          BENCH_CREATE_BATCH: spec.batch,
+          BENCH_CREATE_BATCH_WINDOW_MS: String(spec.windowMs),
+          BENCH_CREATE_BATCH_MAX: String(spec.maxBatchSize)
+        },
+        stdio: ["ignore", "pipe", "pipe"]
+      })
+
+      let output = ""
+      const append = (value: Buffer) => {
+        output = `${output}${value.toString()}`.slice(-8_000)
+      }
+      child.stdout?.on("data", append)
+      child.stderr?.on("data", append)
+
+      return { child, baseUrl: `http://127.0.0.1:${port}`, logs: () => output }
     },
-    stdio: ["ignore", "pipe", "pipe"]
+    catch: (error) => new AuditError({ message: errorMessage(error), transient: false })
   })
-
-  let output = ""
-  const append = (value: Buffer) => {
-    output = `${output}${value.toString()}`.slice(-8_000)
-  }
-  child.stdout?.on("data", append)
-  child.stderr?.on("data", append)
-
-  return { child, baseUrl: `http://127.0.0.1:${port}`, logs: () => output }
-}
 
 const isTransientProbeError = (error: unknown) =>
   error instanceof TypeError ||
@@ -250,223 +266,296 @@ const isTransientProbeError = (error: unknown) =>
     "name" in error &&
     (error.name === "TimeoutError" || error.name === "AbortError"))
 
-const waitForReady = async (server: RunningServer) => {
-  const deadline = performance.now() + 30_000
-  while (performance.now() < deadline) {
-    if (server.child.exitCode !== null) {
-      throw new Error(`Server exited before readiness:\n${server.logs()}`)
-    }
-    try {
-      const response = await fetch(`${server.baseUrl}/__bench/ping`, {
-        signal: AbortSignal.timeout(500)
-      })
-      if (response.ok) {
-        await response.arrayBuffer()
-        return
+const probeReady = (baseUrl: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(`${baseUrl}/__bench/ping`, {
+          signal: AbortSignal.timeout(500)
+        }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    if (!response.ok) return false
+    yield* Effect.tryPromise({
+      try: () => response.arrayBuffer(),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return true
+  })
+
+const waitForReady = (server: RunningServer) =>
+  Effect.gen(function* () {
+    const deadline = performance.now() + 30_000
+    while (performance.now() < deadline) {
+      if (server.child.exitCode !== null) {
+        return yield* new AuditError({ message: `Server exited before readiness:\n${server.logs()}`, transient: false })
       }
-    } catch (error) {
-      if (!isTransientProbeError(error)) throw error
+      const ready = yield* probeReady(server.baseUrl).pipe(
+        Effect.catchTag("AuditError", (error) => (error.transient ? Effect.succeed(false) : Effect.fail(error)))
+      )
+      if (ready) return
+      yield* Effect.sleep("5 millis")
     }
-    await sleep(5)
-  }
-  throw new Error(`Timed out waiting for ${server.baseUrl}:\n${server.logs()}`)
-}
+    return yield* new AuditError({ message: `Timed out waiting for ${server.baseUrl}:\n${server.logs()}`, transient: false })
+  })
 
-const stopServer = async (server: RunningServer) => {
-  if (server.child.exitCode !== null) return
-  try {
-    await fetch(`${server.baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch (error) {
-    if (!isTransientProbeError(error)) throw error
-  }
-  const deadline = performance.now() + 5_000
-  while (server.child.exitCode === null && performance.now() < deadline) await sleep(20)
-  if (server.child.exitCode === null) server.child.kill("SIGKILL")
-}
+const stopServer = (server: RunningServer) =>
+  Effect.gen(function* () {
+    if (server.child.exitCode !== null) return
+    yield* Effect.tryPromise({
+      try: () => fetch(`${server.baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    }).pipe(Effect.catchTag("AuditError", (error) => (error.transient ? Effect.void : Effect.fail(error))))
+    const deadline = performance.now() + 5_000
+    while (server.child.exitCode === null && performance.now() < deadline) {
+      yield* Effect.sleep("20 millis")
+    }
+    if (server.child.exitCode === null) server.child.kill("SIGKILL")
+  })
 
-const getJson = async (url: string): Promise<unknown> => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
-  if (!response.ok) throw new Error(`GET ${url} failed with ${response.status}`)
-  return response.json()
-}
+const stopServerSafely = (server: RunningServer) =>
+  stopServer(server).pipe(
+    Effect.catchTag("AuditError", (error) =>
+      Effect.sync(() => {
+        console.warn(`server stop failed: ${error.message}`)
+      })
+    )
+  )
+
+const getJson = (url: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () => fetch(url, { signal: AbortSignal.timeout(10_000) }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    if (!response.ok) {
+      return yield* new AuditError({ message: `GET ${url} failed with ${response.status}`, transient: false })
+    }
+    const payload: unknown = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return payload
+  })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-const readBatchStats = async (server: RunningServer): Promise<BatchStats | null> => {
-  const payload = await getJson(`${server.baseUrl}/__bench/batch-stats`)
-  if (!isRecord(payload)) return null
-  const batches = payload["batches"]
-  if (typeof batches !== "number") return null
-  return {
-    batches,
-    commits: Number(payload["commits"] ?? 0),
-    applied: Number(payload["applied"] ?? 0),
-    maxBatchSize: Number(payload["maxBatchSize"] ?? 0),
-    lastBatchSizes: Array.isArray(payload["lastBatchSizes"])
-      ? payload["lastBatchSizes"].filter((value): value is number => typeof value === "number")
-      : [],
-    rejected: Number(payload["rejected"] ?? 0),
-    consecutiveDefects: Number(payload["consecutiveDefects"] ?? 0),
-    timedOut: Number(payload["timedOut"] ?? 0),
-    admitted: Number(payload["admitted"] ?? 0)
-  }
-}
+const readBatchStats = (server: RunningServer) =>
+  Effect.gen(function* () {
+    const payload = yield* getJson(`${server.baseUrl}/__bench/batch-stats`)
+    if (!isRecord(payload)) return null
+    const batches = payload["batches"]
+    if (typeof batches !== "number") return null
+    return {
+      batches,
+      commits: Number(payload["commits"] ?? 0),
+      applied: Number(payload["applied"] ?? 0),
+      maxBatchSize: Number(payload["maxBatchSize"] ?? 0),
+      lastBatchSizes: Array.isArray(payload["lastBatchSizes"])
+        ? payload["lastBatchSizes"].filter((value): value is number => typeof value === "number")
+        : [],
+      rejected: Number(payload["rejected"] ?? 0),
+      consecutiveDefects: Number(payload["consecutiveDefects"] ?? 0),
+      timedOut: Number(payload["timedOut"] ?? 0),
+      admitted: Number(payload["admitted"] ?? 0)
+    }
+  })
 
-const readRowCount = async (server: RunningServer): Promise<number> => {
-  const payload = await getJson(`${server.baseUrl}/__bench/count`)
-  if (!isRecord(payload)) return -1
-  const count = payload["count"]
-  return typeof count === "number" ? count : -1
-}
+const readRowCount = (server: RunningServer) =>
+  Effect.gen(function* () {
+    const payload = yield* getJson(`${server.baseUrl}/__bench/count`)
+    if (!isRecord(payload)) return -1
+    const count = payload["count"]
+    return typeof count === "number" ? count : -1
+  })
 
-interface CreateLoadResult {
-  readonly throughput: number
-  readonly offeredThroughput: number
-  readonly p50: number
-  readonly p95: number
-  readonly p99: number
-  readonly durationMs: number
-  readonly successes: number
-  readonly failures: number
-  readonly statuses: Record<string, number>
-  readonly titleMismatches: number
-}
+const makeTempDirectory = (prefix: string) =>
+  Effect.try({
+    try: () => mkdtempSync(join(tmpdir(), prefix)),
+    catch: (error) => new AuditError({ message: errorMessage(error), transient: false })
+  })
 
-const runCreates = async (
-  baseUrl: string,
-  concurrency: number,
-  requests: number,
-  prefix: string
-): Promise<CreateLoadResult> => {
-  const latencies: Array<number> = []
-  const statuses: Record<string, number> = {}
-  let successes = 0
-  let failures = 0
-  let titleMismatches = 0
-  let next = 0
-  const started = performance.now()
+const removeDirectory = (directory: string) =>
+  Effect.try({
+    try: () => rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+    catch: (error) => new AuditError({ message: String(error), transient: false })
+  }).pipe(
+    Effect.catchTag("AuditError", (error) =>
+      Effect.sync(() => {
+        console.warn(`audit temp cleanup failed: ${error.message}`)
+      })
+    )
+  )
 
-  const worker = async () => {
-    while (true) {
-      const index = next
-      next += 1
-      if (index >= requests) return
-      const title = `${prefix}-${index}`
-      const startedAt = performance.now()
-      try {
-        const response = await fetch(`${baseUrl}/api/collections/posts`, {
+const resetBatchStats = (server: RunningServer) =>
+  Effect.tryPromise({
+    try: () => fetch(`${server.baseUrl}/__bench/batch-stats/reset`, { method: "POST" }),
+    catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+  }).pipe(Effect.asVoid)
+
+const postCreateRequest = (baseUrl: string, title: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(`${baseUrl}/api/collections/posts`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: encodeCreatePost({ title, body: BODY, published: false })
-        })
-        const payload: unknown = await response.json()
+        }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    const payload: unknown = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return { response, payload }
+  })
+
+const runCreates = (baseUrl: string, concurrency: number, requests: number, prefix: string) =>
+  Effect.gen(function* () {
+    const latencies: Array<number> = []
+    const statuses: Record<string, number> = {}
+    let successes = 0
+    let failures = 0
+    let titleMismatches = 0
+    let next = 0
+    const started = performance.now()
+
+    const worker = Effect.gen(function* () {
+      while (true) {
+        const index = next
+        next += 1
+        if (index >= requests) return
+        const title = `${prefix}-${index}`
+        const startedAt = performance.now()
+        const outcome = yield* postCreateRequest(baseUrl, title).pipe(Effect.result)
         latencies.push(performance.now() - startedAt)
+        if (Result.isFailure(outcome)) {
+          statuses["network_error"] = (statuses["network_error"] ?? 0) + 1
+          failures += 1
+          continue
+        }
+        const response = outcome.success.response
+        const payload = outcome.success.payload
         const status = String(response.status)
         statuses[status] = (statuses[status] ?? 0) + 1
         if (response.ok) {
           successes += 1
           const returned = isRecord(payload) ? payload["title"] : undefined
           if (returned !== title) titleMismatches += 1
-        } else {
-          failures += 1
+          continue
         }
-      } catch {
-        latencies.push(performance.now() - startedAt)
-        statuses["network_error"] = (statuses["network_error"] ?? 0) + 1
         failures += 1
       }
+    })
+
+    yield* Effect.forEach(Array.from({ length: concurrency }), () => worker, {
+      concurrency: "unbounded",
+      discard: true
+    })
+    const durationMs = performance.now() - started
+    const sorted = [...latencies].sort((left, right) => left - right)
+    return {
+      throughput: successes / (durationMs / 1000),
+      offeredThroughput: requests / (durationMs / 1000),
+      p50: percentile(sorted, 0.5),
+      p95: percentile(sorted, 0.95),
+      p99: percentile(sorted, 0.99),
+      durationMs,
+      successes,
+      failures,
+      statuses,
+      titleMismatches
     }
-  }
-
-  await Promise.all(Array.from({ length: concurrency }, worker))
-  const durationMs = performance.now() - started
-  const sorted = [...latencies].sort((left, right) => left - right)
-  return {
-    throughput: successes / (durationMs / 1000),
-    offeredThroughput: requests / (durationMs / 1000),
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
-    p99: percentile(sorted, 0.99),
-    durationMs,
-    successes,
-    failures,
-    statuses,
-    titleMismatches
-  }
-}
-
-const readList = async (baseUrl: string, _index: number) => {
-  const response = await fetch(`${baseUrl}/api/collections/posts?limit=20`, {
-    signal: AbortSignal.timeout(10_000)
   })
-  await response.arrayBuffer()
-  return response.status
-}
 
-const runReads = async (baseUrl: string, workers: number, requests: number, prefix: number) => {
-  const latencies: Array<number> = []
-  let failures = 0
-  let next = 0
-  const started = performance.now()
-  const worker = async () => {
-    while (true) {
-      const index = next
-      next += 1
-      if (index >= requests) return
-      const startedAt = performance.now()
-      try {
-        const status = await readList(baseUrl, prefix + index)
+const readList = (baseUrl: string, _index: number) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(`${baseUrl}/api/collections/posts?limit=20`, {
+          signal: AbortSignal.timeout(10_000)
+        }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    yield* Effect.tryPromise({
+      try: () => response.arrayBuffer(),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return response.status
+  })
+
+const runReads = (baseUrl: string, workers: number, requests: number, prefix: number) =>
+  Effect.gen(function* () {
+    const latencies: Array<number> = []
+    let failures = 0
+    let next = 0
+    const started = performance.now()
+    const worker = Effect.gen(function* () {
+      while (true) {
+        const index = next
+        next += 1
+        if (index >= requests) return
+        const startedAt = performance.now()
+        const outcome = yield* readList(baseUrl, prefix + index).pipe(Effect.result)
         latencies.push(performance.now() - startedAt)
-        if (status >= 400) failures += 1
-      } catch {
-        latencies.push(performance.now() - startedAt)
-        failures += 1
+        if (Result.isFailure(outcome)) {
+          failures += 1
+          continue
+        }
+        if (outcome.success >= 400) failures += 1
       }
+    })
+    yield* Effect.forEach(Array.from({ length: workers }), () => worker, {
+      concurrency: "unbounded",
+      discard: true
+    })
+    const durationMs = performance.now() - started
+    const sorted = [...latencies].sort((left, right) => left - right)
+    return {
+      samples: latencies.length,
+      failures,
+      throughput: latencies.length / (durationMs / 1000),
+      p50: percentile(sorted, 0.5),
+      p95: percentile(sorted, 0.95),
+      p99: percentile(sorted, 0.99)
     }
-  }
-  await Promise.all(Array.from({ length: workers }, worker))
-  const durationMs = performance.now() - started
-  const sorted = [...latencies].sort((left, right) => left - right)
-  return {
-    samples: latencies.length,
-    failures,
-    throughput: latencies.length / (durationMs / 1000),
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
-    p99: percentile(sorted, 0.99)
-  }
-}
+  })
 
 /** Concurrent read load for the duration of a create cell. */
-const startReadArm = (baseUrl: string) => {
-  const latencies: Array<number> = []
-  let failures = 0
-  let stopped = false
-  let index = 0
-  const started = performance.now()
+const startReadArm = (baseUrl: string) =>
+  Effect.gen(function* () {
+    const latencies: Array<number> = []
+    let failures = 0
+    let stopped = false
+    let index = 0
+    const started = performance.now()
 
-  const worker = async () => {
-    while (!stopped) {
-      const startedAt = performance.now()
-      try {
-        const status = await readList(baseUrl, index)
+    const worker = Effect.gen(function* () {
+      while (!stopped) {
+        const startedAt = performance.now()
+        const outcome = yield* readList(baseUrl, index).pipe(Effect.result)
+        latencies.push(performance.now() - startedAt)
+        if (Result.isFailure(outcome)) {
+          failures += 1
+          continue
+        }
         index += 1
-        latencies.push(performance.now() - startedAt)
-        if (status >= 400) failures += 1
-      } catch {
-        latencies.push(performance.now() - startedAt)
-        failures += 1
+        if (outcome.success >= 400) failures += 1
       }
-    }
-  }
+    })
 
-  const workers = Array.from({ length: 5 }, worker)
-  return {
-    stop: async (): Promise<ReadArmResult> => {
+    const fibers = yield* Effect.forEach(Array.from({ length: 5 }), () => Effect.forkChild(worker), {
+      concurrency: "unbounded"
+    })
+    const stop = Effect.gen(function* () {
       stopped = true
-      await Promise.all(workers)
+      yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber), {
+        concurrency: "unbounded",
+        discard: true
+      })
       const durationMs = performance.now() - started
       const sorted = [...latencies].sort((left, right) => left - right)
       return {
@@ -478,171 +567,193 @@ const startReadArm = (baseUrl: string) => {
         p99: percentile(sorted, 0.99),
         targetMet: latencies.length >= READ_TARGET
       }
-    }
-  }
-}
+    })
+    return { stop }
+  })
 
-const runOpenLoop = async (
-  spec: CellSpec,
-  baseUrl: string,
-  rate: number,
-  durationMs: number
-): Promise<Omit<OpenLoopResult, "rows" | "expectedRows" | "stats">> => {
-  const interval = 1_000 / rate
-  const latencies: Array<number> = []
-  const statuses: Record<string, number> = {}
-  let successes = 0
-  let failures = 0
-  let batchUnavailable = 0
-  let otherErrors = 0
-  let clientCapEvents = 0
-  let inFlight = 0
-  let scheduled = 0
-  const pending: Array<Promise<void>> = []
-  const started = performance.now()
+const sendOpenLoopRequest = (baseUrl: string, title: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(`${baseUrl}/api/collections/posts`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeCreatePost({ title, body: BODY, published: false })
+        }),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    // Read the body so a 503 can be attributed to `batch_unavailable`
+    // (queue full / closed) rather than another failure mode.
+    const text = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return { response, text }
+  })
 
-  while (performance.now() - started < durationMs) {
-    const scheduledAt = started + scheduled * interval
-    const wait = scheduledAt - performance.now()
-    if (wait > 0) await sleep(wait)
-    if (inFlight >= OPEN_LOOP_IN_FLIGHT_CAP) {
-      clientCapEvents += 1
-      break
-    }
-    const index = scheduled
-    scheduled += 1
-    inFlight += 1
-    const title = `open-${String(spec.synchronous)}-${String(spec.batch)}-${rate}-${index}`
-    pending.push(
-      (async () => {
-        try {
-          const response = await fetch(`${baseUrl}/api/collections/posts`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: encodeCreatePost({ title, body: BODY, published: false })
-          })
-          // Read the body so a 503 can be attributed to `batch_unavailable`
-          // (queue full / closed) rather than another failure mode.
-          const text = await response.text()
-          latencies.push(performance.now() - scheduledAt)
-          const status = String(response.status)
-          statuses[status] = (statuses[status] ?? 0) + 1
-          if (response.ok) {
-            successes += 1
-          } else {
-            failures += 1
-            if (response.status === 503 && text.includes("batch_unavailable")) {
-              batchUnavailable += 1
-            } else {
-              otherErrors += 1
-            }
-          }
-        } catch {
-          latencies.push(performance.now() - scheduledAt)
+const runOpenLoop = (spec: CellSpec, baseUrl: string, rate: number, durationMs: number) =>
+  Effect.gen(function* () {
+    const interval = 1_000 / rate
+    const latencies: Array<number> = []
+    const statuses: Record<string, number> = {}
+    let successes = 0
+    let failures = 0
+    let batchUnavailable = 0
+    let otherErrors = 0
+    let clientCapEvents = 0
+    let inFlight = 0
+    let scheduled = 0
+    const pending: Array<Fiber.Fiber<void, never>> = []
+    const started = performance.now()
+
+    const scheduleRequest = (title: string, scheduledAt: number) =>
+      Effect.gen(function* () {
+        const outcome = yield* sendOpenLoopRequest(baseUrl, title).pipe(Effect.result)
+        latencies.push(performance.now() - scheduledAt)
+        if (Result.isFailure(outcome)) {
           statuses["network_error"] = (statuses["network_error"] ?? 0) + 1
           failures += 1
           otherErrors += 1
-        } finally {
-          inFlight -= 1
+          return
         }
-      })()
-    )
-  }
+        const response = outcome.success.response
+        const text = outcome.success.text
+        const status = String(response.status)
+        statuses[status] = (statuses[status] ?? 0) + 1
+        if (response.ok) {
+          successes += 1
+          return
+        }
+        failures += 1
+        if (response.status === 503 && text.includes("batch_unavailable")) {
+          batchUnavailable += 1
+          return
+        }
+        otherErrors += 1
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            inFlight -= 1
+          })
+        )
+      )
 
-  await Promise.all(pending)
-  const sorted = [...latencies].sort((left, right) => left - right)
-  return {
-    synchronous: spec.synchronous,
-    batch: spec.batch,
-    rate,
-    durationMs,
-    repeat: spec.repeat,
-    scheduled,
-    successes,
-    failures,
-    successRate: scheduled === 0 ? 0 : successes / scheduled,
-    statuses,
-    clientCapEvents,
-    capped: clientCapEvents > 0,
-    batchUnavailable,
-    otherErrors,
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
-    p99: percentile(sorted, 0.99)
-  }
-}
-
-interface CellOutcome {
-  readonly result: CellResult
-}
-
-const runCell = async (spec: CellSpec): Promise<CellOutcome> => {
-  const directory = mkdtempSync(join(tmpdir(), `mira-create-batch-${spec.label}-`))
-  const port = await freePort()
-  const server = startServer(spec, directory, port, "bench.sqlite")
-
-  try {
-    await waitForReady(server)
-
-    // Warm-up: excluded from every statistic and from the row-count check.
-    await runCreates(server.baseUrl, spec.concurrency, WARMUPS, "warm")
-    await fetch(`${server.baseUrl}/__bench/batch-stats/reset`, { method: "POST" })
-
-    const readArm = spec.readArm ? startReadArm(server.baseUrl) : null
-    const load = await runCreates(server.baseUrl, spec.concurrency, spec.requests, "measured")
-    const reads = readArm === null ? null : await readArm.stop()
-
-    const stats = await readBatchStats(server)
-    const rows = await readRowCount(server)
-    await stopServer(server)
-
-    let readAtRest: ReadArmResult | null = null
-    if (spec.collectReadAtRest) {
-      const restPort = await freePort()
-      const restServer = startServer(spec, directory, restPort, "bench.sqlite")
-      try {
-        await waitForReady(restServer)
-        await runReads(restServer.baseUrl, 5, READ_WARMUPS, 0)
-        const rest = await runReads(restServer.baseUrl, 5, READ_TARGET, READ_WARMUPS)
-        readAtRest = { ...rest, targetMet: rest.samples >= READ_TARGET }
-      } finally {
-        await stopServer(restServer)
+    while (performance.now() - started < durationMs) {
+      const scheduledAt = started + scheduled * interval
+      const wait = scheduledAt - performance.now()
+      if (wait > 0) yield* Effect.sleep(`${wait} millis`)
+      if (inFlight >= OPEN_LOOP_IN_FLIGHT_CAP) {
+        clientCapEvents += 1
+        break
       }
+      const index = scheduled
+      scheduled += 1
+      inFlight += 1
+      const title = `open-${String(spec.synchronous)}-${String(spec.batch)}-${rate}-${index}`
+      const fiber = yield* Effect.forkChild(scheduleRequest(title, scheduledAt))
+      pending.push(fiber)
     }
 
+    yield* Effect.forEach(pending, (fiber) => Fiber.join(fiber), {
+      concurrency: "unbounded",
+      discard: true
+    })
+    const sorted = [...latencies].sort((left, right) => left - right)
     return {
-      result: {
-        ...spec,
-        platform,
-        throughput: round(load.throughput),
-        offeredRps: round(load.offeredThroughput),
-        p50: round(load.p50),
-        p95: round(load.p95),
-        p99: round(load.p99),
-        durationMs: round(load.durationMs),
-        successes: load.successes,
-        failures: load.failures,
-        successRate: round((load.successes / spec.requests) * 100, 3),
-        statuses: load.statuses,
-        titleMismatches: load.titleMismatches,
-        medianFlushSizeLast50:
-          stats === null || stats.lastBatchSizes.length === 0 ? 0 : round(median(stats.lastBatchSizes)),
-        stats,
-        rows,
-        expectedRows: spec.requests + WARMUPS,
-        reads,
-        readAtRest
-      }
+      synchronous: spec.synchronous,
+      batch: spec.batch,
+      rate,
+      durationMs,
+      repeat: spec.repeat,
+      scheduled,
+      successes,
+      failures,
+      successRate: scheduled === 0 ? 0 : successes / scheduled,
+      statuses,
+      clientCapEvents,
+      capped: clientCapEvents > 0,
+      batchUnavailable,
+      otherErrors,
+      p50: percentile(sorted, 0.5),
+      p95: percentile(sorted, 0.95),
+      p99: percentile(sorted, 0.99)
     }
-  } finally {
-    await stopServer(server)
-    try {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    } catch (error) {
-      console.warn(`audit temp cleanup failed: ${String(error)}`)
-    }
-  }
-}
+  })
+
+const collectReadAtRest = (spec: CellSpec, directory: string) =>
+  Effect.gen(function* () {
+    if (!spec.collectReadAtRest) return null
+    const restPort = yield* freePort
+    const restServer = yield* startServer(spec, directory, restPort, "bench.sqlite")
+    return yield* Effect.gen(function* () {
+      yield* waitForReady(restServer)
+      yield* runReads(restServer.baseUrl, 5, READ_WARMUPS, 0)
+      const rest = yield* runReads(restServer.baseUrl, 5, READ_TARGET, READ_WARMUPS)
+      return { ...rest, targetMet: rest.samples >= READ_TARGET }
+    }).pipe(Effect.ensuring(stopServerSafely(restServer)))
+  })
+
+const runCell = (spec: CellSpec) =>
+  Effect.gen(function* () {
+    const directory = yield* makeTempDirectory(`mira-create-batch-${spec.label}-`)
+    return yield* Effect.gen(function* () {
+      const port = yield* freePort
+      const server = yield* startServer(spec, directory, port, "bench.sqlite")
+      return yield* Effect.gen(function* () {
+        yield* waitForReady(server)
+
+        // Warm-up: excluded from every statistic and from the row-count check.
+        yield* runCreates(server.baseUrl, spec.concurrency, WARMUPS, "warm")
+        yield* resetBatchStats(server)
+
+        const readArm = spec.readArm ? yield* startReadArm(server.baseUrl) : null
+        let reads: ReadArmResult | null = null
+        const stopReadArm = readArm === null ? Effect.succeed<ReadArmResult | null>(null) : readArm.stop
+        const load = yield* runCreates(server.baseUrl, spec.concurrency, spec.requests, "measured").pipe(
+          Effect.ensuring(
+            stopReadArm.pipe(
+              Effect.tap((value) =>
+                Effect.sync(() => {
+                  reads = value
+                })
+              )
+            )
+          )
+        )
+
+        const stats = yield* readBatchStats(server)
+        const rows = yield* readRowCount(server)
+        yield* stopServer(server)
+
+        const readAtRest = yield* collectReadAtRest(spec, directory)
+
+        return {
+          result: {
+            ...spec,
+            platform,
+            throughput: round(load.throughput),
+            offeredRps: round(load.offeredThroughput),
+            p50: round(load.p50),
+            p95: round(load.p95),
+            p99: round(load.p99),
+            durationMs: round(load.durationMs),
+            successes: load.successes,
+            failures: load.failures,
+            successRate: round((load.successes / spec.requests) * 100, 3),
+            statuses: load.statuses,
+            titleMismatches: load.titleMismatches,
+            medianFlushSizeLast50:
+              stats === null || stats.lastBatchSizes.length === 0 ? 0 : round(median(stats.lastBatchSizes)),
+            stats,
+            rows,
+            expectedRows: spec.requests + WARMUPS,
+            reads,
+            readAtRest
+          }
+        }
+      }).pipe(Effect.ensuring(stopServerSafely(server)))
+    }).pipe(Effect.ensuring(removeDirectory(directory)))
+  })
 
 const matrixSpecs = (): ReadonlyArray<CellSpec> => {
   const specs: Array<CellSpec> = []
@@ -715,33 +826,37 @@ const sweepSpecs = (): ReadonlyArray<CellSpec> => {
   return specs
 }
 
-const cacheOnSpecs = (): ReadonlyArray<CellSpec> =>
-  fast
-    ? []
-    : Array.from({ length: repeats }, (_, repeat) => ({
-        family: "cache-on" as const,
-        label: `cache-on-c50-r${repeat}`,
-        synchronous: "FULL" as const,
-        batch: "on" as const,
-        cache: true,
-        windowMs: MATRIX_WINDOW_MS,
-        maxBatchSize: 100,
-        concurrency: 50,
-        requests: 5_000,
-        repeat,
-        readArm: false,
-        collectReadAtRest: false
-      }))
-
-const readPreSpikeControl = (): Record<string, unknown> | null => {
-  if (!existsSync(preSpikePath)) return null
-  try {
-    const parsed = decodePreSpikeControl(readFileSync(preSpikePath, "utf8"))
-    return parsed
-  } catch {
-    return null
+const cacheOnSpecs = () => {
+  if (fast) return []
+  const specs: Array<CellSpec> = []
+  for (let repeat = 0; repeat < repeats; repeat += 1) {
+    specs.push({
+      family: "cache-on",
+      label: `cache-on-c50-r${repeat}`,
+      synchronous: "FULL",
+      batch: "on",
+      cache: true,
+      windowMs: MATRIX_WINDOW_MS,
+      maxBatchSize: 100,
+      concurrency: 50,
+      requests: 5_000,
+      repeat,
+      readArm: false,
+      collectReadAtRest: false
+    })
   }
+  return specs
 }
+
+const readPreSpikeControl = () =>
+  Effect.gen(function* () {
+    const exists = yield* Effect.sync(() => existsSync(preSpikePath))
+    if (!exists) return null
+    return yield* Effect.try({
+      try: () => decodePreSpikeControl(readFileSync(preSpikePath, "utf8")),
+      catch: (error) => new AuditError({ message: errorMessage(error), transient: false })
+    }).pipe(Effect.catchTag("AuditError", () => Effect.succeed(null)))
+  })
 
 const preSpikeCreateThroughput = (control: Record<string, unknown> | null): number | null => {
   if (control === null) return null
@@ -1095,7 +1210,7 @@ const renderSummary = (
   lines.push("")
   for (const check of checks) {
     lines.push(
-      `- **${check.status.toUpperCase()}**${check.blocking === false ? " (sanity, non-blocking)" : ""} — ${check.name}: ${check.detail}`
+      `- **${check.status.toUpperCase()}**${check.blocking === false ? " (sanity, non-blocking)" : ""} - ${check.name}: ${check.detail}`
     )
   }
   lines.push("")
@@ -1205,111 +1320,166 @@ const checkStatusExitCode = (checks: ReadonlyArray<Check>) =>
 const results: Array<CellResult> = []
 const openLoop: Array<OpenLoopResult> = []
 
-const main = async () => {
-  mkdirSync(outDir, { recursive: true })
+const validateCellResult = (spec: CellSpec, result: CellResult) =>
+  Effect.gen(function* () {
+    // Hard self-checks: abort rather than report a meaningless comparison.
+    const stats = result.stats
+    if (stats === null) {
+      return yield* new AuditError({
+        message: `${spec.label}: BatchMutationStats is missing or unreadable - aborting`,
+        transient: false
+      })
+    }
+    if (result.batch === "on" && result.concurrency > 1 && stats.applied !== result.requests) {
+      return yield* new AuditError({
+        message: `${spec.label}: stats.applied (${stats.applied}) !== requests (${result.requests}) - aborting`,
+        transient: false
+      })
+    }
+    if (result.batch === "off" && stats.batches !== 0) {
+      return yield* new AuditError({
+        message: `${spec.label}: baseline recorded ${stats.batches} batches - aborting`,
+        transient: false
+      })
+    }
+    if (result.rows !== result.expectedRows) {
+      return yield* new AuditError({
+        message: `${spec.label}: row count ${result.rows} !== expected ${result.expectedRows} - aborting`,
+        transient: false
+      })
+    }
+  })
 
-  const preSpike = readPreSpikeControl()
-  const preSpikeC50 = preSpikeCreateThroughput(preSpike)
-  let runError: string | null = null
-
-  const specs = [...matrixSpecs(), ...cacheOnSpecs(), ...sweepSpecs()]
-
-  try {
-    for (const spec of specs) {
+const runCellSpec = (spec: CellSpec) =>
+  Effect.gen(function* () {
+    yield* Effect.sync(() => {
       process.stdout.write(
         `[${platform}] ${spec.label} (c${spec.concurrency}, n=${spec.requests}, window=${spec.windowMs}, batch=${spec.maxBatchSize})\n`
       )
-      const outcome = await runCell(spec)
-      results.push(outcome.result)
-      const result = outcome.result
+    })
+    const outcome = yield* runCell(spec)
+    const result = outcome.result
+    results.push(result)
+    yield* Effect.sync(() => {
       process.stdout.write(
         `  rps=${result.throughput} p50=${result.p50} p99=${result.p99} success=${result.successRate}% commits=${result.stats?.commits ?? "-"} flush=${result.medianFlushSizeLast50} rows=${result.rows}/${result.expectedRows}\n`
       )
+    })
+    yield* validateCellResult(spec, result)
+  })
 
-      // Hard self-checks: abort rather than report a meaningless comparison.
-      if (result.stats === null) {
-        throw new Error(`${spec.label}: BatchMutationStats is missing or unreadable — aborting`)
-      }
-      if (result.batch === "on" && result.concurrency > 1 && result.stats.applied !== result.requests) {
-        throw new Error(
-          `${spec.label}: stats.applied (${result.stats.applied}) !== requests (${result.requests}) — aborting`
-        )
-      }
-      if (result.batch === "off" && result.stats.batches !== 0) {
-        throw new Error(`${spec.label}: baseline recorded ${result.stats.batches} batches — aborting`)
-      }
-      if (result.rows !== result.expectedRows) {
-        throw new Error(`${spec.label}: row count ${result.rows} !== expected ${result.expectedRows} — aborting`)
-      }
-    }
-  } catch (error) {
-    runError = error instanceof Error ? error.message : String(error)
-    process.stderr.write(`Audit aborted during the cell loop: ${runError}\n`)
-  }
-
-  if (!fast && runError === null) {
-    const rates = [600, 1_200]
-    const durationMs = 5_000
-    try {
-      for (const synchronous of ["FULL", "NORMAL"] as const) {
-        for (const batch of ["off", "on"] as const) {
-          for (let repeat = 0; repeat < repeats; repeat += 1) {
-            for (const rate of rates) {
-              const spec: CellSpec = {
-                family: "matrix",
-                label: `open-${synchronous}-${batch}-${rate}-r${repeat}`,
-                synchronous,
-                batch,
-                cache: false,
-                windowMs: MATRIX_WINDOW_MS,
-                maxBatchSize: 100,
-                concurrency: 0,
-                requests: 0,
-                repeat,
-                readArm: false,
-                collectReadAtRest: false
-              }
-              const directory = mkdtempSync(join(tmpdir(), `mira-open-loop-${synchronous}-${batch}-`))
-              const port = await freePort()
-              const server = startServer(spec, directory, port, "bench.sqlite")
-              try {
-                await waitForReady(server)
-                await runCreates(server.baseUrl, 10, WARMUPS, "warm")
-                await fetch(`${server.baseUrl}/__bench/batch-stats/reset`, { method: "POST" })
-                process.stdout.write(`[${platform}] open-loop ${synchronous} ${batch} ${rate} req/s r${repeat}\n`)
-                const outcome = await runOpenLoop(spec, server.baseUrl, rate, durationMs)
-                const [rows, stats] = await Promise.all([readRowCount(server), readBatchStats(server)])
-                const expectedRows = outcome.successes + WARMUPS
-                openLoop.push({ ...outcome, rows, expectedRows, stats })
-                process.stdout.write(
-                  `  scheduled=${outcome.scheduled} success=${round(outcome.successRate * 100, 2)}% p99=${round(outcome.p99)} cap=${outcome.clientCapEvents} rows=${rows}/${expectedRows} batchUnavailable=${outcome.batchUnavailable}\n`
-                )
-                if (rows < expectedRows) {
-                  throw new Error(
-                    `open-loop ${spec.label}: rows ${rows} < acknowledged successes+warmups ${expectedRows} — aborting`
-                  )
-                }
-                if (rows > expectedRows) {
-                  process.stdout.write(
-                    `  note: ${rows - expectedRows} rows committed without an acknowledged response (client timeout; do not blind-retry)\n`
-                  )
-                }
-              } finally {
-                await stopServer(server)
-                try {
-                  rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-                } catch (error) {
-                  console.warn(`audit temp cleanup failed: ${String(error)}`)
-                }
-              }
-            }
-          }
+const makeOpenLoopCases = () => {
+  const cases: Array<{ readonly spec: CellSpec; readonly rate: number }> = []
+  const synchronouses: ReadonlyArray<Durability> = ["FULL", "NORMAL"]
+  const batches: ReadonlyArray<BatchMode> = ["off", "on"]
+  const rates = [600, 1_200]
+  for (const synchronous of synchronouses) {
+    for (const batch of batches) {
+      for (let repeat = 0; repeat < repeats; repeat += 1) {
+        for (const rate of rates) {
+          cases.push({
+            spec: {
+              family: "matrix",
+              label: `open-${synchronous}-${batch}-${rate}-r${repeat}`,
+              synchronous,
+              batch,
+              cache: false,
+              windowMs: MATRIX_WINDOW_MS,
+              maxBatchSize: 100,
+              concurrency: 0,
+              requests: 0,
+              repeat,
+              readArm: false,
+              collectReadAtRest: false
+            },
+            rate
+          })
         }
       }
-    } catch (error) {
-      runError = error instanceof Error ? error.message : String(error)
-      process.stderr.write(`Audit aborted during the open-loop arm: ${runError}\n`)
     }
+  }
+  return cases
+}
+
+const runOpenLoopCase = (entry: { readonly spec: CellSpec; readonly rate: number }, durationMs: number) =>
+  Effect.gen(function* () {
+    const spec = entry.spec
+    const rate = entry.rate
+    const directory = yield* makeTempDirectory(`mira-open-loop-${spec.synchronous}-${spec.batch}-`)
+    return yield* Effect.gen(function* () {
+      const port = yield* freePort
+      const server = yield* startServer(spec, directory, port, "bench.sqlite")
+      return yield* Effect.gen(function* () {
+        yield* waitForReady(server)
+        yield* runCreates(server.baseUrl, 10, WARMUPS, "warm")
+        yield* resetBatchStats(server)
+        yield* Effect.sync(() => {
+          process.stdout.write(
+            `[${platform}] open-loop ${spec.synchronous} ${spec.batch} ${rate} req/s r${spec.repeat}\n`
+          )
+        })
+        const outcome = yield* runOpenLoop(spec, server.baseUrl, rate, durationMs)
+        const [rows, stats] = yield* Effect.all([readRowCount(server), readBatchStats(server)], { concurrency: 2 })
+        const expectedRows = outcome.successes + WARMUPS
+        openLoop.push({ ...outcome, rows, expectedRows, stats })
+        yield* Effect.sync(() => {
+          process.stdout.write(
+            `  scheduled=${outcome.scheduled} success=${round(outcome.successRate * 100, 2)}% p99=${round(outcome.p99)} cap=${outcome.clientCapEvents} rows=${rows}/${expectedRows} batchUnavailable=${outcome.batchUnavailable}\n`
+          )
+        })
+        if (rows < expectedRows) {
+          return yield* new AuditError({
+            message: `open-loop ${spec.label}: rows ${rows} < acknowledged successes+warmups ${expectedRows} - aborting`,
+            transient: false
+          })
+        }
+        if (rows > expectedRows) {
+          yield* Effect.sync(() => {
+            process.stdout.write(
+              `  note: ${rows - expectedRows} rows committed without an acknowledged response (client timeout; do not blind-retry)\n`
+            )
+          })
+        }
+      }).pipe(Effect.ensuring(stopServerSafely(server)))
+    }).pipe(Effect.ensuring(removeDirectory(directory)))
+  })
+
+const main = Effect.gen(function* () {
+  yield* Effect.try({
+    try: () => {
+      mkdirSync(outDir, { recursive: true })
+    },
+    catch: (error) => new AuditError({ message: errorMessage(error), transient: false })
+  })
+
+  const preSpike = yield* readPreSpikeControl()
+  const preSpikeC50 = preSpikeCreateThroughput(preSpike)
+  const specs = [...matrixSpecs(), ...cacheOnSpecs(), ...sweepSpecs()]
+
+  const cellFailure = yield* Effect.forEach(specs, runCellSpec, { discard: true }).pipe(
+    Effect.as<string | null>(null),
+    Effect.catchCause((cause) =>
+      Effect.sync(() => {
+        const message = errorMessage(Cause.squash(cause))
+        process.stderr.write(`Audit aborted during the cell loop: ${message}\n`)
+        return message
+      })
+    )
+  )
+  let runError: string | null = cellFailure
+
+  if (!fast && runError === null) {
+    const cases = makeOpenLoopCases()
+    runError = yield* Effect.forEach(cases, (entry) => runOpenLoopCase(entry, 5_000), { discard: true }).pipe(
+      Effect.as<string | null>(null),
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          const message = errorMessage(Cause.squash(cause))
+          process.stderr.write(`Audit aborted during the open-loop arm: ${message}\n`)
+          return message
+        })
+      )
+    )
   }
 
   const checks = evaluate(results, openLoop, preSpikeC50)
@@ -1344,14 +1514,33 @@ const main = async () => {
   const summary = `${renderSummary(results, openLoop, checks, preSpikeC50, machine)}${
     runError === null ? "" : `\n> **ABORTED**: ${runError}\n`
   }`
-  writeFileSync(rawPath, `${encodeRawAudit(payload)}\n`)
-  writeFileSync(summaryPath, `${summary}\n`)
+  yield* Effect.try({
+    try: () => {
+      writeFileSync(rawPath, `${encodeRawAudit(payload)}\n`)
+      writeFileSync(summaryPath, `${summary}\n`)
+    },
+    catch: (error) => new AuditError({ message: errorMessage(error), transient: false })
+  })
 
-  process.stdout.write(`\n${summary}\n`)
-  process.stdout.write(`Wrote ${rawPath}\nWrote ${summaryPath}\n`)
+  yield* Effect.sync(() => {
+    process.stdout.write(`\n${summary}\n`)
+    process.stdout.write(`Wrote ${rawPath}\nWrote ${summaryPath}\n`)
+  })
 
   return runError === null ? checkStatusExitCode(checks) : 1
-}
+})
 
-const exitCode = await main()
-process.exit(exitCode)
+void main.pipe(
+  Effect.tap((exitCode) =>
+    Effect.sync(() => {
+      process.exitCode = exitCode
+    })
+  ),
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.pretty(cause))
+      process.exitCode = 1
+    })
+  ),
+  Effect.runPromise
+)

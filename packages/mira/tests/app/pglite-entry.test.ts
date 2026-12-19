@@ -3,6 +3,10 @@ import { join } from "node:path"
 
 import { describe, it } from "@effect/vitest"
 import {
+  EmailTemplateCollectionError,
+  isMiraBuilderError,
+  isMiraStartupError,
+  MiraStartupErrorSchema,
   PgliteCloseError,
   PgliteConfigError,
   PgliteDataDirLockedError,
@@ -28,10 +32,14 @@ describe("PGlite public entry", () => {
       PgliteDataDirLockedError,
       PgliteCloseError,
       TelemetryConfigError,
+      EmailTemplateCollectionError,
+      isMiraStartupError,
+      isMiraBuilderError,
       forceUnlockPglite
     ]) {
       expect(typeof value).toBe("function")
     }
+    expect(MiraStartupErrorSchema).toBeDefined()
 
     const config: PgliteDatabaseConfig = { dataDir: "memory://" }
     const preset: PgliteDatabasePreset = PgliteDatabase(config)

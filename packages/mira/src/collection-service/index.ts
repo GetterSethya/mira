@@ -29,7 +29,9 @@ export {
   makeMutationBatcherLayer,
   makeBatchMutationStatsLayer,
   resolveBatchMutationConfig,
-  resolveBatchOperationConfig
+  resolveBatchMutationConfigResult,
+  resolveBatchOperationConfig,
+  resolveBatchOperationConfigResult
 } from "./mutation-batcher.js"
 export type { BatchOperation, CollectionError } from "./errors.js"
 export {

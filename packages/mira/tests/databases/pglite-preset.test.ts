@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+﻿import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -9,7 +9,20 @@ import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 
 import { PgliteDatabase, settlePgliteClose } from "@/databases/pglite.js"
-import { PgliteDataDirLockedError, readPgliteLock } from "@/databases/pglite-lock.js"
+import {
+  PgliteConfigError,
+  PgliteDataDirLockedError,
+  readPgliteLock
+} from "@/databases/pglite-lock.js"
+
+const capturedError = (run: () => void): unknown => {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    return error
+  }
+}
 
 const root = mkdtempSync(join(tmpdir(), "mira-pglite-preset-"))
 let sequence = 0
@@ -43,6 +56,13 @@ describe("PgliteDatabase preset", () => {
     expect(() => PgliteDatabase({ closeTimeoutMs: 1.5 })).toThrow()
     expect(() => PgliteDatabase({ statementTimeoutMs: -1 })).toThrow()
     expect(() => PgliteDatabase({ instanceId: "   " })).toThrow()
+    const error = capturedError(() => PgliteDatabase({ lockTimeoutMs: 0 }))
+    expect(error).toBeInstanceOf(PgliteConfigError)
+    if (error instanceof PgliteConfigError) {
+      expect(error._tag).toBe("PgliteConfigError")
+      expect(error.reason).toBe("option")
+      expect(error.message).toBe("lockTimeoutMs must be a positive integer")
+    }
   })
 
   it.live("builds an in-memory database with no lock", () =>
@@ -129,6 +149,23 @@ describe("PgliteDatabase preset", () => {
 
   it("exposes PgliteDataDirLockedError", () => {
     expect(PgliteDataDirLockedError.name).toBe("PgliteDataDirLockedError")
+    const holder = {
+      pid: 7,
+      host: "host",
+      instanceId: "instance",
+      acquiredAt: "2026-12-18T00:00:00.000Z"
+    }
+    const error = PgliteDataDirLockedError.new("/tmp/data.lock", holder, "live", "/tmp/data")
+    expect(error).toBeInstanceOf(Error)
+    expect(error._tag).toBe("PgliteDataDirLockedError")
+    expect(error.lockPath).toBe("/tmp/data.lock")
+    expect(error.pid).toBe(7)
+    expect(error.host).toBe("host")
+    expect(error.instanceId).toBe("instance")
+    expect(error.acquiredAt).toBe("2026-12-18T00:00:00.000Z")
+    expect(error.reason).toBe("live")
+    expect(error.holder).toEqual(holder)
+    expect(error.unlockCommand).toBe('mira-pglite-unlock "/tmp/data" --force')
   })
 
   it("removes the temp root", () => {

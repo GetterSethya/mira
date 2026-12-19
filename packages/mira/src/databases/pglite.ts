@@ -1,4 +1,4 @@
-import { readdirSync, realpathSync, renameSync } from "node:fs"
+﻿import { readdirSync, realpathSync, renameSync } from "node:fs"
 import { hostname } from "node:os"
 
 import { PGlite } from "@electric-sql/pglite"
@@ -28,6 +28,7 @@ import {
   PgliteConfigError,
   releasePgliteLock,
   resolvePgliteDataDir,
+  type PgliteConfigErrorReason,
   type PgliteLockHolder,
   type PgliteLockPayload,
   type ForceUnlockResult
@@ -83,37 +84,40 @@ const isPositiveSafeInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0
 
 const validate = (config: PgliteDatabaseConfig) => {
+  const fail = (message: string): never => {
+    throw PgliteConfigError.new(message, { reason: "option" })
+  }
   if (config.dataDir !== undefined && typeof config.dataDir !== "string") {
-    throw new PgliteConfigError("dataDir must be a string")
+    fail("dataDir must be a string")
   }
   if (config.username !== undefined && typeof config.username !== "string") {
-    throw new PgliteConfigError("username must be a string")
+    fail("username must be a string")
   }
   if (config.database !== undefined && typeof config.database !== "string") {
-    throw new PgliteConfigError("database must be a string")
+    fail("database must be a string")
   }
   if (config.lockTimeoutMs !== undefined && !isPositiveSafeInteger(config.lockTimeoutMs)) {
-    throw new PgliteConfigError("lockTimeoutMs must be a positive integer")
+    fail("lockTimeoutMs must be a positive integer")
   }
   if (config.pendingGraceMs !== undefined && !isPositiveSafeInteger(config.pendingGraceMs)) {
-    throw new PgliteConfigError("pendingGraceMs must be a positive integer")
+    fail("pendingGraceMs must be a positive integer")
   }
   if (config.closeTimeoutMs !== undefined && !isPositiveSafeInteger(config.closeTimeoutMs)) {
-    throw new PgliteConfigError("closeTimeoutMs must be a positive integer")
+    fail("closeTimeoutMs must be a positive integer")
   }
   if (
     config.statementTimeoutMs !== undefined &&
     (!Number.isSafeInteger(config.statementTimeoutMs) || config.statementTimeoutMs < 0)
   ) {
-    throw new PgliteConfigError("statementTimeoutMs must be zero or a positive integer")
+    fail("statementTimeoutMs must be zero or a positive integer")
   }
   if (config.instanceId !== undefined) {
     if (typeof config.instanceId !== "string") {
-      throw new PgliteConfigError("instanceId must be a string")
+      fail("instanceId must be a string")
     }
     const trimmed = config.instanceId.trim()
     if (trimmed.length === 0 || trimmed.length > 256) {
-      throw new PgliteConfigError("instanceId must be between 1 and 256 characters")
+      fail("instanceId must be between 1 and 256 characters")
     }
   }
   if (
@@ -121,13 +125,13 @@ const validate = (config: PgliteDatabaseConfig) => {
     config.recoverStaleLock !== "never" &&
     config.recoverStaleLock !== "same-instance"
   ) {
-    throw new PgliteConfigError('recoverStaleLock must be "never" or "same-instance"')
+    fail('recoverStaleLock must be "never" or "same-instance"')
   }
   if (config.allowVersionMismatch !== undefined && typeof config.allowVersionMismatch !== "boolean") {
-    throw new PgliteConfigError("allowVersionMismatch must be a boolean")
+    fail("allowVersionMismatch must be a boolean")
   }
   if (config.allowUnmarkedAdopt !== undefined && typeof config.allowUnmarkedAdopt !== "boolean") {
-    throw new PgliteConfigError("allowUnmarkedAdopt must be a boolean")
+    fail("allowUnmarkedAdopt must be a boolean")
   }
 }
 
@@ -192,8 +196,13 @@ const releaseAfterClose = (
     }
   })
 
-const failConfig = (message: string, cause?: unknown) =>
-  Effect.die(new PgliteConfigError(message, cause === undefined ? undefined : { cause }))
+const failConfig = (message: string, cause?: unknown, reason?: PgliteConfigErrorReason) =>
+  Effect.die(
+    PgliteConfigError.new(message, {
+      ...(cause === undefined ? {} : { cause }),
+      ...(reason === undefined ? {} : { reason })
+    })
+  )
 
 const prepare = (
   client: PgliteClientService,
@@ -255,7 +264,9 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
       const marker = existing.marker
       if (marker.pending === true) {
         return yield* failConfig(
-          `PGlite version marker at ${pgliteMarkerPath(dataDir)} is pending. Start the app once to finalize it, or remove the marker after confirming the directory.`
+          `PGlite version marker at ${pgliteMarkerPath(dataDir)} is pending. Start the app once to finalize it, or remove the marker after confirming the directory.`,
+          undefined,
+          "marker"
         )
       }
       const installedEngine = engineVersion ?? "unknown"
@@ -274,7 +285,9 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
       const patchDrift = compatible && installedEngine !== marker.engineVersion
       if (!compatible && config.allowVersionMismatch !== true) {
         return yield* failConfig(
-          `PGlite data directory ${dataDir} was written by ${marker.engineVersion} / PostgreSQL ${marker.postgresVersion} (PG_VERSION ${marker.pgVersion}); installed engine is ${installedEngine} / PG_VERSION ${pgVersion ?? "missing"}. Set allowVersionMismatch only for a same-major recovery.`
+          `PGlite data directory ${dataDir} was written by ${marker.engineVersion} / PostgreSQL ${marker.postgresVersion} (PG_VERSION ${marker.pgVersion}); installed engine is ${installedEngine} / PG_VERSION ${pgVersion ?? "missing"}. Set allowVersionMismatch only for a same-major recovery.`,
+          undefined,
+          "marker"
         )
       }
       if (!compatible || patchDrift) {
@@ -282,7 +295,10 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
         yield* Effect.try({
           try: () => renameSync(pgliteMarkerPath(dataDir), preserved),
           catch: (error) =>
-            new PgliteConfigError(`cannot preserve the previous PGlite marker at ${preserved}`, { cause: error })
+            PgliteConfigError.new(`cannot preserve the previous PGlite marker at ${preserved}`, {
+              reason: "marker",
+              cause: error
+            })
         }).pipe(Effect.orDie)
       }
       return {
@@ -296,14 +312,18 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
     if (existing.issue === "unparseable" || existing.issue === "unsupported-version" || existing.issue === "engine-mismatch") {
       quarantinePgliteMarker(dataDir)
       return yield* failConfig(
-        `PGlite version marker at ${pgliteMarkerPath(dataDir)} is not readable. It was moved aside; restore it or remove the directory only after confirming the data.`
+        `PGlite version marker at ${pgliteMarkerPath(dataDir)} is not readable. It was moved aside; restore it or remove the directory only after confirming the data.`,
+        undefined,
+        "marker"
       )
     }
 
     if (pgVersion !== undefined) {
       if (config.allowUnmarkedAdopt !== true) {
         return yield* failConfig(
-          `PGlite data directory ${dataDir} has PG_VERSION but no Mira marker. Set allowUnmarkedAdopt: true once to adopt an existing directory.`
+          `PGlite data directory ${dataDir} has PG_VERSION but no Mira marker. Set allowUnmarkedAdopt: true once to adopt an existing directory.`,
+          undefined,
+          "marker"
         )
       }
       return {
@@ -316,11 +336,17 @@ const preflightMarker = (dataDir: string, config: PgliteDatabaseConfig) =>
 
     const entries = yield* Effect.try({
       try: () => readdirSync(dataDir),
-      catch: (error) => new PgliteConfigError(`cannot inspect PGlite data directory ${dataDir}`, { cause: error })
+      catch: (error) =>
+        PgliteConfigError.new(`cannot inspect PGlite data directory ${dataDir}`, {
+          reason: "marker",
+          cause: error
+        })
     }).pipe(Effect.orDie)
     if (entries.length > 0) {
       return yield* failConfig(
-        `PGlite data directory ${dataDir} is not empty but has no PG_VERSION or Mira marker; refusing to initialize over unrelated files`
+        `PGlite data directory ${dataDir} is not empty but has no PG_VERSION or Mira marker; refusing to initialize over unrelated files`,
+        undefined,
+        "marker"
       )
     }
     return {
@@ -342,7 +368,9 @@ const finalizeMarker = (
     const pgVersion = readPglitePgVersion(dataDir) ?? postgresVersion
     if (markerMajor(pgVersion) !== markerMajor(postgresVersion) && config.allowVersionMismatch !== true) {
       return yield* failConfig(
-        `PGlite PG_VERSION ${pgVersion} does not match the running PostgreSQL ${postgresVersion}`
+        `PGlite PG_VERSION ${pgVersion} does not match the running PostgreSQL ${postgresVersion}`,
+        undefined,
+        "marker"
       )
     }
     yield* Effect.sync(() =>
@@ -402,7 +430,9 @@ const makeLayer = (
     const kind = filesystemKind(resolved.operationalPath)
     if (kind !== "local" && config.allowUnsafeFilesystem !== true) {
       return yield* failConfig(
-        `PGlite dataDir ${resolved.operationalPath} is on a ${kind} filesystem. Use allowUnsafeFilesystem only for development, or move the directory to a local filesystem.`
+        `PGlite dataDir ${resolved.operationalPath} is on a ${kind} filesystem. Use allowUnsafeFilesystem only for development, or move the directory to a local filesystem.`,
+        undefined,
+        "filesystem"
       )
     }
 

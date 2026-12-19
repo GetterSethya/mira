@@ -76,14 +76,17 @@ export function createSvelteTable<TData extends RowData>(options: TableOptions<T
 type MaybeThunk<T extends object> = T | (() => T | null | undefined)
 type Intersection<T extends readonly unknown[]> = (T extends [infer H, ...infer R] ? H & Intersection<R> : unknown) & {}
 
+type PropertyReader = (source: object, key: PropertyKey) => unknown
+
+const readProperty: PropertyReader = (source, key) => Reflect.get(source, key)
+
 /**
  * Lazily merges several objects (or thunks) while preserving
  * getter semantics from every source.
  *
  * Proxy-based to avoid known WebKit recursion issue.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function mergeObjects<Sources extends readonly MaybeThunk<any>[]>(
+export function mergeObjects<Sources extends readonly MaybeThunk<object>[]>(
   ...sources: Sources
 ): Intersection<{ [K in keyof Sources]: Sources[K] }> {
   const resolve = <T extends object>(src: MaybeThunk<T>): T | undefined =>
@@ -101,7 +104,7 @@ export function mergeObjects<Sources extends readonly MaybeThunk<any>[]>(
     get(_, key) {
       const src = findSourceWithKey(key)
 
-      return src?.[key as never]
+      return src === undefined ? undefined : readProperty(src, key)
     },
 
     has(_, key) {
@@ -114,7 +117,7 @@ export function mergeObjects<Sources extends readonly MaybeThunk<any>[]>(
       for (const s of sources) {
         const obj = resolve(s)
         if (obj) {
-          for (const k of Reflect.ownKeys(obj) as (string | symbol)[]) {
+          for (const k of Reflect.ownKeys(obj)) {
             all.add(k)
           }
         }
@@ -128,8 +131,7 @@ export function mergeObjects<Sources extends readonly MaybeThunk<any>[]>(
       return {
         configurable: true,
         enumerable: true,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        value: (src as any)[key],
+        value: readProperty(src, key),
         writable: true
       }
     }

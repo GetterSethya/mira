@@ -1,5 +1,5 @@
-import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
-import { Context, Data, type Effect } from "effect"
+﻿import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
+import { Context, Data, type Effect, Schema } from "effect"
 
 import type { TelemetryQuotaExceededError } from "./quota.js"
 
@@ -52,12 +52,25 @@ export interface TelemetryCapsConfig {
 }
 
 /** A cap is not a positive safe integer. Thrown during layer construction. */
-export class TelemetryCapsError extends Error {
-  readonly _tag = "TelemetryCapsError"
-
-  constructor(message: string) {
-    super(message)
-    this.name = "TelemetryCapsError"
+export class TelemetryCapsError extends Schema.TaggedError<
+  TelemetryCapsError,
+  { readonly brand: unique symbol }
+>()("TelemetryCapsError", {
+  message: Schema.String,
+  cap: Schema.optional(Schema.Literals(["logs", "spans"])),
+  received: Schema.optional(Schema.String)
+}) {
+  static new(
+    message: string,
+    details?: { readonly cap?: "logs" | "spans"; readonly received?: string }
+  ) {
+    const cap = details?.cap
+    const received = details?.received
+    return new TelemetryCapsError({
+      message,
+      ...(cap === undefined ? {} : { cap }),
+      ...(received === undefined ? {} : { received })
+    })
   }
 }
 

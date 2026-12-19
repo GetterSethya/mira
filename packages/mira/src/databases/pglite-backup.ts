@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto"
+﻿import { createHash, randomBytes } from "node:crypto"
 import {
   closeSync,
   existsSync,
@@ -263,7 +263,7 @@ const realpathParent = (path: string): string => {
     const stat = statSync(existing)
     return resolve(stat.isDirectory() ? existing : dirname(existing))
   } catch (error) {
-    throw new PgliteConfigError(`cannot resolve ${existing}`, { cause: error })
+    throw PgliteConfigError.new(`cannot resolve ${existing}`, { reason: "path", cause: error })
   }
 }
 

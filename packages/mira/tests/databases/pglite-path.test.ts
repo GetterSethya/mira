@@ -7,6 +7,7 @@ import { expect } from "vitest"
 
 import {
   parsePgliteDataDir,
+  PgliteConfigError,
   resolveExistingPgliteDataDir,
   resolvePgliteDataDir
 } from "@/databases/pglite-lock.js"
@@ -21,6 +22,15 @@ const nextDir = () => {
   return dir
 }
 
+const capturedError = (run: () => void): unknown => {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    return error
+  }
+}
+
 describe("parsePgliteDataDir", () => {
   it("parses memory forms", () => {
     expect(parsePgliteDataDir(undefined)).toEqual({ kind: "memory" })
@@ -29,9 +39,16 @@ describe("parsePgliteDataDir", () => {
   })
 
   it("rejects whitespace-only, NUL, and non-strings", () => {
-    expect(() => parsePgliteDataDir("   ")).toThrow()
-    expect(() => parsePgliteDataDir("a\0b")).toThrow()
-    expect(() => parsePgliteDataDir(42)).toThrow()
+    expect(() => parsePgliteDataDir("   ")).toThrow(PgliteConfigError)
+    expect(() => parsePgliteDataDir("a\0b")).toThrow(PgliteConfigError)
+    expect(() => parsePgliteDataDir(42)).toThrow(PgliteConfigError)
+    const error = capturedError(() => parsePgliteDataDir("   "))
+    expect(error).toBeInstanceOf(PgliteConfigError)
+    if (error instanceof PgliteConfigError) {
+      expect(error._tag).toBe("PgliteConfigError")
+      expect(error.reason).toBe("path")
+      expect(error.message).toBe("dataDir must not be whitespace-only")
+    }
   })
 
   it("rejects extended-length and UNC paths", () => {
@@ -87,8 +104,14 @@ describe("resolvePgliteDataDir", () => {
   })
 
   it("rejects a filesystem root", () => {
-    expect(() => resolvePgliteDataDir("/")).toThrow()
-    if (process.platform === "win32") expect(() => resolvePgliteDataDir("C:\\")).toThrow()
+    expect(() => resolvePgliteDataDir("/")).toThrow(PgliteConfigError)
+    if (process.platform === "win32") expect(() => resolvePgliteDataDir("C:\\")).toThrow(PgliteConfigError)
+    const error = capturedError(() => resolvePgliteDataDir("/"))
+    expect(error).toBeInstanceOf(PgliteConfigError)
+    if (error instanceof PgliteConfigError) {
+      expect(error._tag).toBe("PgliteConfigError")
+      expect(error.reason).toBe("path")
+    }
   })
 
   it("rejects a file at the data path", () => {

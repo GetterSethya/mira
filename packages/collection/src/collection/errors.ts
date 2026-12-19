@@ -1,4 +1,4 @@
-import { Data } from "effect"
+import { Data, Schema } from "effect"
 
 /**
  * Error raised when collection field validation fails.
@@ -23,3 +23,14 @@ export class ValidationError extends Data.TaggedError("ValidationError")<{
   collection: string
   issues: ReadonlyArray<string>
 }> {}
+
+/** A view collection schema does not mark `id` or `seqId` as view-only. */
+export class ViewCollectionConfigError extends Schema.TaggedError<
+  ViewCollectionConfigError,
+  { readonly brand: unique symbol }
+>()("ViewCollectionConfigError", {
+    message: Schema.String,
+    collection: Schema.String,
+    field: Schema.Literals(["id", "seqId"])
+  }
+) {}

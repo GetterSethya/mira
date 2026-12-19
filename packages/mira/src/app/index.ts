@@ -21,11 +21,22 @@
  * @see MiraBuilder — the phantom-type fluent builder
  * @see MiraApp — the assembled server
  */
-import { MiraBuilder } from "./builder.js"
-
-export const Mira = {
-  builder: () => new MiraBuilder(),
-}
+export {
+  BatchMutationConfigError,
+  BuilderOrderError,
+  BunRuntimeConfigError,
+  CorsConfigError,
+  DuplicateCronNameError,
+  DuplicateRuleBindingError,
+  EmailTemplateCollectionError,
+  IncompleteBuilderError,
+  isMiraBuilderError,
+  RateLimitPolicyConfigError,
+  SmtpTemplateConfigError,
+  UnknownRuleCollectionError
+} from "@/errors/startup.js"
+export type { MiraBuilderError } from "@/errors/startup.js"
+export type { MiraStartupError } from "@/errors/startup-union.js"
 
 export type { MigrateOptions } from "@/migrator/types.js"
 export type { MiraCacheConfig } from "@/cache/types.js"
@@ -36,8 +47,14 @@ export type {
 export type { MiraApp, ServeOptions, WebHandlerOptions } from "./app.js"
 export type { RouterFeatures } from "@/http/router.js"
 export { applyRulesToCollections, assertValidEmailTemplateCollections } from "./app.js"
+export {
+  cronNameError,
+  duplicateRuleBindingError,
+  emailTemplateCollectionError,
+  unknownRuleCollectionError
+} from "./startup.js"
+export { Mira, MiraBuilder } from "./builder.js"
 export type { MiraAppConfig } from "./builder.js"
-export { MiraBuilder } from "./builder.js"
 export type { RuleBinding } from "./define-rule.js"
 export { defineRule } from "./define-rule.js"
 export type {

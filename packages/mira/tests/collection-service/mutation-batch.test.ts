@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, it } from "@effect/vitest"
 import { AuthCollection, BaseCollection, Field } from "@gettersethya/mira-client"
-import type { AnyCollectionDef } from "@gettersethya/mira-client"
+import type { AnyCollectionDef, StartupCheck } from "@gettersethya/mira-client"
 import {
   Cause,
   Clock,
@@ -50,8 +50,11 @@ import {
   probeStrategyName,
   probeTransactionAlive,
   resolveBatchMutationConfig,
-  resolveBatchOperationConfig
+  resolveBatchMutationConfigResult,
+  resolveBatchOperationConfig,
+  resolveBatchOperationConfigResult
 } from "@/collection-service/mutation-batcher.js"
+import { BatchMutationConfigError } from "@/errors/startup.js"
 import type { CollectionError } from "@/collection-service/errors.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
@@ -595,6 +598,141 @@ describe("resolveBatchMutationConfig", () => {
       expect(resolveBatchMutationConfig({ update: { enabled: false } }).update).toBeNull()
     })
   )
+})
+
+const expectBatchConfigError = <A>(
+  check: StartupCheck<A, BatchMutationConfigError>,
+  expected: {
+    readonly field:
+      | "windowMs"
+      | "maxBatchSize"
+      | "maxQueueSize"
+      | "maxQueueBytes"
+      | "submitTimeoutMs"
+    readonly reason: "integer-below-minimum" | "finite-below-zero" | "timeout-mismatch"
+    readonly received: string
+    readonly operation?: "create" | "update" | "delete"
+  }
+) => {
+  expect(check.ok).toBe(false)
+  if (check.ok) return
+  expect(check.error).toBeInstanceOf(BatchMutationConfigError)
+  expect(check.error._tag).toBe("BatchMutationConfigError")
+  expect(check.error.field).toBe(expected.field)
+  expect(check.error.reason).toBe(expected.reason)
+  expect(check.error.received).toBe(expected.received)
+  expect(check.error.operation).toBe(expected.operation)
+}
+
+describe("batch mutation config errors", () => {
+  it.effect("maps every invalid operation field to structured details", () =>
+    Effect.sync(() => {
+      expectBatchConfigError(resolveBatchOperationConfigResult({ enabled: true, windowMs: -1 }), {
+        field: "windowMs",
+        reason: "finite-below-zero",
+        received: "-1"
+      })
+      expectBatchConfigError(
+        resolveBatchOperationConfigResult({ enabled: true, maxBatchSize: 0 }),
+        { field: "maxBatchSize", reason: "integer-below-minimum", received: "0" }
+      )
+      expectBatchConfigError(
+        resolveBatchOperationConfigResult({ enabled: true, maxQueueSize: 0 }),
+        { field: "maxQueueSize", reason: "integer-below-minimum", received: "0" }
+      )
+      expectBatchConfigError(
+        resolveBatchOperationConfigResult({ enabled: true, maxQueueBytes: 0 }),
+        { field: "maxQueueBytes", reason: "integer-below-minimum", received: "0" }
+      )
+      expectBatchConfigError(
+        resolveBatchOperationConfigResult({ enabled: true, submitTimeoutMs: 0 }),
+        { field: "submitTimeoutMs", reason: "integer-below-minimum", received: "0" }
+      )
+      expectBatchConfigError(
+        resolveBatchOperationConfigResult({ enabled: true, maxBatchSize: 1.5 }),
+        { field: "maxBatchSize", reason: "integer-below-minimum", received: "1.5" }
+      )
+    })
+  )
+
+  it.effect("validates global windowMs first, then create, update, delete order", () =>
+    Effect.sync(() => {
+      expectBatchConfigError(resolveBatchMutationConfigResult({ windowMs: -1 }), {
+        field: "windowMs",
+        reason: "finite-below-zero",
+        received: "-1"
+      })
+      expectBatchConfigError(
+        resolveBatchMutationConfigResult({
+          create: { maxBatchSize: 0 },
+          update: { maxQueueSize: 0 }
+        }),
+        {
+          field: "maxBatchSize",
+          operation: "create",
+          reason: "integer-below-minimum",
+          received: "0"
+        }
+      )
+      expectBatchConfigError(
+        resolveBatchMutationConfigResult({
+          update: { maxQueueSize: 0 },
+          delete: { maxQueueBytes: 0 }
+        }),
+        {
+          field: "maxQueueSize",
+          operation: "update",
+          reason: "integer-below-minimum",
+          received: "0"
+        }
+      )
+      expectBatchConfigError(
+        resolveBatchMutationConfigResult({ delete: { submitTimeoutMs: 0 } }),
+        {
+          field: "submitTimeoutMs",
+          operation: "delete",
+          reason: "integer-below-minimum",
+          received: "0"
+        }
+      )
+    })
+  )
+
+  it.effect("pairs timeout details with enabled operation names", () =>
+    Effect.sync(() => {
+      expectBatchConfigError(
+        resolveBatchMutationConfigResult({
+          create: { submitTimeoutMs: 1000 },
+          update: { submitTimeoutMs: 2000 }
+        }),
+        {
+          field: "submitTimeoutMs",
+          reason: "timeout-mismatch",
+          received: "create=1000, update=2000"
+        }
+      )
+      expectBatchConfigError(
+        resolveBatchMutationConfigResult({
+          update: { submitTimeoutMs: 1000 },
+          delete: { submitTimeoutMs: 2000 }
+        }),
+        {
+          field: "submitTimeoutMs",
+          reason: "timeout-mismatch",
+          received: "update=1000, delete=2000"
+        }
+      )
+    })
+  )
+
+  it("throws the tagged error from synchronous resolvers", () => {
+    expect(() => resolveBatchOperationConfig({ enabled: true, maxQueueSize: 0 })).toThrow(
+      BatchMutationConfigError
+    )
+    expect(() =>
+      resolveBatchMutationConfig({ create: { submitTimeoutMs: 1 }, update: { submitTimeoutMs: 2 } })
+    ).toThrow(BatchMutationConfigError)
+  })
 })
 
 // ---------------------------------------------------------------------------

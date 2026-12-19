@@ -28,7 +28,7 @@ import {
   storedSchemaProbeRules,
   userRules,
   Users
-} from "@/collections.js"
+} from "./collections.js"
 
 interface VerificationSchema {
   readonly collections: ReadonlyArray<AnyCollectionDef>

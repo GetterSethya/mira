@@ -120,6 +120,54 @@ describe("LibsqlDatabase preset", () => {
     expect(() => LibsqlDatabase({ url: "file:./x.db", syncInterval: 1 })).toThrow(/syncInterval/)
   })
 
+  it("tags invalid options with settings and redacts URLs", () => {
+    const cases: Array<{
+      readonly run: () => unknown
+      readonly setting: "url" | "authToken" | "syncUrl" | "syncInterval" | "synchronous"
+    }> = [
+      { run: () => LibsqlDatabase({ url: "postgres://user:topsecret@host/db" }), setting: "url" },
+      {
+        run: () => LibsqlDatabase({ url: "http://127.0.0.1:1", synchronous: "NORMAL" }),
+        setting: "synchronous"
+      },
+      {
+        run: () => LibsqlDatabase({ url: "file:./x.db", authToken: Redacted.make("token") }),
+        setting: "authToken"
+      },
+      {
+        run: () =>
+          LibsqlDatabase({
+            url: "http://127.0.0.1:1",
+            syncUrl: "postgres://user:topsecret@host/db"
+          }),
+        setting: "syncUrl"
+      },
+      {
+        run: () => LibsqlDatabase({ url: ":memory:", syncUrl: "libsql://example" }),
+        setting: "syncUrl"
+      },
+      {
+        run: () => LibsqlDatabase({ url: "file:./x.db", syncInterval: 1 }),
+        setting: "syncInterval"
+      }
+    ]
+    for (const entry of cases) {
+      let captured: unknown
+      try {
+        entry.run()
+      } catch (error) {
+        captured = error
+      }
+      expect(captured).toBeInstanceOf(LibsqlConfigError)
+      if (captured instanceof LibsqlConfigError) {
+        expect(captured._tag).toBe("LibsqlConfigError")
+        expect(captured.setting).toBe(entry.setting)
+        expect(captured.message).not.toContain("topsecret")
+        expect(captured.message).not.toContain("postgres://")
+      }
+    }
+  })
+
   it.effect("applies the local pragma set and disables foreign keys", () => {
     const dir = tempDir("mira-libsql-pragmas-")
     const filename = join(dir, "app.db")

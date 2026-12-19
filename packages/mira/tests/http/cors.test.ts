@@ -14,9 +14,15 @@ import { AppConfig } from "@/config/index.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
+import { CorsConfigError } from "@/errors/startup.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import type { CorsConfig } from "@/http/cors.js"
-import { defaultCorsConfig, makeCorsMiddleware } from "@/http/cors.js"
+import {
+  assertValidCorsConfig,
+  corsConfigError,
+  defaultCorsConfig,
+  makeCorsMiddleware
+} from "@/http/cors.js"
 import { makeCollectionRouter } from "@/http/router.js"
 import { rateLimitTestLayer } from "@tests/_rate-limit.js"
 import { RepositoryLive } from "@/repository/repository.js"
@@ -274,33 +280,67 @@ describe("CORS middleware", () => {
 })
 
 describe("makeCorsMiddleware validation", () => {
-  it("wildcard origin with credentials throws", () => {
+  it("wildcard origin with credentials throws CorsConfigError", () => {
+    expect(() => makeCorsMiddleware({ allowedOrigins: ["*"], credentials: true })).toThrow(
+      CorsConfigError
+    )
     expect(() => makeCorsMiddleware({ allowedOrigins: ["*"], credentials: true })).toThrow(
       "credentials: true requires explicit allowedOrigins"
     )
+    const check = corsConfigError({ allowedOrigins: ["*"], credentials: true })
+    expect(check.ok).toBe(false)
+    if (!check.ok) {
+      expect(check.error).toBeInstanceOf(CorsConfigError)
+      expect(check.error._tag).toBe("CorsConfigError")
+      expect(check.error.origin).toBe("wildcard")
+    }
   })
 
-  it("omitted origins with credentials throws", () => {
+  it("omitted origins with credentials throws CorsConfigError", () => {
+    expect(() => assertValidCorsConfig({ credentials: true })).toThrow(CorsConfigError)
     expect(() => makeCorsMiddleware({ credentials: true })).toThrow(
       "credentials: true requires explicit allowedOrigins"
     )
+    const check = corsConfigError({ credentials: true })
+    expect(check.ok).toBe(false)
+    if (!check.ok) {
+      expect(check.error).toBeInstanceOf(CorsConfigError)
+      expect(check.error.origin).toBe("omitted")
+    }
   })
 
-  it("empty origins with credentials throws", () => {
-    expect(() => makeCorsMiddleware({ allowedOrigins: [], credentials: true })).toThrow(
-      "credentials: true requires explicit allowedOrigins"
-    )
+  it("empty origins with credentials throws CorsConfigError", () => {
+    expect(() =>
+      makeCorsMiddleware({ allowedOrigins: [], credentials: true })
+    ).toThrow(CorsConfigError)
+    expect(() =>
+      makeCorsMiddleware({ allowedOrigins: [], credentials: true })
+    ).toThrow("credentials: true requires explicit allowedOrigins")
+    const check = corsConfigError({ allowedOrigins: [], credentials: true })
+    expect(check.ok).toBe(false)
+    if (!check.ok) {
+      expect(check.error).toBeInstanceOf(CorsConfigError)
+      expect(check.error.origin).toBe("empty")
+    }
   })
 
   it("explicit origin with credentials does not throw", () => {
     expect(() =>
       makeCorsMiddleware({ allowedOrigins: ["http://localhost:3000"], credentials: true })
     ).not.toThrow()
+    expect(corsConfigError({ allowedOrigins: ["http://localhost:3000"], credentials: true })).toEqual({
+      ok: true,
+      value: undefined
+    })
   })
 
   it("predicate origin with credentials does not throw", () => {
     expect(() =>
       makeCorsMiddleware({ allowedOrigins: () => true, credentials: true })
     ).not.toThrow()
+    expect(corsConfigError({ allowedOrigins: () => true, credentials: true })).toEqual({
+      ok: true,
+      value: undefined
+    })
   })
 })

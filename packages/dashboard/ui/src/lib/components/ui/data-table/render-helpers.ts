@@ -9,7 +9,7 @@ import type { Component, ComponentProps, Snippet } from "svelte";
  *
  * @example
  * ```svelte
- * {@const result = content(context as any)}
+ * {@const result = renderTemplate({ template: content, context })}
  * {#if result instanceof RenderComponentConfig}
  *   {@const { component: Component, props } = result}
  *   <Component {...props} />
@@ -36,7 +36,7 @@ export class RenderComponentConfig<TComponent extends Component> {
  *
  * @example
  * ```svelte
- * {@const result = content(context as any)}
+ * {@const result = renderTemplate({ template: content, context })}
  * {#if result instanceof RenderSnippetConfig}
  *   {@const { snippet, params } = result}
  *   {@render snippet(params)}
@@ -50,6 +50,25 @@ export class RenderSnippetConfig<TProps> {
 		this.snippet = snippet;
 		this.params = params;
 	}
+}
+
+type ColumnTemplate = (context: never) => unknown;
+
+export type RenderTemplateInput = {
+	template: ColumnTemplate;
+	context: unknown;
+};
+
+/**
+ * Invokes a column definition template with its header or cell context.
+ *
+ * The template and its context are correlated at the call site, but the
+ * generic `FlexRender` component cannot express that correlation to the
+ * type checker, so this narrow boundary performs the call and returns the
+ * rendered value.
+ */
+export function renderTemplate(input: RenderTemplateInput): unknown {
+	return Reflect.apply(input.template, undefined, [input.context]);
 }
 
 /**
@@ -75,8 +94,7 @@ export class RenderSnippetConfig<TProps> {
  * @see {@link https://tanstack.com/table/latest/docs/guide/column-defs}
  */
 export function renderComponent<
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	T extends Component<any>,
+	T extends Component,
 	Props extends ComponentProps<T>,
 >(component: T, props: Props = {} as Props) {
 	return new RenderComponentConfig(component, props);

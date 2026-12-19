@@ -1,5 +1,8 @@
 import { HttpMiddleware } from "effect/http"
 
+import type { StartupCheck } from "@/errors/startup.js"
+import { CorsConfigError, runStartupCheck } from "@/errors/startup.js"
+
 /**
  * CORS configuration for the Mira HTTP server.
  *
@@ -83,23 +86,54 @@ export const defaultCorsConfig: CorsConfig = {
   exposedHeaders: ["Retry-After"]
 }
 
+const CORS_CREDENTIALS_MESSAGE =
+  "Invalid CORS config: credentials: true requires explicit allowedOrigins. " +
+  'Browsers reject Access-Control-Allow-Origin: "*" with credentials; ' +
+  "list the allowed origins explicitly or use a predicate."
+
+/**
+ * Pure CORS validation. Rejects `credentials: true` combined with a wildcard
+ * origin (omitted, empty, or containing `"*"`). A predicate origin cannot be
+ * inspected statically and is always allowed because it echoes only origins it
+ * accepts.
+ */
+export function corsConfigError(
+  config: CorsConfig
+): StartupCheck<undefined, CorsConfigError> {
+  if (config.credentials !== true) return { ok: true, value: undefined }
+  const origins = config.allowedOrigins
+  if (typeof origins === "function") return { ok: true, value: undefined }
+  if (origins === undefined) {
+    return {
+      ok: false,
+      error: new CorsConfigError({ message: CORS_CREDENTIALS_MESSAGE, origin: "omitted" })
+    }
+  }
+  if (origins.length === 0) {
+    return {
+      ok: false,
+      error: new CorsConfigError({ message: CORS_CREDENTIALS_MESSAGE, origin: "empty" })
+    }
+  }
+  if (origins.includes("*")) {
+    return {
+      ok: false,
+      error: new CorsConfigError({ message: CORS_CREDENTIALS_MESSAGE, origin: "wildcard" })
+    }
+  }
+  return { ok: true, value: undefined }
+}
+
 /**
  * Rejects CORS configurations that browsers refuse to honor: `credentials`
  * combined with a wildcard origin (omitted, empty, or containing `"*"`).
  * A predicate origin check cannot be inspected statically and is always
- * allowed — it echoes only origins it accepts, which is safe.
+ * allowed, it echoes only origins it accepts, which is safe.
  *
- * @throws If the config combines `credentials: true` with a wildcard origin.
+ * @throws {CorsConfigError} If the config combines `credentials: true` with a wildcard origin.
  */
 export function assertValidCorsConfig(config: CorsConfig) {
-  if (config.credentials !== true) return
-  const origins = config.allowedOrigins
-  if (origins === undefined || (Array.isArray(origins) && (origins.length === 0 || origins.includes("*")))) {
-    throw new Error(
-      "Invalid CORS config: credentials: true requires explicit allowedOrigins. " +
-        'Browsers reject Access-Control-Allow-Origin: "*" with credentials — list the allowed origins explicitly or use a predicate.'
-    )
-  }
+  runStartupCheck(corsConfigError(config))
 }
 
 /**

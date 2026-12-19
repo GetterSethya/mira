@@ -5,7 +5,6 @@ import { join } from "node:path"
 
 import { SMTPServer } from "smtp-server"
 import { Cause, Context, Data, Effect, Layer, Result, Schema, Stream } from "effect"
-import type { Scope } from "effect"
 import { SqlClient } from "effect/sql"
 import {
   AppConfig,
@@ -174,14 +173,7 @@ const request = (path: string, init?: RequestInit) =>
 
 const die = (message: string): Effect.Effect<never> => Effect.die(new Error(message))
 
-// The built layer is closed at runtime, but the plugin graph widens RIn to
-// `any`, so pin the closed run type before building it. MiraPlugin's layer type
-// is outside this package, so the narrowing can only happen at this boundary.
-// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion, typescript/consistent-type-assertions -- built layer is closed at runtime; any comes from the plugin layer type
-const builtAppLayer = app.buildLayer({ port, maxPortAttempts: 5 })
-type BuiltAppLayer = typeof builtAppLayer
-const appLayer = builtAppLayer as Layer.Layer<Layer.Success<BuiltAppLayer>, Layer.Error<BuiltAppLayer>, Scope.Scope>
-// oxlint-enable effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion, typescript/consistent-type-assertions
+const appLayer = app.buildLayer({ port, maxPortAttempts: 5 })
 
 const program = Effect.gen(function* () {
   const context = yield* Layer.build(appLayer)

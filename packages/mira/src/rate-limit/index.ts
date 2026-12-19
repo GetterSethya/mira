@@ -11,6 +11,7 @@ export {
   makeInMemoryRateLimiter
 } from "./memory.js"
 export {
+  authRateLimitPolicyError,
   assertValidAuthRateLimitPolicies,
   assertValidEmailRateLimitPolicies,
   AuthRateLimitConfig,
@@ -18,6 +19,7 @@ export {
   defaultEmailRateLimitPolicies,
   EmailRateLimitConfig,
   emailPurposeClass,
+  emailRateLimitPolicyError,
   LOGIN_REQUEST_COOLDOWN_MS,
   REQUEST_COOLDOWN_MS
 } from "./policies.js"

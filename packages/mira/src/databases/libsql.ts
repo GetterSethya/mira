@@ -1,6 +1,6 @@
-import { LibsqlClient } from "@effect/sql-libsql"
+﻿import { LibsqlClient } from "@effect/sql-libsql"
 import type { Redacted } from "effect"
-import { Layer } from "effect"
+import { Layer, Schema } from "effect"
 
 import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
 import { withSqlitePragmas } from "@/databases/pragmas.js"
@@ -8,13 +8,32 @@ import type { SqliteSynchronousMode } from "@/databases/pragmas.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { libsqlConnectionMode, libsqlDialect } from "@/dialect/dialect-libsql.js"
 
-/** An invalid libSQL preset configuration. Thrown before a layer is built. */
-export class LibsqlConfigError extends Error {
-  readonly _tag = "LibsqlConfigError"
+export type LibsqlConfigSetting =
+  | "url"
+  | "authToken"
+  | "syncUrl"
+  | "syncInterval"
+  | "synchronous"
 
-  constructor(message: string) {
-    super(message)
-    this.name = "LibsqlConfigError"
+/** An invalid libSQL preset configuration. Thrown before a layer is built. */
+export class LibsqlConfigError extends Schema.TaggedError<
+  LibsqlConfigError,
+  { readonly brand: unique symbol }
+>()("LibsqlConfigError", {
+  message: Schema.String,
+  setting: Schema.optional(
+    Schema.Literals(["url", "authToken", "syncUrl", "syncInterval", "synchronous"])
+  )
+}) {
+  static new(
+    message: string,
+    options?: { readonly setting?: LibsqlConfigSetting; readonly cause?: unknown }
+  ) {
+    const setting = options?.setting
+    return new LibsqlConfigError({
+      message,
+      ...(setting === undefined ? {} : { setting })
+    })
   }
 }
 
@@ -49,38 +68,43 @@ const requireRemoteSyncUrl = (syncUrl: string) => {
   try {
     mode = libsqlConnectionMode(syncUrl)
   } catch {
-    throw new LibsqlConfigError(
-      `syncUrl "${syncUrl}" must use libsql:, http:, https:, ws:, or wss:.`
-    )
+    throw LibsqlConfigError.new("syncUrl must use libsql:, http:, https:, ws:, or wss:.", {
+      setting: "syncUrl"
+    })
   }
   if (mode !== "remote") {
-    throw new LibsqlConfigError(
-      `syncUrl "${syncUrl}" must be a remote libSQL URL, not a local file.`
-    )
+    throw LibsqlConfigError.new("syncUrl must be a remote libSQL URL, not a local file.", {
+      setting: "syncUrl"
+    })
   }
 }
 
 const validate = (config: LibsqlDatabaseConfig, mode: ReturnType<typeof libsqlConnectionMode>) => {
   if (mode === "remote" && config.synchronous !== undefined) {
-    throw new LibsqlConfigError(
-      "synchronous is a local SQLite pragma and cannot be applied to a remote libSQL URL."
+    throw LibsqlConfigError.new(
+      "synchronous is a local SQLite pragma and cannot be applied to a remote libSQL URL.",
+      { setting: "synchronous" }
     )
   }
   if (mode === "remote" && config.syncUrl !== undefined) {
-    throw new LibsqlConfigError(
-      "syncUrl creates an embedded replica and requires a local file: URL."
+    throw LibsqlConfigError.new(
+      "syncUrl creates an embedded replica and requires a local file: URL.",
+      { setting: "syncUrl" }
     )
   }
   if (mode === "local" && config.authToken !== undefined && config.syncUrl === undefined) {
-    throw new LibsqlConfigError(
-      "authToken is only valid for a remote URL or a local file: URL with syncUrl."
+    throw LibsqlConfigError.new(
+      "authToken is only valid for a remote URL or a local file: URL with syncUrl.",
+      { setting: "authToken" }
     )
   }
   if (config.url === ":memory:" && config.syncUrl !== undefined) {
-    throw new LibsqlConfigError("An in-memory libSQL database cannot be an embedded replica.")
+    throw LibsqlConfigError.new("An in-memory libSQL database cannot be an embedded replica.", {
+      setting: "syncUrl"
+    })
   }
   if (config.syncInterval !== undefined && config.syncUrl === undefined) {
-    throw new LibsqlConfigError("syncInterval requires syncUrl.")
+    throw LibsqlConfigError.new("syncInterval requires syncUrl.", { setting: "syncInterval" })
   }
   if (config.syncUrl !== undefined) requireRemoteSyncUrl(config.syncUrl)
 }
@@ -112,9 +136,10 @@ export const LibsqlDatabase = (config: LibsqlDatabaseConfig): MiraDatabase => {
   let mode: ReturnType<typeof libsqlConnectionMode>
   try {
     mode = libsqlConnectionMode(config.url)
-  } catch (error) {
-    throw new LibsqlConfigError(
-      error instanceof Error ? error.message : `Unsupported libSQL URL "${config.url}".`
+  } catch {
+    throw LibsqlConfigError.new(
+      "Unsupported libSQL URL. Use file:, :memory:, libsql:, http:, https:, ws:, or wss:.",
+      { setting: "url" }
     )
   }
   validate(config, mode)

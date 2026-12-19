@@ -72,7 +72,9 @@ function matchesCron(hook: { crons?: ReadonlyArray<string> } | undefined, name: 
   return hook.crons.includes(name)
 }
 
-export function makeHookServiceLayer(plugins: ReadonlyArray<MiraPlugin<unknown>>) {
+export function makeHookServiceLayer<RouteR, CronR>(
+  plugins: ReadonlyArray<MiraPlugin<RouteR, CronR>>
+) {
   return Layer.succeed(HookService, {
     runRecordCreate: (ctx: RecordHookContext) =>
       Effect.gen(function* () {

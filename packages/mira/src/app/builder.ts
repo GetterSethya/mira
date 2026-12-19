@@ -7,6 +7,7 @@ import type { CronDef } from "@/cron/types.js"
 import type { EmailTemplatesConfig } from "@/email/templates.js"
 import type { CorsConfig } from "@/http/cors.js"
 import { assertValidCorsConfig, defaultCorsConfig } from "@/http/cors.js"
+import { BuilderOrderError, IncompleteBuilderError, runStartupCheck } from "@/errors/startup.js"
 import { NoopEmail } from "@/email/noop.js"
 import type { MigrateOptions } from "@/migrator/types.js"
 import type { MiraSchemaCompilerConfig } from "@/schema-compiler/index.js"
@@ -14,6 +15,8 @@ import { ConsoleTelemetryLayer } from "@/telemetry/index-core.js"
 
 import { MiraApp } from "./app.js"
 import type { RuleBinding } from "./define-rule.js"
+import type { PluginCronServices } from "./plugin.js"
+import { duplicateRuleBindingError } from "./startup.js"
 import type {
   CorePlatformServices,
   DatabaseServices,
@@ -24,6 +27,10 @@ import type {
   MiraStorage,
   PlatformServices
 } from "./types.js"
+
+export const Mira = {
+  builder: () => new MiraBuilder()
+}
 
 /**
  * Configuration object for `MiraApp`. Constructed by `MiraBuilder` after all
@@ -44,8 +51,7 @@ export interface MiraAppConfig<
   email: MiraEmail
   collections: ReadonlyArray<AnyCollectionDef>
   rules?: ReadonlyArray<RuleBinding>
-  // oxlint-disable-next-line typescript/no-explicit-any
-  crons: ReadonlyArray<CronDef<any>>
+  crons: ReadonlyArray<CronDef<PluginCronServices<Telemetry>>>
   telemetry: Layer.Layer<Telemetry, never, CorePlatformServices | DatabaseServices>
   cors: CorsConfig
   migrations?: MigrateOptions
@@ -56,7 +62,6 @@ export interface MiraAppConfig<
   schemaCompiler?: MiraSchemaCompilerConfig
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any
 function isMiraAppConfig<Telemetry, PlatformR, StorageR extends PlatformR>(
   config: Partial<MiraAppConfig<Telemetry, PlatformR, StorageR>>
 ): config is MiraAppConfig<Telemetry, PlatformR, StorageR> {
@@ -140,7 +145,11 @@ export class MiraBuilder<
   platform<P>(p: MiraPlatform<P>): MiraBuilder<Has | "platform", R, Telemetry, P, never> {
     const { storage: storageBeforePlatform, ...rest } = this.#config
     if (storageBeforePlatform !== undefined) {
-      throw new Error("Call .platform() before .storage().")
+      throw new BuilderOrderError({
+        message: "Call .platform() before .storage().",
+        method: "platform",
+        blockedBy: "storage"
+      })
     }
     return new MiraBuilder<Has | "platform", R, Telemetry, P, never>({ ...rest, platform: p })
   }
@@ -335,13 +344,7 @@ export class MiraBuilder<
    * @returns A new builder (same phantom type — rules is optional)
    */
   rules(r: ReadonlyArray<RuleBinding>): MiraBuilder<Has, R, Telemetry, PlatformR, StorageR> {
-    const seen = new Set<string>()
-    for (const rb of r) {
-      if (seen.has(rb.collectionName)) {
-        throw new Error(`Duplicate rule binding for collection "${rb.collectionName}". Each collection may have at most one RuleBinding.`)
-      }
-      seen.add(rb.collectionName)
-    }
+    runStartupCheck(duplicateRuleBindingError(r))
     return new MiraBuilder({ ...this.#config, rules: r })
   }
 
@@ -352,7 +355,9 @@ export class MiraBuilder<
    * @param c - Array of CronDef objects with name, schedule, and handler
    * @returns A new builder (same phantom type — crons is optional)
    */
-  crons<R2>(c: ReadonlyArray<CronDef<R2>>): MiraBuilder<Has, R | R2, Telemetry, PlatformR, StorageR> {
+  crons<R2 extends PluginCronServices<Telemetry>>(
+    c: ReadonlyArray<CronDef<R2>>
+  ): MiraBuilder<Has | "crons", R | R2, Telemetry, PlatformR, StorageR> {
     return new MiraBuilder({ ...this.#config, crons: c })
   }
 
@@ -366,9 +371,11 @@ export class MiraBuilder<
    * @returns A new builder with "telemetry" added to the phantom type
    */
   telemetry<T2>(
+    this: "crons" extends Has ? never : MiraBuilder<Has, R, Telemetry, PlatformR, StorageR>,
     l: Layer.Layer<T2, never, CorePlatformServices | DatabaseServices>
   ): MiraBuilder<Has | "telemetry", R, T2, PlatformR, StorageR> {
-    return new MiraBuilder({ ...this.#config, telemetry: l })
+    const { crons: _omitted, ...rest } = this.#config
+    return new MiraBuilder({ ...rest, telemetry: l })
   }
 
   /**
@@ -426,7 +433,15 @@ export class MiraBuilder<
   ): MiraApp<R, Telemetry, PlatformR, StorageR> {
     const config = this._getPartialConfig()
     if (!isMiraAppConfig<Telemetry, PlatformR, StorageR>(config)) {
-      throw new Error("build() called on incomplete builder")
+      const missing: Array<string> = []
+      if (config.platform === undefined) missing.push("platform")
+      if (config.database === undefined) missing.push("database")
+      if (config.storage === undefined) missing.push("storage")
+      if (config.collections === undefined) missing.push("collections")
+      throw new IncompleteBuilderError({
+        message: "build() called on incomplete builder",
+        missing
+      })
     }
     return new MiraApp<R, Telemetry, PlatformR, StorageR>({
       platform: config.platform,

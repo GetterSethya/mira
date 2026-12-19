@@ -5,7 +5,8 @@ import type { WebHandlerOptions } from "@/app/app.js"
 import type { BrowserAppDescriptor } from "@/app/types.js"
 import type { FileStorageError } from "@/storage/storage.js"
 
-import { applyRulesToCollections, Mira } from "@/app/index.js"
+import { applyRulesToCollections } from "@/app/app.js"
+import { Mira } from "@/app/builder.js"
 import type { MigrateOptions } from "@/migrator/types.js"
 import { BrowserPlatform } from "@/platforms/browser.js"
 import {

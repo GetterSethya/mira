@@ -1,4 +1,4 @@
-import {
+﻿import {
   closeSync,
   constants,
   copyFileSync,
@@ -33,6 +33,14 @@ export type PgliteLockReason =
   | "live"
   | "in-process"
   | "liveness-unverified"
+
+export type PgliteConfigErrorReason =
+  | "option"
+  | "path"
+  | "filesystem"
+  | "marker"
+  | "lock"
+  | "unclassified"
 
 export type FilesystemKind = "local" | "network" | "unknown"
 
@@ -98,52 +106,92 @@ export interface ResolvedPgliteDataDir {
   readonly lockPath: string
 }
 
-export class PgliteConfigError extends Error {
-  readonly _tag = "PgliteConfigError"
+const PgliteLockReasonSchema = Schema.Literals([
+  "different-instance",
+  "data-dir-mismatch",
+  "boot-id-mismatch",
+  "pidns-mismatch",
+  "start-time-mismatch",
+  "live",
+  "in-process",
+  "liveness-unverified"
+])
 
-  constructor(message: string, options?: { readonly cause?: unknown }) {
-    super(message, options)
-    this.name = "PgliteConfigError"
+export const PgliteLockHolderSchema = Schema.Struct({
+  pid: Schema.Finite,
+  host: Schema.String,
+  instanceId: Schema.String,
+  acquiredAt: Schema.String,
+  pidStartTime: Schema.optional(Schema.String),
+  bootId: Schema.optional(Schema.String),
+  pidns: Schema.optional(Schema.String)
+})
+
+export class PgliteConfigError extends Schema.TaggedError<
+  PgliteConfigError,
+  { readonly brand: unique symbol }
+>()("PgliteConfigError", {
+  message: Schema.String,
+  reason: Schema.Literals(["option", "path", "filesystem", "marker", "lock", "unclassified"])
+}) {
+  static new(
+    message: string,
+    options?: { readonly reason?: PgliteConfigErrorReason; readonly cause?: unknown }
+  ) {
+    return new PgliteConfigError({
+      message,
+      reason: options?.reason ?? "unclassified"
+    })
   }
 }
 
-export class PgliteDataDirLockedError extends Error {
-  readonly _tag = "PgliteDataDirLockedError"
-  readonly lockPath: string
-  readonly holder: PgliteLockHolder
-  readonly pid: number
-  readonly host: string
-  readonly instanceId: string
-  readonly acquiredAt: string
-  readonly reason: PgliteLockReason
-  readonly unlockCommand: string | null
-
-  constructor(
+export class PgliteDataDirLockedError extends Schema.TaggedError<
+  PgliteDataDirLockedError,
+  { readonly brand: unique symbol }
+>()("PgliteDataDirLockedError", {
+  message: Schema.String,
+  lockPath: Schema.String,
+  holder: PgliteLockHolderSchema,
+  pid: Schema.Finite,
+  host: Schema.String,
+  instanceId: Schema.String,
+  acquiredAt: Schema.String,
+  reason: PgliteLockReasonSchema,
+  unlockCommand: Schema.NullOr(Schema.String)
+}) {
+  static new(
     lockPath: string,
     holder: PgliteLockHolder,
     reason: PgliteLockReason,
     dataDir: string
   ) {
     const unlockCommand = reason === "in-process" ? null : `mira-pglite-unlock "${dataDir}" --force`
-    super(
-      [
+    return new PgliteDataDirLockedError({
+      message: [
         `PGlite data directory is locked: ${lockPath}`,
         `holder: pid=${holder.pid} host=${holder.host} instance=${holder.instanceId} acquired=${holder.acquiredAt}`,
         `reason: ${reason}`,
         unlockCommand === null
           ? "This process already holds the directory. Build one PgliteDatabase layer per dataDir and share the context."
           : `Recover with: ${unlockCommand}`
-      ].join("\n")
-    )
-    this.name = "PgliteDataDirLockedError"
-    this.lockPath = lockPath
-    this.holder = holder
-    this.pid = holder.pid
-    this.host = holder.host
-    this.instanceId = holder.instanceId
-    this.acquiredAt = holder.acquiredAt
-    this.reason = reason
-    this.unlockCommand = unlockCommand
+      ].join("\n"),
+      lockPath,
+      holder: {
+        pid: holder.pid,
+        host: holder.host,
+        instanceId: holder.instanceId,
+        acquiredAt: holder.acquiredAt,
+        ...(holder.pidStartTime === undefined ? {} : { pidStartTime: holder.pidStartTime }),
+        ...(holder.bootId === undefined ? {} : { bootId: holder.bootId }),
+        ...(holder.pidns === undefined ? {} : { pidns: holder.pidns })
+      },
+      pid: holder.pid,
+      host: holder.host,
+      instanceId: holder.instanceId,
+      acquiredAt: holder.acquiredAt,
+      reason,
+      unlockCommand
+    })
   }
 }
 
@@ -263,7 +311,9 @@ export const isProcessAlive = (pid: number): boolean => {
     const code = errorCode(error)
     if (code === "ESRCH") return false
     if (code === "EPERM") return true
-    throw new PgliteConfigError(`cannot probe pid ${pid}: ${code ?? "unknown error"}`)
+    throw PgliteConfigError.new(`cannot probe pid ${pid}: ${code ?? "unknown error"}`, {
+      reason: "lock"
+    })
   }
 }
 
@@ -329,51 +379,72 @@ export const isSameFilesystem = (dataDev: number, parentDev: number) => dataDev 
 export const parsePgliteDataDir = (input: unknown): ParsePgliteDataDirResult => {
   if (input === undefined) return { kind: "memory" }
   if (typeof input !== "string") {
-    throw new PgliteConfigError("dataDir must be a string")
+    throw PgliteConfigError.new("dataDir must be a string", { reason: "path" })
   }
   if (input === "" || input === "memory://") return { kind: "memory" }
   if (input.trim().length === 0) {
-    throw new PgliteConfigError("dataDir must not be whitespace-only")
+    throw PgliteConfigError.new("dataDir must not be whitespace-only", { reason: "path" })
   }
   if (input.includes("\0")) {
-    throw new PgliteConfigError("dataDir must not contain a NUL byte")
+    throw PgliteConfigError.new("dataDir must not contain a NUL byte", { reason: "path" })
   }
   if (input.startsWith("\\\\?\\")) {
-    throw new PgliteConfigError("dataDir must not use the \\\\?\\ prefix; use a bare path")
+    throw PgliteConfigError.new("dataDir must not use the \\\\?\\ prefix; use a bare path", {
+      reason: "path"
+    })
   }
   if (input.startsWith("\\\\")) {
-    throw new PgliteConfigError("dataDir must not be a UNC path; use a local bare path")
+    throw PgliteConfigError.new("dataDir must not be a UNC path; use a local bare path", {
+      reason: "path"
+    })
   }
   if (/^[A-Za-z]:[\\/]/.test(input)) {
     return { kind: "file", path: input }
   }
   if (/^[A-Za-z]:(?![\\/])/.test(input)) {
-    throw new PgliteConfigError("dataDir must use an absolute drive path such as C:\\mira")
+    throw PgliteConfigError.new("dataDir must use an absolute drive path such as C:\\mira", {
+      reason: "path"
+    })
   }
   if (input.startsWith("file://")) {
     if (process.platform === "win32") {
-      throw new PgliteConfigError("file:// is not supported on Windows; use a bare path")
+      throw PgliteConfigError.new("file:// is not supported on Windows; use a bare path", {
+        reason: "path"
+      })
     }
     if (/^file:\/\/localhost(?:[:/]|$)/i.test(input)) {
-      throw new PgliteConfigError("file:// URLs with a host are not supported")
+      throw PgliteConfigError.new("file:// URLs with a host are not supported", {
+        reason: "path"
+      })
     }
     let url: URL
     try {
       url = new URL(input)
     } catch (error) {
-      throw new PgliteConfigError("dataDir is not a valid file URL", { cause: error })
+      throw PgliteConfigError.new("dataDir is not a valid file URL", {
+        reason: "path",
+        cause: error
+      })
     }
     if (url.hostname !== "") {
-      throw new PgliteConfigError("file:// URLs with a host are not supported")
+      throw PgliteConfigError.new("file:// URLs with a host are not supported", {
+        reason: "path"
+      })
     }
     try {
       return { kind: "file", path: decodeURIComponent(url.pathname) }
     } catch (error) {
-      throw new PgliteConfigError("dataDir has malformed percent encoding", { cause: error })
+      throw PgliteConfigError.new("dataDir has malformed percent encoding", {
+        reason: "path",
+        cause: error
+      })
     }
   }
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(input)) {
-    throw new PgliteConfigError(`unsupported dataDir scheme in ${input}; browser storage is deferred to #32`)
+    throw PgliteConfigError.new(
+      `unsupported dataDir scheme in ${input}; browser storage is deferred to #32`,
+      { reason: "path" }
+    )
   }
   return { kind: "file", path: input }
 }
@@ -389,26 +460,31 @@ const trimTrailingSeparators = (value: string) => {
 const resolveFileDataDir = (input: string, create: boolean): ResolvedPgliteDataDir => {
   const candidate = trimTrailingSeparators(input)
   if (candidate === parsePath(candidate).root) {
-    throw new PgliteConfigError(
-      `dataDir must not be a filesystem root: ${candidate}. A lock at the volume root would block unrelated work.`
+    throw PgliteConfigError.new(
+      `dataDir must not be a filesystem root: ${candidate}. A lock at the volume root would block unrelated work.`,
+      { reason: "path" }
     )
   }
   if (create) {
     try {
       mkdirSync(candidate, { recursive: true, mode: 0o700 })
     } catch (error) {
-      throw new PgliteConfigError(`cannot create PGlite data directory at ${candidate}`, {
+      throw PgliteConfigError.new(`cannot create PGlite data directory at ${candidate}`, {
+        reason: "path",
         cause: error
       })
     }
   } else {
     try {
       if (!statSync(candidate).isDirectory()) {
-        throw new PgliteConfigError(`${candidate} is not a directory`)
+        throw PgliteConfigError.new(`${candidate} is not a directory`, { reason: "path" })
       }
     } catch (error) {
       if (error instanceof PgliteConfigError) throw error
-      throw new PgliteConfigError(`no PGlite data directory at ${candidate}`, { cause: error })
+      throw PgliteConfigError.new(`no PGlite data directory at ${candidate}`, {
+        reason: "path",
+        cause: error
+      })
     }
   }
 
@@ -416,7 +492,8 @@ const resolveFileDataDir = (input: string, create: boolean): ResolvedPgliteDataD
   try {
     real = realpathSync.native(candidate)
   } catch (error) {
-    throw new PgliteConfigError(`cannot resolve PGlite data directory at ${candidate}`, {
+    throw PgliteConfigError.new(`cannot resolve PGlite data directory at ${candidate}`, {
+      reason: "path",
       cause: error
     })
   }
@@ -426,13 +503,15 @@ const resolveFileDataDir = (input: string, create: boolean): ResolvedPgliteDataD
     const dataDev = statSync(real).dev
     const parentDev = statSync(parent).dev
     if (!isSameFilesystem(dataDev, parentDev)) {
-      throw new PgliteConfigError(
-        `PGlite data directory ${real} is on a different filesystem from its parent ${parent}; the sibling lock would be outside the mounted volume. Mount the volume at a parent and use a subdirectory.`
+      throw PgliteConfigError.new(
+        `PGlite data directory ${real} is on a different filesystem from its parent ${parent}; the sibling lock would be outside the mounted volume. Mount the volume at a parent and use a subdirectory.`,
+        { reason: "path" }
       )
     }
   } catch (error) {
     if (error instanceof PgliteConfigError) throw error
-    throw new PgliteConfigError(`cannot inspect PGlite data directory at ${real}`, {
+    throw PgliteConfigError.new(`cannot inspect PGlite data directory at ${real}`, {
+      reason: "path",
       cause: error
     })
   }
@@ -455,12 +534,15 @@ export const resolveExistingPgliteDataDir = (input: string): ResolvedPgliteDataD
 export const resolvePgliteLockKey = (input: string): ResolvedPgliteDataDir => {
   const parsed = parsePgliteDataDir(input)
   if (parsed.kind !== "file") {
-    throw new PgliteConfigError("cannot lock an in-memory PGlite data directory")
+    throw PgliteConfigError.new("cannot lock an in-memory PGlite data directory", {
+      reason: "path"
+    })
   }
   const candidate = trimTrailingSeparators(parsed.path)
   if (candidate === parsePath(candidate).root) {
-    throw new PgliteConfigError(
-      `dataDir must not be a filesystem root: ${candidate}. A lock at the volume root would block unrelated work.`
+    throw PgliteConfigError.new(
+      `dataDir must not be a filesystem root: ${candidate}. A lock at the volume root would block unrelated work.`,
+      { reason: "path" }
     )
   }
   const parent = dirname(candidate)
@@ -468,7 +550,8 @@ export const resolvePgliteLockKey = (input: string): ResolvedPgliteDataDir => {
   try {
     realParent = realpathSync.native(parent)
   } catch (error) {
-    throw new PgliteConfigError(`cannot resolve the parent of PGlite data directory ${candidate}`, {
+    throw PgliteConfigError.new(`cannot resolve the parent of PGlite data directory ${candidate}`, {
+      reason: "path",
       cause: error
     })
   }
@@ -535,8 +618,9 @@ const writeLock = (lockPath: string, holder: PgliteLockPayload) => {
   fsyncParent(lockPath)
   const read = readPgliteLock(lockPath)
   if (read.status !== "holder" || read.holder.token !== holder.token) {
-    throw new PgliteConfigError(
-      `PGlite lock at ${lockPath} changed after creation; leaving the file in place`
+    throw PgliteConfigError.new(
+      `PGlite lock at ${lockPath} changed after creation; leaving the file in place`,
+      { reason: "lock" }
     )
   }
 }
@@ -659,7 +743,8 @@ const withClaim = <A>(
     mkdirSync(claimPath, { mode: 0o700 })
   } catch (error) {
     if (errorCode(error) !== "EEXIST") {
-      throw new PgliteConfigError(`cannot create PGlite lock claim at ${claimPath}`, {
+      throw PgliteConfigError.new(`cannot create PGlite lock claim at ${claimPath}`, {
+        reason: "lock",
         cause: error
       })
     }
@@ -767,7 +852,10 @@ export const tryAcquirePgliteLock = (
   } catch (error) {
     if (errorCode(error) !== "EEXIST") {
       if (error instanceof PgliteConfigError) throw error
-      throw new PgliteConfigError(`cannot create PGlite lock at ${lockPath}`, { cause: error })
+      throw PgliteConfigError.new(`cannot create PGlite lock at ${lockPath}`, {
+        reason: "lock",
+        cause: error
+      })
     }
   }
 
@@ -799,20 +887,22 @@ export const acquirePgliteLockEffect = (
       if (attempt._tag === "acquired") return attempt.holder
       if (attempt._tag === "locked") {
         return yield* Effect.die(
-          new PgliteDataDirLockedError(lockPath, toHolder(attempt.holder), attempt.reason, lockKey)
+          PgliteDataDirLockedError.new(lockPath, toHolder(attempt.holder), attempt.reason, lockKey)
         )
       }
       if (attempt._tag === "unparseable") {
         return yield* Effect.die(
-          new PgliteConfigError(
-            `PGlite lock at ${lockPath} is unreadable after ${attempt.ageMs}ms; run "mira-pglite-unlock "${lockKey}" --force" only after confirming no writer is active`
+          PgliteConfigError.new(
+            `PGlite lock at ${lockPath} is unreadable after ${attempt.ageMs}ms; run "mira-pglite-unlock "${lockKey}" --force" only after confirming no writer is active`,
+            { reason: "lock" }
           )
         )
       }
       if (Date.now() >= deadline) {
         return yield* Effect.die(
-          new PgliteConfigError(
-            `timed out after ${options.lockTimeoutMs}ms waiting for PGlite lock at ${lockPath}; run "mira-pglite-unlock "${lockKey}" --force" only after confirming no writer is active`
+          PgliteConfigError.new(
+            `timed out after ${options.lockTimeoutMs}ms waiting for PGlite lock at ${lockPath}; run "mira-pglite-unlock "${lockKey}" --force" only after confirming no writer is active`,
+            { reason: "lock" }
           )
         )
       }
@@ -891,7 +981,7 @@ const liveHolderError = (
   holder: PgliteLockHolder,
   reason: PgliteLockReason,
   dataDir: string
-) => new PgliteDataDirLockedError(lockPath, holder, reason, dataDir)
+) => PgliteDataDirLockedError.new(lockPath, holder, reason, dataDir)
 
 export const forceUnlockPglite = (
   dataDir: string,
@@ -900,13 +990,14 @@ export const forceUnlockPglite = (
   const resolved = resolveExistingPgliteDataDir(dataDir)
   const read = readPgliteLock(resolved.lockPath)
   if (read.status === "missing") {
-    throw new PgliteConfigError(`no PGlite lock at ${resolved.lockPath}`)
+    throw PgliteConfigError.new(`no PGlite lock at ${resolved.lockPath}`, { reason: "lock" })
   }
 
   if (read.status === "unparseable") {
     if (options?.force !== true) {
-      throw new PgliteConfigError(
-        `PGlite lock at ${resolved.lockPath} is unreadable; pass --force only after confirming no writer is active`
+      throw PgliteConfigError.new(
+        `PGlite lock at ${resolved.lockPath} is unreadable; pass --force only after confirming no writer is active`,
+        { reason: "lock" }
       )
     }
     const outcome = withClaim(resolved.lockPath, Date.now, DEFAULT_CLAIM_STALE_MS, () => {
@@ -915,7 +1006,10 @@ export const forceUnlockPglite = (
       return quarantine
     })
     if (!outcome.ok) {
-      throw new PgliteConfigError(`another PGlite lock operation is in progress at ${resolved.lockPath}`)
+      throw PgliteConfigError.new(
+        `another PGlite lock operation is in progress at ${resolved.lockPath}`,
+        { reason: "lock" }
+      )
     }
     return { lockPath: resolved.lockPath, movedTo: outcome.value, holder: null }
   }
@@ -951,8 +1045,9 @@ export const forceUnlockPglite = (
     return quarantine
   })
   if (!outcome.ok || outcome.value === undefined) {
-    throw new PgliteConfigError(
-      `could not move the PGlite lock at ${resolved.lockPath}; another operation changed it`
+    throw PgliteConfigError.new(
+      `could not move the PGlite lock at ${resolved.lockPath}; another operation changed it`,
+      { reason: "lock" }
     )
   }
   return { lockPath: resolved.lockPath, movedTo: outcome.value, holder }

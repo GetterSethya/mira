@@ -33,6 +33,12 @@ export const LoginOtpSchema = Schema.Struct({ code: otpCode })
 
 export const TestEmailSchema = Schema.Struct({ to: Schema.optional(email) })
 
-export function formatFieldErrors(errors: any[]): string {
-  return errors.map((e) => e.message).join(", ")
+function fieldErrorMessage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined
+  const message = "message" in error ? error.message : undefined
+  return typeof message === "string" ? message : undefined
+}
+
+export function formatFieldErrors(errors: ReadonlyArray<unknown>): string {
+  return errors.map(fieldErrorMessage).join(", ")
 }

@@ -12,6 +12,15 @@ import {
 
 const goodUrl = Redacted.make("mysql://mira:secret@127.0.0.1:3306/mira")
 
+const capturedError = (run: () => void): unknown => {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    return error
+  }
+}
+
 describe("MysqlDatabase", () => {
   it("parses the URL into the non-URL driver options", () => {
     const options = mysqlPoolOptions({
@@ -59,6 +68,36 @@ describe("MysqlDatabase", () => {
     expect(() =>
       mysqlPoolOptions({ url: goodUrl, maxConnections: 0 })
     ).toThrow(MysqlConfigError)
+  })
+
+  it("tags invalid options with settings and redacts URLs", () => {
+    const badUrl = capturedError(() =>
+      mysqlPoolOptions({ url: Redacted.make("mysql://user:topsecret@host:%zz/db") })
+    )
+    expect(badUrl).toBeInstanceOf(MysqlConfigError)
+    if (badUrl instanceof MysqlConfigError) {
+      expect(badUrl._tag).toBe("MysqlConfigError")
+      expect(badUrl.setting).toBe("url")
+      expect(badUrl.message).not.toContain("topsecret")
+      expect(badUrl.message).not.toContain("mysql://")
+    }
+    const badScheme = capturedError(() =>
+      mysqlPoolOptions({ url: Redacted.make("postgres://user:topsecret@host/db") })
+    )
+    expect(badScheme).toBeInstanceOf(MysqlConfigError)
+    if (badScheme instanceof MysqlConfigError) {
+      expect(badScheme.setting).toBe("url")
+      expect(badScheme.message).not.toContain("topsecret")
+    }
+    const badMax = capturedError(() =>
+      mysqlPoolOptions({ url: goodUrl, maxConnections: 0 })
+    )
+    expect(badMax).toBeInstanceOf(MysqlConfigError)
+    if (badMax instanceof MysqlConfigError) {
+      expect(badMax._tag).toBe("MysqlConfigError")
+      expect(badMax.setting).toBe("maxConnections")
+      expect(badMax.message).toBe("maxConnections must be a positive integer")
+    }
   })
 
   it("parses an IPv6 host", () => {

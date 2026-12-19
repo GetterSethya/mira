@@ -17,7 +17,7 @@ export { AuthCollection } from "./auth.js"
 export type { BaseCollectionBuilder } from "./base.js"
 export { BaseCollection } from "./base.js"
 export { Bytes } from "./bytes.js"
-export { ValidationError } from "./errors.js"
+export { ValidationError, ViewCollectionConfigError } from "./errors.js"
 export { Field } from "./field.js"
 export { Index } from "./index-builder.js"
 export type {
@@ -56,6 +56,8 @@ export type {
   WithExpand,
   WithSelect
 } from "./infer.js"
+export type { StartupCheck } from "./startup-check.js"
+export { failStartupCheck, runStartupCheck } from "./startup-check.js"
 export type { AnyCollectionDef, CollectionSchema, FieldDef, FieldsMap, LiteralTextConstraintKind } from "./types.js"
 export type { ViewCollectionBuilder } from "./view.js"
-export { ViewCollection } from "./view.js"
+export { viewCollectionConfigError, ViewCollection } from "./view.js"

@@ -6,7 +6,10 @@ import type { SqlClient } from "effect/sql"
 import type { CollectionService } from "@/collection-service/collection-service.js"
 import type { BatchMutationStats } from "@/collection-service/mutation-batcher.js"
 import type { AppConfig } from "@/config/index.js"
+import type { CronService } from "@/cron/cron-service.js"
 import type { Dialect } from "@/dialect/dialect.js"
+import type { RateLimitKeySecret, RateLimiter } from "@/rate-limit/types.js"
+import type { FileStorage } from "@/storage/storage.js"
 import type { CronDef } from "@/cron/types.js"
 import type {
   CronContext,
@@ -98,7 +101,25 @@ export type PluginRouteServices =
   | BatchMutationStats
   | SqlClient.SqlClient
 
-export interface MiraPlugin<R = never> {
+/**
+ * Cron handler services available to plugins: the stable plugin route base,
+ * the app's configured telemetry services, and fixed app services.
+ */
+export type PluginCronServices<Telemetry> =
+  | PluginRouteServices
+  | Telemetry
+  | FileStorage
+  | RateLimiter
+  | RateLimitKeySecret
+
+/** Services available to plugin routes, including the app's platform and cron services. */
+export type PluginRuntimeServices<PlatformR, StorageR, Telemetry> =
+  | PluginCronServices<Telemetry>
+  | PlatformR
+  | StorageR
+  | CronService
+
+export interface MiraPlugin<RouteR = never, CronR = never> {
   readonly onBootstrap?: () => Effect.Effect<void, never, AppConfig | CollectionService>
   readonly onServe?: () => Effect.Effect<void, never, never>
   readonly onTerminate?: () => Effect.Effect<void, never, never>
@@ -130,7 +151,7 @@ export interface MiraPlugin<R = never> {
   readonly onEmailSent?: EmailObserverHook<EmailSentHookContext>
   readonly onEmailError?: EmailObserverHook<EmailErrorHookContext>
 
-  readonly crons?: ReadonlyArray<CronDef<R>>
+  readonly crons?: ReadonlyArray<CronDef<CronR>>
   readonly onCronStart?: CronHook<CronContext>
   readonly onCronExecute?: CronHook<CronContext>
   readonly onCronFinished?: CronObserverHook<CronFinishedContext>
@@ -145,8 +166,8 @@ export interface MiraPlugin<R = never> {
    * collection set at build time.
    */
   readonly routes?:
-    | ReadonlyArray<HttpRouter.Route<never, R>>
-    | ((collections: ReadonlyArray<AnyCollectionDef>) => ReadonlyArray<HttpRouter.Route<never, R>>)
+    | ReadonlyArray<HttpRouter.Route<never, RouteR>>
+    | ((collections: ReadonlyArray<AnyCollectionDef>) => ReadonlyArray<HttpRouter.Route<never, RouteR>>)
   readonly collections?: ReadonlyArray<AnyCollectionDef>
   /**
    * Auth collections whose authenticated tokens are granted `admin: true` on the
@@ -160,23 +181,22 @@ export interface MiraPlugin<R = never> {
   readonly adminCollections?: ReadonlyArray<AnyCollectionDef>
 }
 
-interface MiraPluginInstance<R> extends MiraPlugin<R> {
+interface MiraPluginInstance<RouteR, CronR> extends MiraPlugin<RouteR, CronR> {
   readonly _tag: "MiraPlugin"
 }
 
 export const MiraPlugin = {
-  define: <R = never>(opts: MiraPlugin<R>): MiraPlugin<R> => {
-    const instance: MiraPluginInstance<R> = { _tag: "MiraPlugin", ...opts }
+  define: <RouteR = never, CronR = never>(opts: MiraPlugin<RouteR, CronR>): MiraPlugin<RouteR, CronR> => {
+    const instance: MiraPluginInstance<RouteR, CronR> = { _tag: "MiraPlugin", ...opts }
     return instance
   },
 
-  fromLayer: (layer: Layer.Layer<never, never, never>): MiraPlugin<never> => {
-    const instance: MiraPluginInstance<never> = { _tag: "MiraPlugin", layer }
+  fromLayer: (layer: Layer.Layer<never, never, never>): MiraPlugin<never, never> => {
+    const instance: MiraPluginInstance<never, never> = { _tag: "MiraPlugin", layer }
     return instance
   },
 
-  // oxlint-disable-next-line typescript/no-explicit-any
-  isMiraPlugin: (ext: unknown): ext is MiraPlugin<any> => {
+  isMiraPlugin: (ext: unknown): ext is MiraPlugin<PluginRouteServices, never> => {
     if (typeof ext !== "object" || ext === null) return false
     if (!("_tag" in ext)) return false
     return ext._tag === "MiraPlugin"

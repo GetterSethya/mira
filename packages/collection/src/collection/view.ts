@@ -1,5 +1,9 @@
+import { ViewCollectionConfigError } from "./errors.js"
 import { toJSONSchema } from "./serialize.js"
-import type { CollectionSchema, FieldDef, FieldsMap } from "./types.js"
+import type { StartupCheck } from "./startup-check.js"
+import type { AnyCollectionDef, CollectionSchema, FieldDef, FieldsMap } from "./types.js"
+
+type ViewFieldName = "id" | "seqId"
 
 type ViewFields = {
   id:    FieldDef & { viewOnly: true }
@@ -18,12 +22,55 @@ export type ViewCollectionBuilder<F extends FieldsMap> = {
   schema: CollectionSchema & { "x-collection-kind": "view" }
 }
 
+const viewFieldMessage = (name: string, field: ViewFieldName) =>
+  `ViewCollection "${name}": "${field}" must be declared with .view()`
+
+const invalidViewField = (
+  fields: Record<string, { viewOnly?: boolean }>
+): ViewFieldName | undefined => {
+  if (!fields.id || fields.id.viewOnly !== true) return "id"
+  if (!fields.seqId || fields.seqId.viewOnly !== true) return "seqId"
+  return undefined
+}
+
+/**
+ * Pure runtime check for an already serialized collection. Returns an error
+ * only when the collection is a view whose schema does not mark `id` or
+ * `seqId` with `x-view-only: true`; `id` is checked before `seqId`.
+ */
+export function viewCollectionConfigError(
+  collection: AnyCollectionDef
+): StartupCheck<undefined, ViewCollectionConfigError> {
+  if (collection.schema["x-collection-kind"] !== "view") {
+    return { ok: true, value: undefined }
+  }
+  const properties = collection.schema.properties
+  let field: ViewFieldName | undefined
+  if (properties.id?.["x-view-only"] !== true) {
+    field = "id"
+  } else if (properties.seqId?.["x-view-only"] !== true) {
+    field = "seqId"
+  }
+  if (field === undefined) return { ok: true, value: undefined }
+  return {
+    ok: false,
+    error: new ViewCollectionConfigError({
+      message: viewFieldMessage(collection.name, field),
+      collection: collection.name,
+      field
+    })
+  }
+}
+
 /** @internal Exported for testing only. */
 export function validateViewFields(name: string, fields: Record<string, { viewOnly?: boolean }>): void {
-  if (!fields.id || fields.id.viewOnly !== true)
-    throw new Error(`ViewCollection "${name}": "id" must be declared with .view()`)
-  if (!fields.seqId || fields.seqId.viewOnly !== true)
-    throw new Error(`ViewCollection "${name}": "seqId" must be declared with .view()`)
+  const field = invalidViewField(fields)
+  if (field === undefined) return
+  throw new ViewCollectionConfigError({
+    message: viewFieldMessage(name, field),
+    collection: name,
+    field
+  })
 }
 
 function makeViewBuilder<F extends ViewFields & FieldsMap>(

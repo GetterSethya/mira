@@ -39,29 +39,34 @@ import {
   defaultEmailRateLimitPolicies,
   EmailRateLimitConfig
 } from "@/rate-limit/index.js"
+import { runStartupCheck } from "@/errors/startup.js"
 import { RateLimiterLive, RateLimitKeySecretLive, SqlRateLimitStoreLive } from "@/rate-limit/sql.js"
 import { RepositoryLive } from "@/repository/repository.js"
 import { enableSchemaJit } from "@/schema-compiler/index.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/types.js"
 
 import type { MiraAppConfig } from "./builder.js"
+import { cronNameError, emailTemplateCollectionError, unknownRuleCollectionError } from "./startup.js"
 import type { BrowserAppDescriptor, CorePlatformServices, PlatformServices } from "./types.js"
 import type { RuleBinding } from "./define-rule.js"
-import type { MiraPlugin, PluginRouteServices } from "./plugin.js"
+import type {
+  MiraPlugin,
+  PluginCronServices,
+  PluginRuntimeServices
+} from "./plugin.js"
 
-type AnyCronDef = CronDef
-type AnyRoute = HttpRouter.Route<never, PluginRouteServices>
-// oxlint-disable-next-line typescript/no-explicit-any
-type AnyMiraPlugin = MiraPlugin<any>
+type AnyCronDef<Telemetry> = CronDef<PluginCronServices<Telemetry>>
+type AnyRoute<PlatformR, StorageR, Telemetry> = HttpRouter.Route<
+  never,
+  PluginRuntimeServices<PlatformR, StorageR, Telemetry>
+>
+type AnyMiraPlugin<PlatformR, StorageR, Telemetry> = MiraPlugin<
+  PluginRuntimeServices<PlatformR, StorageR, Telemetry>,
+  PluginCronServices<Telemetry>
+>
 
-function assertUniqueCronNames(defs: ReadonlyArray<AnyCronDef>) {
-  const seen = new Set<string>()
-  for (const def of defs) {
-    if (seen.has(def.name)) {
-      throw new Error(`Duplicate cron name: "${def.name}". Cron names must be globally unique.`)
-    }
-    seen.add(def.name)
-  }
+function assertUniqueCronNames<R>(defs: ReadonlyArray<CronDef<R>>) {
+  runStartupCheck(cronNameError(defs))
 }
 
 /**
@@ -73,39 +78,14 @@ export function assertValidEmailTemplateCollections(
   collections: ReadonlyArray<AnyCollectionDef>,
   config: EmailTemplatesConfig
 ) {
-  const names = Object.keys(config.collections ?? {})
-  if (names.length === 0) return
-  const byName = new Map(collections.map((c) => [c.name, c]))
-  for (const name of names) {
-    const collection = byName.get(name)
-    if (collection === undefined) {
-      throw new Error(
-        `emailTemplates.collections references unknown collection "${name}". ` +
-          `Available collections: ${[...byName.keys()].join(", ")}.`
-      )
-    }
-    if (collection.schema["x-collection-kind"] !== "auth") {
-      throw new Error(
-        `emailTemplates.collections key "${name}" is not an auth collection. ` +
-          `Email template overrides apply only to auth collections.`
-      )
-    }
-  }
+  runStartupCheck(emailTemplateCollectionError(collections, config))
 }
 
 export function applyRulesToCollections<C extends AnyCollectionDef>(
   collections: ReadonlyArray<C>,
   rules: ReadonlyArray<RuleBinding>
 ): Array<C> {
-  const collectionNames = new Set(collections.map((c) => c.name))
-  for (const rb of rules) {
-    if (!collectionNames.has(rb.collectionName)) {
-      throw new Error(
-        `RuleBinding references unknown collection "${rb.collectionName}". ` +
-          `Available collections: ${[...collectionNames].join(", ")}.`
-      )
-    }
-  }
+  runStartupCheck(unknownRuleCollectionError(collections, rules))
   const ruleMap = new Map<string, RuleMap>(rules.map((r) => [r.collectionName, r.ruleMap]))
   return collections.map((c): C => {
     const rm = ruleMap.get(c.name)
@@ -216,7 +196,7 @@ export class MiraApp<
   StorageR extends PlatformR = never
 > {
   readonly #config: MiraAppConfig<Telemetry, PlatformR, StorageR>
-  readonly #extras: Array<AnyMiraPlugin>
+  readonly #extras: Array<AnyMiraPlugin<PlatformR, StorageR, Telemetry>>
   constructor(config: MiraAppConfig<Telemetry, PlatformR, StorageR>) {
     this.#config = config
     this.#extras = []
@@ -229,7 +209,7 @@ export class MiraApp<
   }
 
   /** @internal for tests only */
-  _getExtras(): ReadonlyArray<AnyMiraPlugin> {
+  _getExtras(): ReadonlyArray<AnyMiraPlugin<PlatformR, StorageR, Telemetry>> {
     return this.#extras
   }
 
@@ -249,7 +229,7 @@ export class MiraApp<
    * @example
    * app.extend(MiraDashboard).serve()
    */
-  extend(plugin: AnyMiraPlugin): MiraApp<R, Telemetry, PlatformR, StorageR> {
+  extend(plugin: AnyMiraPlugin<PlatformR, StorageR, Telemetry>): MiraApp<R, Telemetry, PlatformR, StorageR> {
     this.#extras.push(plugin)
     return this
   }
@@ -312,11 +292,11 @@ export class MiraApp<
     return [...byName.values()]
   }
 
-  #getAllPlugins(): ReadonlyArray<AnyMiraPlugin> {
+  #getAllPlugins(): ReadonlyArray<AnyMiraPlugin<PlatformR, StorageR, Telemetry>> {
     return this.#extras
   }
 
-  #getAllCrons(): ReadonlyArray<AnyCronDef> {
+  #getAllCrons(): ReadonlyArray<AnyCronDef<Telemetry>> {
     return [...this.#config.crons, ...this.#extras.flatMap((p) => p.crons ?? [])]
   }
 
@@ -492,7 +472,7 @@ export class MiraApp<
     const allCollections = this.#getAllCollections()
     const adminCollections = this.#getAdminCollections().map((c) => c.name)
     const collectionRoutes = makeCollectionRouter(allCollections, adminCollections, routerFeatures, limits)
-    const pluginRoutes: ReadonlyArray<AnyRoute> = this.#extras.flatMap((p) =>
+    const pluginRoutes: ReadonlyArray<AnyRoute<PlatformR, StorageR, Telemetry>> = this.#extras.flatMap((p) =>
       typeof p.routes === "function" ? p.routes(allCollections) : (p.routes ?? [])
     )
     return [...collectionRoutes, ...pluginRoutes]

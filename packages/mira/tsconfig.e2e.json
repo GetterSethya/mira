@@ -8,12 +8,12 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "paths": {
-      "@gettersethya/mira/browser": ["./dist/browser/index.d.ts"],
-      "@gettersethya/mira/browser/client": ["./dist/browser/client.d.ts"],
-      "@gettersethya/mira/browser/pglite": ["./dist/browser/pglite.d.ts"],
-      "@gettersethya/mira/browser/sqlite-wasm": ["./dist/browser/sqlite-wasm.d.ts"],
+      "@gettersethya/mira/browser": ["./src/browser/index.ts"],
+      "@gettersethya/mira/browser/client": ["./src/browser/client.ts"],
+      "@gettersethya/mira/browser/pglite": ["./src/browser/pglite.ts"],
+      "@gettersethya/mira/browser/sqlite-wasm": ["./src/browser/sqlite-wasm.ts"],
       "@gettersethya/mira-client": ["../client/dist/index.d.ts"],
-      "@/*": ["./tests/browser/e2e/fixture/src/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["tests/browser/e2e"],

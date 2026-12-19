@@ -1,5 +1,4 @@
-import { Layer } from "effect"
-import { Effect, Schedule } from "effect"
+﻿import { Effect, Layer, Schedule, Schema } from "effect"
 import type { SqlClient } from "effect/sql"
 
 import type { DatabaseServices } from "@/app/types.js"
@@ -34,12 +33,15 @@ export interface TelemetryDatabase {
 }
 
 /** Dedicated telemetry was configured against storage that cannot support it. */
-export class TelemetryConfigError extends Error {
-  readonly _tag = "TelemetryConfigError"
-
-  constructor(message: string) {
-    super(message)
-    this.name = "TelemetryConfigError"
+export class TelemetryConfigError extends Schema.TaggedError<
+  TelemetryConfigError,
+  { readonly brand: unique symbol }
+>()("TelemetryConfigError", {
+  message: Schema.String,
+  mode: Schema.Literals(["dedicated"])
+}) {
+  static new(message: string, mode?: "dedicated") {
+    return new TelemetryConfigError({ message, mode: mode ?? "dedicated" })
   }
 }
 
@@ -86,7 +88,7 @@ export function makeTelemetryLayer(
     config.storage.mode === "dedicated" &&
     config.storage.database.supportsDedicatedTelemetry === false
   ) {
-    throw new TelemetryConfigError(
+    throw TelemetryConfigError.new(
       'Dedicated telemetry is not supported for file-backed PGlite. PGlite is single-writer, so a second instance on the same dataDir is unsafe. Use storage.mode "shared", a real PostgreSQL server, or a different telemetry store.'
     )
   }

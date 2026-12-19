@@ -1,5 +1,11 @@
 import { Context } from "effect"
 
+import type { StartupCheck } from "@/errors/startup.js"
+import {
+  RateLimitPolicyConfigError,
+  runStartupCheck
+} from "@/errors/startup.js"
+
 import type { RateLimitPolicy } from "./types.js"
 
 export const REQUEST_COOLDOWN_MS = 60_000
@@ -79,22 +85,47 @@ export const AuthRateLimitConfig = Context.Reference<AuthRateLimitPolicies>(
   { defaultValue: () => defaultAuthRateLimitPolicies }
 )
 
-export const assertValidAuthRateLimitPolicies = (policies: AuthRateLimitPolicies): void => {
-  for (const policy of [policies.loginIp, policies.loginRecipient]) {
-    if (policy.onStoreError !== "deny") {
-      throw new Error(
-        `Rate-limit policy "${policy.name}" is an auth policy and must use onStoreError: "deny"`
-      )
-    }
+const policyModeError = (
+  policy: RateLimitPolicy,
+  kind: "auth" | "email-request" | "email-send",
+  expected: "allow" | "deny",
+  message: string
+): StartupCheck<undefined, RateLimitPolicyConfigError> => {
+  if (policy.onStoreError === expected) return { ok: true, value: undefined }
+  return {
+    ok: false,
+    error: new RateLimitPolicyConfigError({
+      message,
+      policy: policy.name,
+      kind,
+      expected,
+      actual: policy.onStoreError
+    })
   }
 }
 
-/**
- * A request batch and a send batch must not mix store-error modes, because a
- * store failure is handled once per batch. Fail at boot instead of silently
- * disabling every request limit.
- */
-export const assertValidEmailRateLimitPolicies = (policies: EmailRateLimitPolicies): void => {
+export const authRateLimitPolicyError = (
+  policies: AuthRateLimitPolicies
+): StartupCheck<undefined, RateLimitPolicyConfigError> => {
+  for (const policy of [policies.loginIp, policies.loginRecipient]) {
+    const check = policyModeError(
+      policy,
+      "auth",
+      "deny",
+      `Rate-limit policy "${policy.name}" is an auth policy and must use onStoreError: "deny"`
+    )
+    if (!check.ok) return check
+  }
+  return { ok: true, value: undefined }
+}
+
+export const assertValidAuthRateLimitPolicies = (policies: AuthRateLimitPolicies): void => {
+  runStartupCheck(authRateLimitPolicyError(policies))
+}
+
+export const emailRateLimitPolicyError = (
+  policies: EmailRateLimitPolicies
+): StartupCheck<undefined, RateLimitPolicyConfigError> => {
   const requestPolicies = [
     policies.requestRecoveryIp,
     policies.requestLoginIp,
@@ -114,19 +145,33 @@ export const assertValidEmailRateLimitPolicies = (policies: EmailRateLimitPolici
     policies.sendRecipient
   ]
   for (const policy of requestPolicies) {
-    if (policy.onStoreError !== "allow") {
-      throw new Error(
-        `Rate-limit policy "${policy.name}" is a request policy and must use onStoreError: "allow"`
-      )
-    }
+    const check = policyModeError(
+      policy,
+      "email-request",
+      "allow",
+      `Rate-limit policy "${policy.name}" is a request policy and must use onStoreError: "allow"`
+    )
+    if (!check.ok) return check
   }
   for (const policy of sendPolicies) {
-    if (policy.onStoreError !== "deny") {
-      throw new Error(
-        `Rate-limit policy "${policy.name}" is a send policy and must use onStoreError: "deny"`
-      )
-    }
+    const check = policyModeError(
+      policy,
+      "email-send",
+      "deny",
+      `Rate-limit policy "${policy.name}" is a send policy and must use onStoreError: "deny"`
+    )
+    if (!check.ok) return check
   }
+  return { ok: true, value: undefined }
+}
+
+/**
+ * A request batch and a send batch must not mix store-error modes, because a
+ * store failure is handled once per batch. Fail at boot instead of silently
+ * disabling every request limit.
+ */
+export const assertValidEmailRateLimitPolicies = (policies: EmailRateLimitPolicies): void => {
+  runStartupCheck(emailRateLimitPolicyError(policies))
 }
 
 export type EmailPurposeClass = "recovery" | "login" | "notification"

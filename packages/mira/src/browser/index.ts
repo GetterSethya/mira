@@ -58,7 +58,7 @@ export type {
   BrowserTelemetryOptions
 } from "./app.js"
 export type { BrowserTelemetryQuery } from "./telemetry.js"
-export { Mira } from "@/app/index.js"
+export { Mira } from "@/app/builder.js"
 export type { BrowserAppDescriptor } from "@/app/types.js"
 export { browserSharedTelemetry, makeBrowserApp } from "./app.js"
 export {

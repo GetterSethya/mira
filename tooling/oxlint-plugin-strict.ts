@@ -668,6 +668,9 @@ const isRootScriptBoundary = (filename: string) =>
   !filename.includes("/apps/") &&
   !filename.includes("/tooling/")
 
+const isBenchmarkBoundary = (filename: string) =>
+  filename.includes("/apps/benchmarks/src/")
+
 const isAllowedRunPromiseBoundary = (context) => {
   const filename = typeof context.filename === "string" ? context.filename.replaceAll("\\", "/") : ""
   return (
@@ -675,6 +678,7 @@ const isAllowedRunPromiseBoundary = (context) => {
     filename.includes("packages/client/src/client/auth.ts") ||
     filename.includes("packages/mira/src/platforms/") ||
     isRootScriptBoundary(filename) ||
+    isBenchmarkBoundary(filename) ||
     (filename.includes("packages/mira/tests/") && filename.endsWith(".oracle.ts")) ||
     (filename.includes("packages/collection/tests/") && filename.endsWith(".oracle.ts"))
   )

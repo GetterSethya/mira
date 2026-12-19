@@ -7,7 +7,7 @@
  * setting, where every commit fsyncs).
  *
  * This is deliberately NOT part of the published platform benchmark
- * (`apps/landing/src/lib/benchmarks.json`) — it measures one feature, not the
+ * (`apps/landing/src/lib/benchmarks.json`) - it measures one feature, not the
  * Node-vs-Bun comparison. Run it directly:
  *
  *   pnpm --filter mira-benchmarks bulk-create:audit
@@ -23,7 +23,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 
-import { Schema } from "effect"
+import { Cause, Data, Effect, Schema } from "effect"
+
+class BenchmarkError extends Data.TaggedError("BenchmarkError")<{
+  readonly message: string
+  readonly transient: boolean
+}> {}
 
 const BenchRecordSchema = Schema.Struct({
   title: Schema.String,
@@ -56,22 +61,13 @@ const RUNS = 3
 
 const packageRoot = process.cwd()
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer()
-    server.once("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      if (address === null || typeof address === "string") {
-        server.close()
-        reject(new Error("Could not allocate a port"))
-        return
-      }
-      server.close(() => resolve(address.port))
-    })
-  })
+const errorMessage = (error: unknown) => {
+  if (error instanceof Error) return error.message
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message
+  }
+  return String(error)
+}
 
 const isTransientProbeError = (error: unknown) =>
   error instanceof TypeError ||
@@ -80,35 +76,118 @@ const isTransientProbeError = (error: unknown) =>
     "name" in error &&
     (error.name === "TimeoutError" || error.name === "AbortError"))
 
-const waitForReady = async (baseUrl: string, child: ChildProcess, logs: () => string) => {
-  const deadline = performance.now() + 30_000
-  while (performance.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`Server exited before readiness:\n${logs()}`)
-    try {
-      const response = await fetch(`${baseUrl}/__bench/ping`, { signal: AbortSignal.timeout(500) })
-      if (response.ok) {
-        await response.arrayBuffer()
-        return
-      }
-    } catch (error) {
-      if (!isTransientProbeError(error)) throw error
+const freePort = Effect.callback<number, BenchmarkError>((resume) => {
+  const server = createServer()
+  server.once("error", (error) => {
+    resume(Effect.fail(new BenchmarkError({ message: errorMessage(error), transient: false })))
+  })
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address()
+    if (address === null || typeof address === "string") {
+      server.close()
+      resume(Effect.fail(new BenchmarkError({ message: "Could not allocate a port", transient: false })))
+      return
     }
-    await sleep(5)
-  }
-  throw new Error(`Timed out waiting for ${baseUrl}:\n${logs()}`)
-}
+    server.close(() => resume(Effect.succeed(address.port)))
+  })
+})
 
-const stopServer = async (baseUrl: string, child: ChildProcess) => {
-  if (child.exitCode !== null) return
-  try {
-    await fetch(`${baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) })
-  } catch (error) {
-    if (!isTransientProbeError(error)) throw error
-  }
-  const deadline = performance.now() + 5_000
-  while (child.exitCode === null && performance.now() < deadline) await sleep(20)
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
+const probeReady = (baseUrl: string) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () => fetch(`${baseUrl}/__bench/ping`, { signal: AbortSignal.timeout(500) }),
+      catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    if (!response.ok) return false
+    yield* Effect.tryPromise({
+      try: () => response.arrayBuffer(),
+      catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    return true
+  })
+
+const waitForReady = (baseUrl: string, child: ChildProcess, logs: () => string) =>
+  Effect.gen(function* () {
+    const deadline = performance.now() + 30_000
+    while (performance.now() < deadline) {
+      if (child.exitCode !== null) {
+        return yield* new BenchmarkError({ message: `Server exited before readiness:\n${logs()}`, transient: false })
+      }
+      const ready = yield* probeReady(baseUrl).pipe(
+        Effect.catchTag("BenchmarkError", (error) => (error.transient ? Effect.succeed(false) : Effect.fail(error)))
+      )
+      if (ready) return
+      yield* Effect.sleep("5 millis")
+    }
+    return yield* new BenchmarkError({ message: `Timed out waiting for ${baseUrl}:\n${logs()}`, transient: false })
+  })
+
+const stopServer = (baseUrl: string, child: ChildProcess) =>
+  Effect.gen(function* () {
+    if (child.exitCode !== null) return
+    yield* Effect.tryPromise({
+      try: () => fetch(`${baseUrl}/__bench/exit`, { signal: AbortSignal.timeout(1_000) }),
+      catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    }).pipe(Effect.catchTag("BenchmarkError", (error) => (error.transient ? Effect.void : Effect.fail(error))))
+    const deadline = performance.now() + 5_000
+    while (child.exitCode === null && performance.now() < deadline) {
+      yield* Effect.sleep("20 millis")
+    }
+    if (child.exitCode === null) child.kill("SIGKILL")
+  })
+
+const makeTempDir = () =>
+  Effect.try({
+    try: () => mkdtempSync(join(tmpdir(), "mira-bulk-create-")),
+    catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: false })
+  })
+
+const removeTempDir = (dir: string) =>
+  Effect.try({
+    try: () => rmSync(dir, { recursive: true, force: true }),
+    catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: false })
+  }).pipe(
+    Effect.catchTag("BenchmarkError", (error) =>
+      Effect.sync(() => {
+        console.warn(`audit temp cleanup failed: ${error.message}`)
+      })
+    )
+  )
+
+const stopServerSafely = (baseUrl: string, child: ChildProcess) =>
+  stopServer(baseUrl, child).pipe(
+    Effect.catchTag("BenchmarkError", (error) =>
+      Effect.sync(() => {
+        console.warn(`server stop failed: ${error.message}`)
+      })
+    )
+  )
+
+const spawnBenchmarkServer = (dir: string, port: number) =>
+  Effect.try({
+    try: () => {
+      const child = spawn(process.execPath, ["src/server-node.ts"], {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          BENCH_PLATFORM: "node",
+          BENCH_PORT: String(port),
+          BENCH_DB: join(dir, "bench.sqlite"),
+          BENCH_UPLOADS: join(dir, "uploads"),
+          BENCH_SYNCHRONOUS: "FULL"
+        },
+        stdio: ["ignore", "pipe", "pipe"]
+      })
+      let output = ""
+      const append = (value: Buffer) => {
+        output = `${output}${value.toString()}`.slice(-8_000)
+      }
+      child.stdout?.on("data", append)
+      child.stderr?.on("data", append)
+      return { child, logs: () => output }
+    },
+    catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: false })
+  })
 
 const makeRecords = (prefix: string) =>
   Array.from({ length: BATCH }, (_, i) => ({
@@ -117,94 +196,97 @@ const makeRecords = (prefix: string) =>
     published: false
   }))
 
-const postJson = async (url: string, body: RequestBody) => {
-  const started = performance.now()
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: encodeRequestBody(body)
+const postJson = (url: string, body: RequestBody) =>
+  Effect.gen(function* () {
+    const started = performance.now()
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeRequestBody(body)
+        }),
+      catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    yield* Effect.tryPromise({
+      try: () => response.arrayBuffer(),
+      catch: (error) => new BenchmarkError({ message: errorMessage(error), transient: isTransientProbeError(error) })
+    })
+    if (!response.ok) {
+      return yield* new BenchmarkError({
+        message: `POST ${url} failed with ${response.status}`,
+        transient: false
+      })
+    }
+    return performance.now() - started
   })
-  await response.arrayBuffer()
-  if (!response.ok) throw new Error(`POST ${url} failed with ${response.status}`)
-  return performance.now() - started
-}
 
 const mean = (values: ReadonlyArray<number>) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-const main = async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mira-bulk-create-"))
-  const port = await freePort()
-  const baseUrl = `http://127.0.0.1:${port}`
+const main = Effect.gen(function* () {
+  const dir = yield* makeTempDir()
+  return yield* Effect.gen(function* () {
+    const port = yield* freePort
+    const baseUrl = `http://127.0.0.1:${port}`
+    const server = yield* spawnBenchmarkServer(dir, port)
+    const child = server.child
+    return yield* Effect.gen(function* () {
+      yield* waitForReady(baseUrl, child, server.logs)
 
-  const child = spawn(process.execPath, ["src/server.ts"], {
-    cwd: packageRoot,
-    env: {
-      ...process.env,
-      BENCH_PLATFORM: "node",
-      BENCH_PORT: String(port),
-      BENCH_DB: join(dir, "bench.sqlite"),
-      BENCH_UPLOADS: join(dir, "uploads"),
-      BENCH_SYNCHRONOUS: "FULL"
-    },
-    stdio: ["ignore", "pipe", "pipe"]
-  })
+      // Warm up both paths so the first-request JIT/statement cache is not measured.
+      yield* postJson(`${baseUrl}/api/collections/posts`, { title: "warmup", body: "x", published: false })
+      yield* postJson(`${baseUrl}/api/collections/posts/bulk`, {
+        records: [{ title: "warmup-bulk", body: "x", published: false }]
+      })
 
-  let output = ""
-  const append = (value: Buffer) => {
-    output = `${output}${value.toString()}`.slice(-8_000)
-  }
-  child.stdout?.on("data", append)
-  child.stderr?.on("data", append)
+      const individual: Array<number> = []
+      const bulk: Array<number> = []
+      const recordsPerRun: Array<{ individual: number; bulk: number }> = []
 
-  try {
-    await waitForReady(baseUrl, child, () => output)
+      for (let run = 0; run < RUNS; run += 1) {
+        const individualRecords = makeRecords(`single-${run}`)
+        const individualStart = performance.now()
+        for (const record of individualRecords) {
+          yield* postJson(`${baseUrl}/api/collections/posts`, record)
+        }
+        const individualMs = performance.now() - individualStart
+        individual.push(individualMs)
 
-    // Warm up both paths so the first-request JIT/statement cache is not measured.
-    await postJson(`${baseUrl}/api/collections/posts`, { title: "warmup", body: "x", published: false })
-    await postJson(`${baseUrl}/api/collections/posts/bulk`, {
-      records: [{ title: "warmup-bulk", body: "x", published: false }]
-    })
-
-    const individual: Array<number> = []
-    const bulk: Array<number> = []
-    const recordsPerRun: Array<{ individual: number; bulk: number }> = []
-
-    for (let run = 0; run < RUNS; run += 1) {
-      const individualRecords = makeRecords(`single-${run}`)
-      const individualStart = performance.now()
-      for (const record of individualRecords) {
-        await postJson(`${baseUrl}/api/collections/posts`, record)
+        const bulkMs = yield* postJson(`${baseUrl}/api/collections/posts/bulk`, {
+          records: makeRecords(`bulk-${run}`)
+        })
+        bulk.push(bulkMs)
+        recordsPerRun.push({ individual: individualRecords.length, bulk: BATCH })
       }
-      const individualMs = performance.now() - individualStart
-      individual.push(individualMs)
 
-      const bulkMs = await postJson(`${baseUrl}/api/collections/posts/bulk`, {
-        records: makeRecords(`bulk-${run}`)
+      const individualMean = mean(individual)
+      const bulkMean = mean(bulk)
+
+      yield* Effect.sync(() => {
+        console.log(
+          encodeStats({
+            batch: BATCH,
+            runs: RUNS,
+            synchronous: "FULL",
+            recordsPerRun,
+            individualMs: individual,
+            bulkMs: bulk,
+            individualMeanMs: Number(individualMean.toFixed(1)),
+            bulkMeanMs: Number(bulkMean.toFixed(1)),
+            speedup: Number((individualMean / bulkMean).toFixed(1))
+          })
+        )
       })
-      bulk.push(bulkMs)
-      recordsPerRun.push({ individual: individualRecords.length, bulk: BATCH })
-    }
+    }).pipe(Effect.ensuring(stopServerSafely(baseUrl, child)))
+  }).pipe(Effect.ensuring(removeTempDir(dir)))
+})
 
-    const individualMean = mean(individual)
-    const bulkMean = mean(bulk)
-
-    console.log(
-      encodeStats({
-        batch: BATCH,
-        runs: RUNS,
-        synchronous: "FULL",
-        recordsPerRun,
-        individualMs: individual,
-        bulkMs: bulk,
-        individualMeanMs: Number(individualMean.toFixed(1)),
-        bulkMeanMs: Number(bulkMean.toFixed(1)),
-        speedup: Number((individualMean / bulkMean).toFixed(1))
-      })
-    )
-  } finally {
-    await stopServer(baseUrl, child)
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
-await main()
+void main.pipe(
+  Effect.catchCause((cause) =>
+    Effect.sync(() => {
+      console.error(Cause.pretty(cause))
+      process.exitCode = 1
+    })
+  ),
+  Effect.runPromise
+)

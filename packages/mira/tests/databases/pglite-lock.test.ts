@@ -10,6 +10,7 @@ import {
   forceUnlockPglite,
   isSameFilesystem,
   parseWindowsDriveType,
+  PgliteConfigError,
   readPgliteLock,
   releasePgliteLock,
   tryAcquirePgliteLock,
@@ -17,6 +18,15 @@ import {
   type PgliteLockAcquireOptions,
   type PgliteLockPayload
 } from "@/databases/pglite-lock.js"
+
+const capturedError = (run: () => void): unknown => {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    return error
+  }
+}
 
 const root = mkdtempSync(join(tmpdir(), "mira-pglite-lock-"))
 let sequence = 0
@@ -162,8 +172,13 @@ describe("PGlite lock", () => {
   it("force unlock refuses a missing lock", () => {
     const dir = nextDir()
     expect(() => forceUnlockPglite(dir)).toThrow(/no PGlite lock/)
+    const error = capturedError(() => forceUnlockPglite(dir))
+    expect(error).toBeInstanceOf(PgliteConfigError)
+    if (error instanceof PgliteConfigError) {
+      expect(error._tag).toBe("PgliteConfigError")
+      expect(error.reason).toBe("lock")
+    }
   })
-
   it("force unlock refuses the current process", () => {
     const dir = nextDir()
     const lockPath = lockFor(dir)

@@ -34,8 +34,18 @@ type AuthRuleBuilder<F extends FieldsMap> = RuleBuilder<F & AuthSystemFieldDefs>
 }
 
 type RuleMapResult = RuleMap | ViewRuleMap | BaseRuleMap
-// oxlint-disable-next-line typescript/no-explicit-any
-type AnyRuleCallback = (R: any) => any
+
+/**
+ * The builder the shared callback contract accepts. One callback type cannot be
+ * narrowed by the collection kind at the implementation boundary, so the
+ * implementation passes a single builder that satisfies all three kinds: the
+ * auth-shaped builder, because `selfId` is the only member the plain builders
+ * lack. Each public overload still narrows the builder its caller sees.
+ */
+type AnyRuleBuilder<F extends FieldsMap> =
+  AuthRuleBuilder<F> & RuleBuilder<F> & RuleBuilder<F & BaseSystemFieldDefs>
+
+type AnyRuleCallback<F extends FieldsMap> = (R: AnyRuleBuilder<F>) => RuleMapResult
 
 function collectRuleMap(result: RuleMapResult): RuleMap {
   const map: RuleMap = {}
@@ -46,6 +56,15 @@ function collectRuleMap(result: RuleMapResult): RuleMap {
   if ("delete" in result && result.delete !== undefined) map.delete = result.delete
   if ("manage" in result && result.manage !== undefined) map.manage = result.manage
   return map
+}
+
+function makeAnyRuleBuilder<F extends FieldsMap>(collectionName: string): AnyRuleBuilder<F> {
+  return {
+    ...makeRuleBuilder<F & AuthSystemFieldDefs>(),
+    selfId(): FieldOperand<string, string> {
+      return toChainable<string, string>({ kind: "authId", collection: collectionName })
+    }
+  }
 }
 
 export function defineRule<F extends FieldsMap>(
@@ -65,25 +84,8 @@ export function defineRule<F extends FieldsMap>(
 
 export function defineRule<F extends FieldsMap>(
   collection: { name: string; fields: F; schema: { "x-collection-kind": string } },
-  cb: AnyRuleCallback
+  cb: AnyRuleCallback<F>
 ): RuleBinding {
-  const kind = collection.schema["x-collection-kind"]
-
-  if (kind === "auth") {
-    const authBuilder: AuthRuleBuilder<F> = {
-      ...makeRuleBuilder<F & AuthSystemFieldDefs>(),
-      selfId(): FieldOperand<string, string> {
-        return toChainable<string, string>({ kind: "authId", collection: collection.name })
-      }
-    }
-    return { _tag: "RuleBinding", collectionName: collection.name, ruleMap: collectRuleMap(cb(authBuilder)) }
-  }
-
-  if (kind === "view") {
-    const viewBuilder = makeRuleBuilder<F>()
-    return { _tag: "RuleBinding", collectionName: collection.name, ruleMap: collectRuleMap(cb(viewBuilder)) }
-  }
-
-  const baseBuilder = makeRuleBuilder<F & BaseSystemFieldDefs>()
-  return { _tag: "RuleBinding", collectionName: collection.name, ruleMap: collectRuleMap(cb(baseBuilder)) }
+  const ruleBuilder = makeAnyRuleBuilder<F>(collection.name)
+  return { _tag: "RuleBinding", collectionName: collection.name, ruleMap: collectRuleMap(cb(ruleBuilder)) }
 }

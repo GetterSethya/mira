@@ -9,6 +9,7 @@ import { MiraBuilder } from "@/app/builder.js"
 import { defineRule } from "@/app/index.js"
 import { MiraPlugin } from "@/app/plugin.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
+import { BuilderOrderError, IncompleteBuilderError } from "@/errors/startup.js"
 import { defaultCorsConfig } from "@/http/cors.js"
 import { NodePlatform } from "@/platforms/node.js"
 import { LocalFileStorage } from "@/storage/index.js"
@@ -46,6 +47,47 @@ describe("MiraBuilder", () => {
   it("stores collections on builder", () => {
     const b = new MiraBuilder().collections(stubCollections)
     expect(b._getPartialConfig().collections).toBe(stubCollections)
+  })
+
+  it("rejects .platform() after .storage() with BuilderOrderError", () => {
+    expect(() =>
+      new MiraBuilder()
+        .storage(stubStorage)
+        .platform(stubPlatform)
+    ).toThrow(BuilderOrderError)
+    const error = (() => {
+      try {
+        new MiraBuilder().storage(stubStorage).platform(stubPlatform)
+        return undefined
+      } catch (caught) {
+        return caught
+      }
+    })()
+    expect(error).toBeInstanceOf(BuilderOrderError)
+    if (error instanceof BuilderOrderError) {
+      expect(error._tag).toBe("BuilderOrderError")
+      expect(error.method).toBe("platform")
+      expect(error.blockedBy).toBe("storage")
+      expect(error.message).toBe("Call .platform() before .storage().")
+    }
+  })
+
+  it("rejects build() on an incomplete builder with IncompleteBuilderError", () => {
+    const incomplete = new MiraBuilder().platform(stubPlatform)
+    const error = (() => {
+      try {
+        incomplete.build()
+        return undefined
+      } catch (caught) {
+        return caught
+      }
+    })()
+    expect(error).toBeInstanceOf(IncompleteBuilderError)
+    if (error instanceof IncompleteBuilderError) {
+      expect(error._tag).toBe("IncompleteBuilderError")
+      expect(error.message).toBe("build() called on incomplete builder")
+      expect(error.missing).toEqual(["database", "storage", "collections"])
+    }
   })
 
   it("build() returns MiraApp when all required steps are satisfied", () => {

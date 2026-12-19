@@ -41,11 +41,12 @@ including the per-run spread.
   compete with the request path.
 - Node runs `node:http` + `node:sqlite`; Bun runs Bun's native HTTP server + `bun:sqlite`.
 - Both servers execute TypeScript directly. Node 24 has type stripping enabled by default, so
-  the runner starts it as `node src/server.ts`; Bun uses its native loader. Node's stripping is
-  erasable-syntax only: no enums, namespaces, parameter properties or path-alias resolution
-  unless you add `--experimental-transform-types` or a loader. This server uses erasable syntax
-  and package imports, so it runs unchanged. A compiled Node bundle would be a different
-  experiment.
+  the runner starts it as `node src/server-node.ts`; Bun uses `bun run src/server-bun.ts` with
+  its native loader. Node's stripping is erasable-syntax only: no enums, namespaces, parameter
+  properties or path-alias resolution unless you add `--experimental-transform-types` or a
+  loader. The shared server uses erasable syntax and package imports, and the Node entrypoint
+  imports local modules with explicit `.ts` extensions, so both run unchanged. A compiled Node
+  bundle would be a different experiment.
 - `BENCH_NODE_LOADER=tsx pnpm benchmark:platforms` restores the old `tsx` loader for a
   tooling comparison. Node 24 has no `--strip-types` flag; the older opt-in flag is
   `--experimental-strip-types`, and the default can be disabled with

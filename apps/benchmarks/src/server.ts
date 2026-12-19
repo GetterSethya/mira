@@ -11,7 +11,8 @@ import {
   Mira,
   MiraPlugin
 } from "@gettersethya/mira"
-import { Effect, Layer, Schema } from "effect"
+import type { MiraDatabase, MiraPlatform } from "@gettersethya/mira"
+import { Data, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 
@@ -19,17 +20,17 @@ if (process.env.BENCH_STACK_TRACES === "off") {
   Error.stackTraceLimit = 0
 }
 
+class InspectorError extends Data.TaggedError("InspectorError")<{
+  readonly method: string
+  readonly cause: unknown
+}> {}
+
 const InspectorProfileResultSchema = Schema.Struct({
   profile: Schema.optional(Schema.Unknown)
 })
 
 const decodeInspectorProfileResult = Schema.decodeUnknownSync(InspectorProfileResultSchema)
 const encodeJsonValue = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-
-const platformName = process.env.BENCH_PLATFORM
-if (platformName !== "node" && platformName !== "bun") {
-  throw new Error("BENCH_PLATFORM must be node or bun")
-}
 
 const port = Number(process.env.BENCH_PORT ?? "39001")
 const dbPath = process.env.BENCH_DB ?? "./bench.sqlite"
@@ -48,17 +49,6 @@ const postsRules = defineRule(Posts, (R) => ({
   update: R.public(),
   delete: R.public()
 }))
-
-const loadPlatform = async () => {
-  if (platformName === "bun") {
-    const m = await import("@gettersethya/mira/bun")
-    return { preset: m.BunPlatform, database: m.BunSqliteDatabase }
-  }
-  const m = await import("@gettersethya/mira")
-  return { preset: m.NodePlatform, database: m.SqliteDatabase }
-}
-
-const platform = await loadPlatform()
 
 const pingRoute = HttpRouter.route("GET", "/__bench/ping", Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })))
 
@@ -138,14 +128,17 @@ const countRoute = HttpRouter.route(
 let profileSession: Session | null = null
 let heapProfiling = false
 
-function sessionPost(session: Session, method: string, params?: object) {
-  return new Promise((resolve, reject) => {
+function sessionPost(input: { readonly session: Session; readonly method: string; readonly params?: object }) {
+  return Effect.callback<unknown, InspectorError>((resume) => {
     const callback = (error: Error | null, result: unknown) => {
-      if (error !== null) reject(error)
-      else resolve(result)
+      if (error !== null) {
+        resume(Effect.fail(new InspectorError({ method: input.method, cause: error })))
+      } else {
+        resume(Effect.succeed(result))
+      }
     }
-    if (params === undefined) session.post(method, callback)
-    else session.post(method, params, callback)
+    if (input.params === undefined) input.session.post(input.method, callback)
+    else input.session.post(input.method, input.params, callback)
   })
 }
 
@@ -161,18 +154,20 @@ const profileStartRoute = HttpRouter.route(
     }
     const session = new Session()
     session.connect()
-    yield* Effect.promise(async () => {
-      await sessionPost(session, "Profiler.enable")
-      await sessionPost(session, "Profiler.start")
-      if (heap) {
-        await sessionPost(session, "HeapProfiler.enable")
-        await sessionPost(session, "HeapProfiler.startSampling", {
+    yield* sessionPost({ session, method: "Profiler.enable" })
+    yield* sessionPost({ session, method: "Profiler.start" })
+    if (heap) {
+      yield* sessionPost({ session, method: "HeapProfiler.enable" })
+      yield* sessionPost({
+        session,
+        method: "HeapProfiler.startSampling",
+        params: {
           samplingInterval: 16_384,
           includeObjectsCollectedByMajorGC: true,
           includeObjectsCollectedByMinorGC: true
-        })
-      }
-    })
+        }
+      })
+    }
     profileSession = session
     heapProfiling = heap
     return HttpServerResponse.jsonUnsafe({ ok: true, heap })
@@ -201,17 +196,16 @@ const profileStopRoute = HttpRouter.route(
     const wasHeapProfiling = heapProfiling
     profileSession = null
     heapProfiling = false
-    const profiles = yield* Effect.promise(async () => {
-      const cpu = await sessionPost(session, "Profiler.stop")
-      const heap = wasHeapProfiling ? await sessionPost(session, "HeapProfiler.stopSampling") : null
-      session.disconnect()
-      return { cpu, heap }
-    })
-    const cpuResult = decodeInspectorProfileResult(profiles.cpu)
-    yield* Effect.sync(() => writeFileSync(file, encodeJsonValue(cpuResult.profile ?? profiles.cpu)))
-    if (profiles.heap !== null && heapFile !== null) {
-      const heapResult = decodeInspectorProfileResult(profiles.heap)
-      yield* Effect.sync(() => writeFileSync(heapFile, encodeJsonValue(heapResult.profile ?? profiles.heap)))
+    const cpu = yield* sessionPost({ session, method: "Profiler.stop" })
+    const heap = wasHeapProfiling
+      ? yield* sessionPost({ session, method: "HeapProfiler.stopSampling" })
+      : null
+    session.disconnect()
+    const cpuResult = decodeInspectorProfileResult(cpu)
+    yield* Effect.sync(() => writeFileSync(file, encodeJsonValue(cpuResult.profile ?? cpu)))
+    if (heap !== null && heapFile !== null) {
+      const heapResult = decodeInspectorProfileResult(heap)
+      yield* Effect.sync(() => writeFileSync(heapFile, encodeJsonValue(heapResult.profile ?? heap)))
     }
     return HttpServerResponse.jsonUnsafe({ ok: true, file, heapFile })
   }).pipe(
@@ -224,8 +218,8 @@ const profileStopRoute = HttpRouter.route(
 const exitRoute = HttpRouter.route(
   "GET",
   "/__bench/exit",
-  Effect.sync(() => {
-    setTimeout(() => process.exit(0), 100)
+  Effect.gen(function* () {
+    yield* Effect.forkDetach(Effect.sleep(100).pipe(Effect.andThen(Effect.sync(() => process.exit(0)))))
     return HttpServerResponse.empty({ status: 204 })
   })
 )
@@ -255,29 +249,34 @@ const updateBatchEnabled = process.env.BENCH_UPDATE_BATCH === "on"
 const deleteBatchEnabled = process.env.BENCH_DELETE_BATCH === "on"
 const schemaJitEnabled = process.env.BENCH_SCHEMA_JIT === "on"
 
-Mira.builder()
-  .platform(platform.preset)
-  .database(platform.database({ filename: dbPath, synchronous }))
-  .storage(LocalFileStorage({ directory: uploads }))
-  .collections([Posts])
-  .rules([postsRules])
-  .cache({ enabled: cacheEnabled })
-  .schemaCompiler({ mode: schemaJitEnabled ? "jit" : "off" })
-  .batchMutation({
-    create: {
-      enabled: createBatchEnabled,
-      windowMs: createBatchWindowMs,
-      maxBatchSize: createBatchMax
-    },
-    ...(updateBatchEnabled ? { update: { enabled: true } } : {}),
-    ...(deleteBatchEnabled ? { delete: { enabled: true } } : {})
-  })
-  .telemetry(Layer.empty)
-  .build()
-  .extend(benchPlugin)
-  .serve({
-    port,
-    maxPortAttempts: 1,
-    disableLogger: true,
-    disableTracing: process.env.BENCH_TRACING !== "on"
-  })
+export function serveBenchmark(input: {
+  readonly preset: MiraPlatform
+  readonly database: (config: { filename: string; synchronous?: "FULL" | "NORMAL" | "OFF" }) => MiraDatabase
+}) {
+  Mira.builder()
+    .platform(input.preset)
+    .database(input.database({ filename: dbPath, synchronous }))
+    .storage(LocalFileStorage({ directory: uploads }))
+    .collections([Posts])
+    .rules([postsRules])
+    .cache({ enabled: cacheEnabled })
+    .schemaCompiler({ mode: schemaJitEnabled ? "jit" : "off" })
+    .batchMutation({
+      create: {
+        enabled: createBatchEnabled,
+        windowMs: createBatchWindowMs,
+        maxBatchSize: createBatchMax
+      },
+      ...(updateBatchEnabled ? { update: { enabled: true } } : {}),
+      ...(deleteBatchEnabled ? { delete: { enabled: true } } : {})
+    })
+    .telemetry(Layer.empty)
+    .build()
+    .extend(benchPlugin)
+    .serve({
+      port,
+      maxPortAttempts: 1,
+      disableLogger: true,
+      disableTracing: process.env.BENCH_TRACING !== "on"
+    })
+}

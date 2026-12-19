@@ -4,6 +4,10 @@ export * from "@gettersethya/mira-client"
 // App builder
 export * from "./app/index.js"
 
+// Startup error union and classifier
+export type { MiraBootError } from "./errors/startup-union.js"
+export { isMiraStartupError, MiraStartupErrorSchema } from "./errors/startup-union.js"
+
 // Schema compiler (Effect JIT)
 export type { MiraSchemaCompilerConfig } from "./schema-compiler/index.js"
 export { enableSchemaJit, isSchemaJitEnabled } from "./schema-compiler/index.js"

@@ -3,6 +3,8 @@ import { Effect, Layer } from "effect"
 
 import type { MiraPlatform } from "@/app/types.js"
 import { BunCryptoLayer } from "@/crypto/bun.js"
+import type { StartupCheck } from "@/errors/startup.js"
+import { BunRuntimeConfigError, runStartupCheck } from "@/errors/startup.js"
 import { BunAuthServiceLayer } from "@/http/auth-bun.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { BunHttpServerFactoryLayer } from "@/http/server-factory-bun.js"
@@ -18,19 +20,29 @@ const bunVersion = (): string | undefined => {
   return typeof version === "string" ? version : undefined
 }
 
+export function bunRuntimeConfigError(
+  version: string | undefined
+): StartupCheck<undefined, BunRuntimeConfigError> {
+  if (version === undefined || isSupportedBunVersion(version)) {
+    return { ok: true, value: undefined }
+  }
+  return {
+    ok: false,
+    error: new BunRuntimeConfigError({
+      message: `Mira's Bun platform requires Bun >= ${MINIMUM_BUN_VERSION}; found ${version}`,
+      required: MINIMUM_BUN_VERSION,
+      actual: version
+    })
+  }
+}
+
 /**
  * Fail the layer build early on an unsupported Bun instead of silently
  * degrading the native image path.
  */
 const assertSupportedBunRuntime = Layer.effectDiscard(
   Effect.sync(() => {
-    const version = bunVersion()
-    if (version === undefined) return
-    if (!isSupportedBunVersion(version)) {
-      throw new Error(
-        `Mira's Bun platform requires Bun >= ${MINIMUM_BUN_VERSION}; found ${version}`
-      )
-    }
+    runStartupCheck(bunRuntimeConfigError(bunVersion()))
   })
 )
 

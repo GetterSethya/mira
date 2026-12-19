@@ -5,6 +5,8 @@ import type { MiraEmail } from "@/app/types.js"
 import { AppConfig } from "@/config/index.js"
 import { resolveConfigValue, unwrapSecret } from "@/config/config-value.js"
 import type { ConfigValue } from "@/config/config-value.js"
+import type { StartupCheck } from "@/errors/startup.js"
+import { runStartupCheck, SmtpTemplateConfigError } from "@/errors/startup.js"
 
 import type { EmailDescription, EmailMessage, EmailSendOptions, MailTransportConfig } from "./types.js"
 import { EmailService, MailTransport } from "./types.js"
@@ -41,12 +43,26 @@ const DEFAULT_SOCKET_TIMEOUT_MS = 30_000
 const resolve = <A>(value: ConfigValue<A> | undefined, fallback: A) =>
   value === undefined ? Effect.succeed(fallback) : resolveConfigValue(value)
 
-const requirePlaceholders = (template: string, name: string) => {
-  if (!template.includes("{{token}}") || !template.includes("{{collection}}")) {
-    throw new Error(
-      `SmtpEmail.${name} must contain both {{token}} and {{collection}} placeholders`
-    )
+export function smtpTemplateConfigError(
+  template: string,
+  name: "passwordResetUrl" | "emailChangeUrl"
+): StartupCheck<undefined, SmtpTemplateConfigError> {
+  const missing: Array<"{{token}}" | "{{collection}}"> = []
+  if (!template.includes("{{token}}")) missing.push("{{token}}")
+  if (!template.includes("{{collection}}")) missing.push("{{collection}}")
+  if (missing.length === 0) return { ok: true, value: undefined }
+  return {
+    ok: false,
+    error: new SmtpTemplateConfigError({
+      message: `SmtpEmail.${name} must contain both {{token}} and {{collection}} placeholders`,
+      template: name,
+      missing
+    })
   }
+}
+
+const requirePlaceholders = (template: string, name: "passwordResetUrl" | "emailChangeUrl") => {
+  runStartupCheck(smtpTemplateConfigError(template, name))
   return template
 }
 

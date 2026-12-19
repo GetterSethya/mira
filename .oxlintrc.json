@@ -136,6 +136,21 @@
       }
     },
     {
+      "files": ["apps/benchmarks/src/**/*.ts", "apps/benchmarks/tests/**/*.ts"],
+      "rules": {
+        "effecttsgo/async-function": "error",
+        "effecttsgo/global-timers": "error",
+        "strict/no-runtime-bridge": "error",
+        "strict/no-top-level-await": "error",
+        "strict/no-deep-nested-if": "error",
+        "strict/no-manual-tag-literal": "error",
+        "strict/no-global-timers": "error",
+        "strict/no-dynamic-import": "error",
+        "strict/no-direct-run-promise": "error",
+        "strict/no-run-promise-wrapper": "error"
+      }
+    },
+    {
       "files": [
         "packages/mira/src/platforms/browser-runtime.ts",
         "packages/mira/src/platforms/browser.ts",

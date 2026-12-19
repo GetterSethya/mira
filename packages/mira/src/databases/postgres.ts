@@ -1,6 +1,6 @@
-import { PgClient } from "@effect/sql-pg"
+﻿import { PgClient } from "@effect/sql-pg"
 import type { Duration, Redacted } from "effect"
-import { Context, Layer } from "effect"
+import { Context, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 
 import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
@@ -8,12 +8,18 @@ import { Dialect } from "@/dialect/dialect.js"
 import { postgresDialect } from "@/dialect/dialect-postgres.js"
 
 /** An invalid PostgreSQL preset configuration. Thrown before a layer is built. */
-export class PostgresConfigError extends Error {
-  readonly _tag = "PostgresConfigError"
-
-  constructor(message: string) {
-    super(message)
-    this.name = "PostgresConfigError"
+export class PostgresConfigError extends Schema.TaggedError<
+  PostgresConfigError,
+  { readonly brand: unique symbol }
+>()("PostgresConfigError", {
+  message: Schema.String,
+  setting: Schema.Literals(["maxConnections"])
+}) {
+  static new(message: string, setting?: "maxConnections") {
+    return new PostgresConfigError({
+      message,
+      setting: setting ?? "maxConnections"
+    })
   }
 }
 
@@ -43,7 +49,7 @@ const validate = (config: PostgresDatabaseConfig) => {
     config.maxConnections !== undefined &&
     (!Number.isInteger(config.maxConnections) || config.maxConnections <= 0)
   ) {
-    throw new PostgresConfigError("maxConnections must be a positive integer")
+    throw PostgresConfigError.new("maxConnections must be a positive integer")
   }
 }
 

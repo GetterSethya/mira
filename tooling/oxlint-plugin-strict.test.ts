@@ -197,6 +197,12 @@ void test("no-direct-run-promise allows only boundary modules and catches import
   const scriptBoundary = createRule("no-direct-run-promise", "/repo/scripts/release.ts")
   assert.equal(scriptBoundary.visitors.MemberExpression, undefined)
 
+  const benchmarkBoundary = createRule("no-direct-run-promise", "/repo/apps/benchmarks/src/server.ts")
+  assert.equal(benchmarkBoundary.visitors.MemberExpression, undefined)
+
+  const benchmarkTest = createRule("no-direct-run-promise", "/repo/apps/benchmarks/tests/sample.test.ts")
+  assert.notEqual(benchmarkTest.visitors.MemberExpression, undefined)
+
   const packageScript = createRule("no-direct-run-promise", "/repo/packages/mira/scripts/demo.ts")
   assert.notEqual(packageScript.visitors.MemberExpression, undefined)
 })

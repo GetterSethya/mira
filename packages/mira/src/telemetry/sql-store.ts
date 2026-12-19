@@ -1,4 +1,4 @@
-import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
+﻿import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
 import { filterNodeToWhereClause } from "@gettersethya/mira-client"
 import { Context, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
@@ -582,7 +582,10 @@ const assertCaps = (caps: TelemetryCapsConfig) => {
     ["spans", caps.spans]
   ] as const) {
     if (!Number.isSafeInteger(value) || value < 1) {
-      throw new TelemetryCapsError(`telemetry caps.${name} must be a positive safe integer.`)
+      throw TelemetryCapsError.new(`telemetry caps.${name} must be a positive safe integer.`, {
+        cap: name,
+        received: String(value)
+      })
     }
   }
 }

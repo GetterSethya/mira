@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+﻿import { randomBytes } from "node:crypto"
 import {
   closeSync,
   existsSync,
@@ -280,7 +280,10 @@ export const writePgliteMarker = (dataDir: string, marker: Omit<PgliteMarker, "v
         console.warn(`[pglite] failed to remove temp marker ${temp}: ${String(error)}`)
       }
     }
-    throw new PgliteConfigError(`cannot write PGlite version marker at ${path}`, { cause: error })
+    throw PgliteConfigError.new(`cannot write PGlite version marker at ${path}`, {
+      reason: "marker",
+      cause: error
+    })
   }
 }
 

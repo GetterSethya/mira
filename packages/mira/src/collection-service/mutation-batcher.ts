@@ -21,6 +21,8 @@ import { isSqlError } from "effect/sql/SqlError"
 
 import { Dialect } from "@/dialect/dialect.js"
 import type { TransactionProbeStrategy, TransactionProbeVerdict } from "@/dialect/dialect.js"
+import type { StartupCheck } from "@/errors/startup.js"
+import { BatchMutationConfigError, runStartupCheck } from "@/errors/startup.js"
 import type { RepoRecord } from "@/repository/types.js"
 import { annotateCurrentSpanWhenEnabled, withSpanWhenEnabled } from "@/telemetry/span.js"
 
@@ -108,20 +110,73 @@ const DEFAULT_MAX_QUEUE_SIZE = 1_000
 const DEFAULT_MAX_QUEUE_BYTES = 32 * 1024 * 1024
 const DEFAULT_SUBMIT_TIMEOUT_MS = 10_000
 
-function resolveInteger(field: string, value: number | undefined, fallback: number, min: number) {
-  if (value === undefined) return fallback
-  if (!Number.isInteger(value) || value < min) {
-    throw new Error(`MiraBatchOperationConfig.${field} must be an integer >= ${min} (received ${String(value)})`)
-  }
-  return value
+type BatchMutationOperationName = "create" | "update" | "delete"
+type BatchMutationField =
+  | "windowMs"
+  | "maxBatchSize"
+  | "maxQueueSize"
+  | "maxQueueBytes"
+  | "submitTimeoutMs"
+
+interface BatchMutationErrorDetails {
+  readonly message: string
+  readonly field: BatchMutationField
+  readonly reason: "integer-below-minimum" | "finite-below-zero" | "timeout-mismatch"
+  readonly received: string
+  readonly operation?: BatchMutationOperationName
 }
 
-function resolveWindowMs(value: number | undefined, fallback: number) {
-  if (value === undefined) return fallback
-  if (!Number.isFinite(value) || value < 0) {
-    throw new Error(`MiraBatchOperationConfig.windowMs must be a finite number >= 0 (received ${String(value)})`)
+const batchMutationError = (details: BatchMutationErrorDetails) =>
+  new BatchMutationConfigError({
+    message: details.message,
+    field: details.field,
+    reason: details.reason,
+    received: details.received,
+    ...(details.operation === undefined ? {} : { operation: details.operation })
+  })
+
+function resolveIntegerResult(
+  field: "maxBatchSize" | "maxQueueSize" | "maxQueueBytes" | "submitTimeoutMs",
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  operation?: BatchMutationOperationName
+): StartupCheck<number, BatchMutationConfigError> {
+  if (value === undefined) return { ok: true, value: fallback }
+  if (!Number.isInteger(value) || value < min) {
+    return {
+      ok: false,
+      error: batchMutationError({
+        message: `MiraBatchOperationConfig.${field} must be an integer >= ${min} (received ${String(value)})`,
+        field,
+        reason: "integer-below-minimum",
+        received: String(value),
+        ...(operation === undefined ? {} : { operation })
+      })
+    }
   }
-  return value
+  return { ok: true, value }
+}
+
+function resolveWindowMsResult(
+  value: number | undefined,
+  fallback: number,
+  operation?: BatchMutationOperationName
+): StartupCheck<number, BatchMutationConfigError> {
+  if (value === undefined) return { ok: true, value: fallback }
+  if (!Number.isFinite(value) || value < 0) {
+    return {
+      ok: false,
+      error: batchMutationError({
+        message: `MiraBatchOperationConfig.windowMs must be a finite number >= 0 (received ${String(value)})`,
+        field: "windowMs",
+        reason: "finite-below-zero",
+        received: String(value),
+        ...(operation === undefined ? {} : { operation })
+      })
+    }
+  }
+  return { ok: true, value }
 }
 
 interface OperationSettings {
@@ -142,20 +197,96 @@ function operationDefaults(config: MiraBatchMutationConfig): MiraBatchOperationC
   }
 }
 
-function resolveOperationSettings(
-  operation: "create" | "update" | "delete",
+function resolveOperationSettingsResult(
+  operation: BatchMutationOperationName,
   config: MiraBatchMutationConfig
-): OperationSettings | null {
+): StartupCheck<OperationSettings | null, BatchMutationConfigError> {
   const operationConfig = config[operation]
-  if (operationConfig === undefined || operationConfig.enabled === false) return null
-  const merged = { ...operationDefaults(config), ...operationConfig }
-  return {
-    windowMs: resolveWindowMs(merged.windowMs, DEFAULT_WINDOW_MS),
-    maxBatchSize: resolveInteger("maxBatchSize", merged.maxBatchSize, DEFAULT_MAX_BATCH_SIZE, 1),
-    maxQueueSize: resolveInteger("maxQueueSize", merged.maxQueueSize, DEFAULT_MAX_QUEUE_SIZE, 1),
-    maxQueueBytes: resolveInteger("maxQueueBytes", merged.maxQueueBytes, DEFAULT_MAX_QUEUE_BYTES, 1),
-    submitTimeoutMs: resolveInteger("submitTimeoutMs", merged.submitTimeoutMs, DEFAULT_SUBMIT_TIMEOUT_MS, 1)
+  if (operationConfig === undefined || operationConfig.enabled === false) {
+    return { ok: true, value: null }
   }
+  const merged = { ...operationDefaults(config), ...operationConfig }
+  const window = resolveWindowMsResult(merged.windowMs, DEFAULT_WINDOW_MS, operation)
+  if (!window.ok) return window
+  const maxBatchSize = resolveIntegerResult(
+    "maxBatchSize",
+    merged.maxBatchSize,
+    DEFAULT_MAX_BATCH_SIZE,
+    1,
+    operation
+  )
+  if (!maxBatchSize.ok) return maxBatchSize
+  const maxQueueSize = resolveIntegerResult(
+    "maxQueueSize",
+    merged.maxQueueSize,
+    DEFAULT_MAX_QUEUE_SIZE,
+    1,
+    operation
+  )
+  if (!maxQueueSize.ok) return maxQueueSize
+  const maxQueueBytes = resolveIntegerResult(
+    "maxQueueBytes",
+    merged.maxQueueBytes,
+    DEFAULT_MAX_QUEUE_BYTES,
+    1,
+    operation
+  )
+  if (!maxQueueBytes.ok) return maxQueueBytes
+  const submitTimeoutMs = resolveIntegerResult(
+    "submitTimeoutMs",
+    merged.submitTimeoutMs,
+    DEFAULT_SUBMIT_TIMEOUT_MS,
+    1,
+    operation
+  )
+  if (!submitTimeoutMs.ok) return submitTimeoutMs
+  return {
+    ok: true,
+    value: {
+      windowMs: window.value,
+      maxBatchSize: maxBatchSize.value,
+      maxQueueSize: maxQueueSize.value,
+      maxQueueBytes: maxQueueBytes.value,
+      submitTimeoutMs: submitTimeoutMs.value
+    }
+  }
+}
+
+export function resolveBatchOperationConfigResult(
+  config?: MiraBatchOperationConfig
+): StartupCheck<ResolvedBatchOperationConfig | null, BatchMutationConfigError> {
+  if (config === undefined || config.enabled !== true) return { ok: true, value: null }
+  const window = resolveWindowMsResult(config.windowMs, DEFAULT_WINDOW_MS)
+  if (!window.ok) return window
+  const maxBatchSize = resolveIntegerResult(
+    "maxBatchSize",
+    config.maxBatchSize,
+    DEFAULT_MAX_BATCH_SIZE,
+    1
+  )
+  if (!maxBatchSize.ok) return maxBatchSize
+  const maxQueueSize = resolveIntegerResult(
+    "maxQueueSize",
+    config.maxQueueSize,
+    DEFAULT_MAX_QUEUE_SIZE,
+    1
+  )
+  if (!maxQueueSize.ok) return maxQueueSize
+  const maxQueueBytes = resolveIntegerResult(
+    "maxQueueBytes",
+    config.maxQueueBytes,
+    DEFAULT_MAX_QUEUE_BYTES,
+    1
+  )
+  if (!maxQueueBytes.ok) return maxQueueBytes
+  const submitTimeoutMs = resolveIntegerResult(
+    "submitTimeoutMs",
+    config.submitTimeoutMs,
+    DEFAULT_SUBMIT_TIMEOUT_MS,
+    1
+  )
+  if (!submitTimeoutMs.ok) return submitTimeoutMs
+  return { ok: true, value: { submitTimeoutMs: submitTimeoutMs.value } }
 }
 
 /**
@@ -164,57 +295,83 @@ function resolveOperationSettings(
  * Kept as a public helper for tests; the application resolver is
  * {@link resolveBatchMutationConfig}.
  */
-export function resolveBatchOperationConfig(config?: MiraBatchOperationConfig): ResolvedBatchOperationConfig | null {
-  if (config?.enabled !== true) return null
-  resolveWindowMs(config.windowMs, DEFAULT_WINDOW_MS)
-  resolveInteger("maxBatchSize", config.maxBatchSize, DEFAULT_MAX_BATCH_SIZE, 1)
-  resolveInteger("maxQueueSize", config.maxQueueSize, DEFAULT_MAX_QUEUE_SIZE, 1)
-  resolveInteger("maxQueueBytes", config.maxQueueBytes, DEFAULT_MAX_QUEUE_BYTES, 1)
-  return {
-    submitTimeoutMs: resolveInteger("submitTimeoutMs", config.submitTimeoutMs, DEFAULT_SUBMIT_TIMEOUT_MS, 1)
-  }
+export function resolveBatchOperationConfig(
+  config?: MiraBatchOperationConfig
+): ResolvedBatchOperationConfig | null {
+  return runStartupCheck(resolveBatchOperationConfigResult(config))
 }
 
-export function resolveBatchMutationConfig(config?: MiraBatchMutationConfig): ResolvedBatchMutationConfig {
-  if (config === undefined) return { queue: null, create: null, update: null, delete: null }
-  const createSettings = resolveOperationSettings("create", config)
-  const updateSettings = resolveOperationSettings("update", config)
-  const deleteSettings = resolveOperationSettings("delete", config)
-  const enabled = [createSettings, updateSettings, deleteSettings].filter(
-    (settings): settings is OperationSettings => settings !== null
-  )
-  if (enabled.length === 0) return { queue: null, create: null, update: null, delete: null }
+export function resolveBatchMutationConfigResult(
+  config?: MiraBatchMutationConfig
+): StartupCheck<ResolvedBatchMutationConfig, BatchMutationConfigError> {
+  if (config === undefined) return { ok: true, value: { queue: null, create: null, update: null, delete: null } }
+  const globalWindow = resolveWindowMsResult(config.windowMs, DEFAULT_WINDOW_MS)
+  if (!globalWindow.ok) return globalWindow
+  const createSettings = resolveOperationSettingsResult("create", config)
+  if (!createSettings.ok) return createSettings
+  const updateSettings = resolveOperationSettingsResult("update", config)
+  if (!updateSettings.ok) return updateSettings
+  const deleteSettings = resolveOperationSettingsResult("delete", config)
+  if (!deleteSettings.ok) return deleteSettings
+  const enabled: Array<{ operation: BatchMutationOperationName; settings: OperationSettings }> = []
+  if (createSettings.value !== null) {
+    enabled.push({ operation: "create", settings: createSettings.value })
+  }
+  if (updateSettings.value !== null) {
+    enabled.push({ operation: "update", settings: updateSettings.value })
+  }
+  if (deleteSettings.value !== null) {
+    enabled.push({ operation: "delete", settings: deleteSettings.value })
+  }
+  if (enabled.length === 0) {
+    return { ok: true, value: { queue: null, create: null, update: null, delete: null } }
+  }
 
   const first = enabled[0]
-  if (first === undefined) return { queue: null, create: null, update: null, delete: null }
-  for (const settings of enabled) {
-    if (settings.submitTimeoutMs !== first.submitTimeoutMs) {
+  if (first === undefined) {
+    return { ok: true, value: { queue: null, create: null, update: null, delete: null } }
+  }
+  for (const entry of enabled) {
+    if (entry.settings.submitTimeoutMs !== first.settings.submitTimeoutMs) {
       const detail = enabled
-        .map((entry, index) => `${["create", "update", "delete"][index] ?? "?"}=${entry.submitTimeoutMs}`)
+        .map((item) => `${item.operation}=${item.settings.submitTimeoutMs}`)
         .join(", ")
-      throw new Error(
-        `MiraBatchMutationConfig.submitTimeoutMs must match across enabled operations (received ${detail})`
-      )
+      return {
+        ok: false,
+        error: batchMutationError({
+          message: `MiraBatchMutationConfig.submitTimeoutMs must match across enabled operations (received ${detail})`,
+          field: "submitTimeoutMs",
+          reason: "timeout-mismatch",
+          received: detail
+        })
+      }
     }
   }
 
   const queue: ResolvedBatchQueueConfig = {
-    windowMs: Math.min(...enabled.map((settings) => settings.windowMs)),
-    maxBatchSize: Math.min(...enabled.map((settings) => settings.maxBatchSize)),
-    maxQueueSize: Math.min(...enabled.map((settings) => settings.maxQueueSize)),
-    maxQueueBytes: Math.min(...enabled.map((settings) => settings.maxQueueBytes)),
-    submitTimeoutMs: first.submitTimeoutMs
+    windowMs: Math.min(...enabled.map((entry) => entry.settings.windowMs)),
+    maxBatchSize: Math.min(...enabled.map((entry) => entry.settings.maxBatchSize)),
+    maxQueueSize: Math.min(...enabled.map((entry) => entry.settings.maxQueueSize)),
+    maxQueueBytes: Math.min(...enabled.map((entry) => entry.settings.maxQueueBytes)),
+    submitTimeoutMs: first.settings.submitTimeoutMs
   }
 
   const publicConfig = (settings: OperationSettings | null): ResolvedBatchOperationConfig | null =>
     settings === null ? null : { submitTimeoutMs: settings.submitTimeoutMs }
 
   return {
-    queue,
-    create: publicConfig(createSettings),
-    update: publicConfig(updateSettings),
-    delete: publicConfig(deleteSettings)
+    ok: true,
+    value: {
+      queue,
+      create: publicConfig(createSettings.value),
+      update: publicConfig(updateSettings.value),
+      delete: publicConfig(deleteSettings.value)
+    }
   }
+}
+
+export function resolveBatchMutationConfig(config?: MiraBatchMutationConfig): ResolvedBatchMutationConfig {
+  return runStartupCheck(resolveBatchMutationConfigResult(config))
 }
 
 const ESTIMATE_DEPTH_LIMIT = 32

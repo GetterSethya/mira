@@ -1,5 +1,5 @@
-import { MysqlClient } from "@effect/sql-mysql2"
-import { Context, Duration, Effect, Layer, Redacted } from "effect"
+﻿import { MysqlClient } from "@effect/sql-mysql2"
+import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 
 import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
@@ -7,13 +7,25 @@ import { Dialect } from "@/dialect/dialect.js"
 import { mysqlDialect } from "@/dialect/dialect-mysql.js"
 import { mysqlTextCollation } from "@/dialect/dialect-mysql-text.js"
 
-/** An invalid MySQL preset configuration. */
-export class MysqlConfigError extends Error {
-  readonly _tag = "MysqlConfigError"
+export type MysqlConfigSetting = "url" | "maxConnections" | "version" | "collation"
 
-  constructor(message: string) {
-    super(message)
-    this.name = "MysqlConfigError"
+/** An invalid MySQL preset configuration. */
+export class MysqlConfigError extends Schema.TaggedError<
+  MysqlConfigError,
+  { readonly brand: unique symbol }
+>()("MysqlConfigError", {
+  message: Schema.String,
+  setting: Schema.optional(Schema.Literals(["url", "maxConnections", "version", "collation"]))
+}) {
+  static new(
+    message: string,
+    options?: { readonly setting?: MysqlConfigSetting; readonly cause?: unknown }
+  ) {
+    const setting = options?.setting
+    return new MysqlConfigError({
+      message,
+      ...(setting === undefined ? {} : { setting })
+    })
   }
 }
 
@@ -74,14 +86,14 @@ export const mysqlPoolOptions = (config: MysqlDatabaseConfig) => {
   let parsed: URL
   try {
     parsed = new URL(Redacted.value(config.url))
-  } catch (cause) {
-    throw new MysqlConfigError(`invalid MySQL url: ${String(cause)}`)
+  } catch {
+    throw MysqlConfigError.new("invalid MySQL url", { setting: "url" })
   }
   if (parsed.protocol !== "mysql:" && parsed.protocol !== "mysql2:") {
-    throw new MysqlConfigError("url must use the mysql: scheme")
+    throw MysqlConfigError.new("url must use the mysql: scheme", { setting: "url" })
   }
   if (parsed.hostname === "") {
-    throw new MysqlConfigError("url must include a host")
+    throw MysqlConfigError.new("url must include a host", { setting: "url" })
   }
 
   let database: string
@@ -91,17 +103,19 @@ export const mysqlPoolOptions = (config: MysqlDatabaseConfig) => {
     database = decodeURIComponent(parsed.pathname.replace(/^\//, ""))
     username = decodeURIComponent(parsed.username)
     password = decodeURIComponent(parsed.password)
-  } catch (cause) {
-    throw new MysqlConfigError(`invalid MySQL url encoding: ${String(cause)}`)
+  } catch {
+    throw MysqlConfigError.new("invalid MySQL url encoding", { setting: "url" })
   }
   if (database === "") {
-    throw new MysqlConfigError("url must include a database name")
+    throw MysqlConfigError.new("url must include a database name", { setting: "url" })
   }
   if (
     config.maxConnections !== undefined &&
     (!Number.isInteger(config.maxConnections) || config.maxConnections <= 0)
   ) {
-    throw new MysqlConfigError("maxConnections must be a positive integer")
+    throw MysqlConfigError.new("maxConnections must be a positive integer", {
+      setting: "maxConnections"
+    })
   }
 
   const host = parsed.hostname.replace(/^\[|\]$/g, "")
@@ -172,22 +186,25 @@ export const MysqlDatabase = (config: MysqlDatabaseConfig): MiraDatabase => {
         const support = checkMysqlVersion(version)
         if (support === "unparseable") {
           return yield* Effect.die(
-            new MysqlConfigError(
-              `could not parse the MySQL/MariaDB version from "${version}"`
+            MysqlConfigError.new(
+              `could not parse the MySQL/MariaDB version from "${version}"`,
+              { setting: "version" }
             )
           )
         }
         if (support === "unsupported") {
           return yield* Effect.die(
-            new MysqlConfigError(
-              `unsupported MySQL/MariaDB version ${version}; use MySQL 8.4+ or MariaDB 11.4.6+`
+            MysqlConfigError.new(
+              `unsupported MySQL/MariaDB version ${version}; use MySQL 8.4+ or MariaDB 11.4.6+`,
+              { setting: "version" }
             )
           )
         }
         if (Number(rows[0]?.collation_present) === 0) {
           return yield* Effect.die(
-            new MysqlConfigError(
-              "the server does not provide utf8mb4_0900_bin; MariaDB 11.4.6+ is required"
+            MysqlConfigError.new(
+              "the server does not provide utf8mb4_0900_bin; MariaDB 11.4.6+ is required",
+              { setting: "collation" }
             )
           )
         }

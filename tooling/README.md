@@ -18,7 +18,7 @@ pass it explicitly so each workspace package resolves the same rules.
 
 ## Strict package policy
 
-`tooling/oxlint-plugin-strict.ts` adds the strict rules enabled in the `.oxlintrc.json` overrides for package `src`/`tests` and root `scripts/**/*.ts`:
+`tooling/oxlint-plugin-strict.ts` adds the strict rules enabled in the `.oxlintrc.json` overrides for package `src`/`tests`, root `scripts/**/*.ts`, and `apps/benchmarks`:
 
 - `strict/no-runtime-bridge` rejects sync, fork, callback, and runtime-creation bridges; platform runtime bridges are limited to `packages/mira/src/platforms/**`.
 - `strict/no-top-level-await` rejects top-level `await` and `for await`.
@@ -28,7 +28,7 @@ pass it explicitly so each workspace package resolves the same rules.
 - `strict/no-promise-chaining` rejects `.then()`, `.catch()`, and `.finally()` accesses except on Effect namespace imports. It is enabled globally for all TypeScript and TSX files.
 - `strict/no-empty-try-catch` rejects empty `try`, `catch`, and `finally` blocks, including comment-only blocks. It is enabled globally for all TypeScript and TSX files.
 - `strict/no-dynamic-import` rejects dynamic `import()` expressions.
-- `strict/no-direct-run-promise` allows direct `Effect.runPromise` only in the client SDK Promise boundary modules, platform bootstrap modules, root script entrypoints, and oracle test driver adapters.
+- `strict/no-direct-run-promise` allows direct `Effect.runPromise` only in the client SDK Promise boundary modules, platform bootstrap modules, root script and benchmark source entrypoints, and oracle test driver adapters.
 - `strict/no-run-promise-wrapper` rejects `Effect.runPromise(effect.pipe(...))` wrappers; add the runner to the end of the pipe chain instead.
 
 ## Svelte rules
@@ -62,8 +62,8 @@ function publicHelper(): number {
 Use the standard form for every other rule, for example:
 
 ```ts
-// oxlint-disable-next-line typescript/no-explicit-any
-const externalPayload: any = source
+// oxlint-disable-next-line typescript/no-non-null-assertion
+const forcedValue = maybeValue!
 ```
 
 ## AGENTS.md coverage
