@@ -10,6 +10,7 @@ import { expect } from "vitest"
 import { applyRulesToCollections, defineRule } from "@/app/index.js"
 import { CollectionService, makeCollectionServiceLayer } from "@/collection-service/collection-service.js"
 import type { RequestCtx } from "@/collection-service/context.js"
+import type { CollectionError } from "@/collection-service/errors.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
@@ -78,6 +79,7 @@ const setupUsersTable = Effect.gen(function* () {
 
 const anonCtx: RequestCtx = { headers: {}, query: {} }
 const adminCtx: RequestCtx = { headers: {}, query: {}, admin: true }
+const internalCtx: RequestCtx = { headers: {}, query: {}, internal: "auth-flow" }
 const asUser = (id: string, role: string): RequestCtx => ({
   headers: {},
   query: {},
@@ -94,6 +96,18 @@ function seedUser(email: string, password: string, role = "user") {
 function expectFailure(result: Result.Result<unknown, { _tag: string }>, tag: string) {
   expect(Result.isFailure(result)).toBe(true)
   if (Result.isFailure(result)) expect(result.failure._tag).toBe(tag)
+}
+
+function expectValidationIssues(input: {
+  result: Result.Result<unknown, CollectionError>
+  expectedIssues: ReadonlyArray<string>
+}) {
+  expect(Result.isFailure(input.result)).toBe(true)
+  if (!Result.isFailure(input.result)) return
+  expect(input.result.failure._tag).toBe("ValidationError")
+  if (input.result.failure._tag === "ValidationError") {
+    expect(input.result.failure.issues).toEqual(input.expectedIssues)
+  }
 }
 
 describe("auth create credentials", () => {
@@ -152,6 +166,49 @@ describe("auth create credentials", () => {
         asUser("manager-1", "admin")
       )
       expect(record["emailVerified"]).toBe(true)
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("create rejects an empty password for public, admin, and internal callers", () =>
+    Effect.gen(function* () {
+      yield* setupUsersTable
+      const svc = yield* CollectionService
+      const attempts = [
+        { ctx: anonCtx, email: "empty-public@x.com" },
+        { ctx: adminCtx, email: "empty-admin@x.com" },
+        { ctx: internalCtx, email: "empty-internal@x.com" }
+      ]
+      yield* Effect.forEach(
+        attempts,
+        (attempt) =>
+          Effect.gen(function* () {
+            const result = yield* svc
+              .create(Users, { email: attempt.email, password: "", role: "user" }, attempt.ctx)
+              .pipe(Effect.result)
+            expectValidationIssues({ result, expectedIssues: ["password: must not be empty"] })
+          }),
+        { concurrency: 1 }
+      )
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("createMany rejects an empty password and writes no rows", () =>
+    Effect.gen(function* () {
+      yield* setupUsersTable
+      const svc = yield* CollectionService
+      const result = yield* svc
+        .createMany(
+          Users,
+          [
+            { email: "batch-valid@x.com", password: "secret", passwordConfirm: "secret", role: "user" },
+            { email: "batch-empty@x.com", password: "", role: "user" }
+          ],
+          adminCtx
+        )
+        .pipe(Effect.result)
+      expectValidationIssues({ result, expectedIssues: ["password: must not be empty"] })
+
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM ${sql("users")}`
+      expect(rows[0]?.count).toBe(0)
     }).pipe(Effect.provide(testLayer)))
 })
 
@@ -295,5 +352,29 @@ describe("auth update credentials", () => {
         asUser(String(user["id"]), "user")
       )
       expect(updated["role"]).toBe("admin")
+    }).pipe(Effect.provide(testLayer)))
+
+  it.effect("empty password on a non-admin update is dropped and keeps the stored hash", () =>
+    Effect.gen(function* () {
+      yield* setupUsersTable
+      const user = yield* seedUser("keep-hash@x.com", "old-pw")
+      const id = String(user["id"])
+      const sql = yield* SqlClient.SqlClient
+      const before = yield* sql<{ password: string }>`
+        SELECT ${sql("password")} FROM ${sql("users")} WHERE ${sql("id")} = ${id}
+      `
+      expect(before.length).toBe(1)
+      const beforePassword = before[0]?.password
+      expect(beforePassword).toBeDefined()
+
+      const svc = yield* CollectionService
+      const updated = yield* svc.update(Users, id, { password: "" }, asUser(id, "user"))
+      expect(updated["id"]).toBe(id)
+
+      const after = yield* sql<{ password: string }>`
+        SELECT ${sql("password")} FROM ${sql("users")} WHERE ${sql("id")} = ${id}
+      `
+      expect(after.length).toBe(1)
+      expect(after[0]?.password).toBe(beforePassword)
     }).pipe(Effect.provide(testLayer)))
 })

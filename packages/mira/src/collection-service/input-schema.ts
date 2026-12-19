@@ -12,6 +12,11 @@ export type InputSchemas = {
   update: Schema.Codec<RepoRecord, RepoRecord>
 }
 
+type OptionalFieldInput = {
+  readonly fieldSchema: Schema.Codec<unknown, unknown>
+  readonly nullable: boolean
+}
+
 function filterAnnotations(kind: ConstraintKind, fieldDef: FieldDef | undefined): { message: string } | undefined {
   if (fieldDef === undefined) return undefined
   const msg = fieldDef.error?.(kind)
@@ -91,12 +96,30 @@ export function buildInputSchemas(colDef: AnyCollectionDef): InputSchemas {
 
   const createFields: Record<string, Schema.Codec<unknown, unknown>> = {}
   const updateFields: Record<string, Schema.Codec<unknown, unknown>> = {}
+  const isAuth = schema["x-collection-kind"] === "auth"
+
+  const optionalField = (input: OptionalFieldInput) =>
+    input.nullable
+      ? Schema.optional(Schema.NullOr(input.fieldSchema))
+      : Schema.optional(input.fieldSchema)
 
   for (const [key, prop] of Object.entries(schema.properties)) {
     if (prop["x-generated"]) continue
 
     const fieldDef = colDef.fields[key]
     const base = propertyToSchema(prop, fieldDef)
+    // Create-only: update drops an empty password so blank edit forms keep the stored hash.
+    const createBase =
+      isAuth && prop["x-kind"] === "password"
+        ? base.pipe(
+            Schema.check(
+              Schema.makeFilter(
+                (value: unknown) => typeof value !== "string" || value.length > 0,
+                { message: "must not be empty" }
+              )
+            )
+          )
+        : base
 
     // A field whose key may be omitted may only also accept an explicit `null`
     // when its column is DDL-nullable. Non-required, non-system columns are
@@ -105,19 +128,20 @@ export function buildInputSchemas(colDef: AnyCollectionDef): InputSchemas {
     // so an explicit `null` must still be rejected there rather than reaching
     // the database as a NOT NULL violation.
     const clearsWithNull = !required.has(key) && prop["x-system"] !== true
-    const optionalField = (nullable: boolean) =>
-      nullable ? Schema.optional(Schema.NullOr(base)) : Schema.optional(base)
 
     if (required.has(key)) {
       const requiredMsg = fieldDef?.error?.("required")
       createFields[key] =
-        requiredMsg !== undefined ? base.pipe(Schema.annotateKey({ messageMissingKey: requiredMsg })) : base
+        requiredMsg !== undefined ? createBase.pipe(Schema.annotateKey({ messageMissingKey: requiredMsg })) : createBase
     } else {
-      createFields[key] = optionalField(clearsWithNull)
+      createFields[key] = optionalField({ fieldSchema: createBase, nullable: clearsWithNull })
     }
     // Required fields stay non-nullable when present (null is rejected) but may be
     // omitted on update, matching the partial-patch contract.
-    updateFields[key] = optionalField(required.has(key) ? false : clearsWithNull)
+    updateFields[key] = optionalField({
+      fieldSchema: base,
+      nullable: required.has(key) ? false : clearsWithNull
+    })
   }
 
   return {

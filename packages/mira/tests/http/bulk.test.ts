@@ -2,8 +2,8 @@ import { NodeHttpServer } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { assert, describe, it } from "@effect/vitest"
 import { AuthCollection, BaseCollection, Field } from "@gettersethya/mira-client"
-import { Effect, Layer, Option, Redacted } from "effect"
-import { HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http"
+import { Effect, Layer, Option, Redacted, Schema } from "effect"
+import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
 
 import { applyRulesToCollections, defineRule } from "@/app/index.js"
@@ -221,6 +221,11 @@ function bulkDeleteRequest(name: string, body: unknown) {
   )
 }
 
+const ValidationFailureSchema = Schema.Struct({
+  error: Schema.Literal("validation_failed"),
+  issues: Schema.Array(Schema.String)
+})
+
 type JsonObject = Record<string, unknown>
 
 function isJsonObject(value: unknown): value is JsonObject {
@@ -354,6 +359,23 @@ describe("POST /api/collections/:name/bulk", () => {
       })
       assert.strictEqual(bad.status, 422)
       assert.strictEqual(yield* countRows("users"), 2)
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("rejects an empty password in a batch and writes nothing", () =>
+    Effect.gen(function* () {
+      yield* setupTables
+      yield* serve
+      const res = yield* bulkRequest("users", {
+        records: [
+          { email: "valid@example.com", password: "secret", passwordConfirm: "secret" },
+          { email: "empty@example.com", password: "", passwordConfirm: "" }
+        ]
+      })
+      assert.strictEqual(res.status, 422)
+      const body = yield* HttpIncomingMessage.schemaBodyJson(ValidationFailureSchema)(res)
+      assert.deepStrictEqual(body.issues, ["password: must not be empty"])
+      assert.strictEqual(yield* countRows("users"), 0)
     }).pipe(Effect.provide(testLayer))
   )
 

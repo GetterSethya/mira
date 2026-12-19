@@ -33,7 +33,7 @@ The business-logic layer between the HTTP router and schema-agnostic `Repository
 - `stripHiddenFields(schema, record)` â€” allowlist filter dropping `x-hidden` and unknown keys: `[decode.ts:stripHiddenFields]`
 - `toPublicRecord(schema, storesBooleanAsInteger, record)` â€” decode + strip for direct-read responses: `[decode.ts:toPublicRecord]`
 - `InputSchemas` (type) â€” `create` and `update` Effect Schema codecs: `[input-schema.ts:InputSchemas]`
-- `buildInputSchemas(colDef)` â€” derives create/update codecs from JSON Schema + field error callbacks: `[input-schema.ts:buildInputSchemas]`
+- `buildInputSchemas(colDef)` - derives create/update codecs from JSON Schema + field error callbacks; the create codec rejects a zero-length auth `password` with `must not be empty`, while the update codec stays permissive: `[input-schema.ts:buildInputSchemas]`
 - `collectCreateDefaults(schema)` / `applyCreateDefaults(defaults, record)` - collects the declared defaults a create should write, reports invalid or unsafe field names, and fills the values into a row; generated, `json`, `seqId`, and `password` properties are skipped: `[create-defaults.ts:collectCreateDefaults]`
 - `parseErrToValidationError(collection)` â€” formats `Schema.SchemaError` into issue strings: `[input-schema.ts:parseErrToValidationError]`
 - `andWhere(a, b)` â€” AND-combines two `WhereClause`s and concatenates params: `[where.ts:andWhere]`
@@ -73,8 +73,8 @@ The business-logic layer between the HTTP router and schema-agnostic `Repository
 - The default list uses `makeProjectedListRowMapper`, iterating the exact `fieldsForQuery` projection so response key set/order match the SELECT and non-projected keys are omitted; `select`/`expand` keep `makeListRowMapper`. A custom `Repository` that returns extra columns has them dropped on the default path: `[collection-service.ts:list]`
 - `expand` only joins fields whose `x-kind` is `relation`; duplicates collapse; the target collection's `view` rule is applied unless admin; a target with no view rule or an auth-needing rule under an anonymous caller is silently not expanded: `[collection-service.ts:resolveExpand]`
 - Hidden fields are stripped from `create`/`update` responses for non-admin callers (same contract as list/view): `[collection-service.ts:stripHidden]`
-- Auth passwords are hashed at this single write chokepoint; on update an empty password is dropped so a blank edit form preserves the stored hash: `[collection-service.ts:hashAuthPassword]`
-- Create credentials: a non-empty password requires `passwordConfirm` to match; non-managers cannot set `emailVerified: true`: `[collection-service.ts:enforceCreateCredentials]`
+- Auth passwords are hashed at this single write chokepoint; create rejects an empty password in the input schema before hashing, and on update an empty password is dropped so a blank edit form preserves the stored hash: `[collection-service.ts:hashAuthPassword]`
+- Create credentials: the input schema rejects an empty password before this check; a non-empty password requires `passwordConfirm` to match; non-managers cannot set `emailVerified: true`: `[collection-service.ts:enforceCreateCredentials]`
 - Update credentials: password changes require `passwordConfirm`; non-managers changing password or email must pass `oldPassword`; non-managers cannot change `emailVerified`: `[collection-service.ts:enforceUpdateCredentials]`
 - `manage` is additive: it only grants manager privileges when the base rule already allows the action, and the create-time check evaluates the payload with `emailVerified` forced to `false`: `[collection-service.ts:canManagePayload]`
 - Booleans are encoded/decoded only when the active dialect reports `storesBooleanAsInteger`; otherwise both helpers are no-ops: `[decode.ts:makeRowDecoder]`

@@ -53,6 +53,8 @@ export const Users = AuthCollection.define("users", {
 })
 ```
 
+The Mira collection service rejects a zero-length `password` on create with `422` and the issue `password: must not be empty`, and it requires a matching `passwordConfirm` for non-admin, non-internal creates. An empty `password` on update is dropped so a blank edit form keeps the stored hash. These checks live in the collection service; `@gettersethya/mira-collection` only defines the collection and its fields.
+
 ### View collection
 
 Read-only, backed by a SQL `VIEW`. Supports `list` and `view` access rules. Every field must be marked `.view()`.

@@ -297,6 +297,29 @@ describe("uploaded-key cleanup", () => {
     }).pipe(Effect.provide(testLayer))
   )
 
+  it.live("deletes the uploaded key when a create fails validation", () =>
+    Effect.gen(function* () {
+      yield* resetStorage
+      yield* setupTables
+      yield* serveRouter
+
+      const fd = new FormData()
+      fd.append(
+        "attachment",
+        new Blob([new Uint8Array([1, 2, 3, 4])], { type: "application/octet-stream" }),
+        "untitled.bin"
+      )
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/collections/docs"), fd)
+      )
+      assert.strictEqual(res.status, 422)
+      assert.strictEqual(uploadedKeys.length, 1)
+      assert.strictEqual(deletedKeys.length, 1)
+      assert.strictEqual(deletedKeys[0], firstStoredKey())
+      assert.strictEqual(storedFiles.size, 0)
+    }).pipe(Effect.provide(testLayer))
+  )
+
   it.live("deletes the new key and keeps the old one when an update is denied", () =>
     Effect.gen(function* () {
       yield* resetStorage

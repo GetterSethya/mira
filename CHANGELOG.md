@@ -661,6 +661,18 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 
 ### Fixed
 
+- **Auth create rejects an empty password.** Creating a record in an auth
+  collection with `password: ""` now fails with `422 validation_failed` and the
+  issue `password: must not be empty` for public, admin, and internal callers,
+  including bulk create. Update still drops an empty password so a blank edit
+  form preserves the stored hash. Existing rows with empty hashes are untouched.
+  Passwordless OTP login still works, but OTP-only accounts must be created with
+  an application-generated unique per-account random password with at least 128
+  bits of CSPRNG entropy plus a matching `passwordConfirm` for non-admin,
+  non-internal callers; never log, return, or display it, discard the plaintext
+  after create, and never use a fixed or shared placeholder, because any
+  non-empty password also works with password login.
+
 ## [0.1.0-alpha.38] - 2026-11-16
 
 ### Added

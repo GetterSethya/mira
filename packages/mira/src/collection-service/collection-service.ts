@@ -486,9 +486,10 @@ function makeCollectionServiceLayerWith(
 
       // Passwords on auth collections are hashed here, at the single write
       // chokepoint, so every caller (HTTP router, dashboard, plugins) stores a
-      // hash rather than a plaintext value. On update, an empty password is
-      // dropped from the patch entirely so an edit form that leaves the field
-      // blank does not overwrite the stored hash.
+      // hash rather than a plaintext value. On create, the input schema rejects
+      // a zero-length password before this helper runs. On update, an empty
+      // password is dropped from the patch entirely so an edit form that leaves
+      // the field blank does not overwrite the stored hash.
       const hashAuthPassword = (
         collection: AnyCollectionDef,
         data: RepoRecord,

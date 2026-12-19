@@ -19,7 +19,9 @@ The builder injects `email` (unique index), `password` (hidden, write-only, `x-k
 
 Mira hashes a non-empty password server-side on create and update, at the collection service write path, and stores only the hash. Write-time credential failures come back as `422` validation errors with an `issues` array.
 
-Create with a non-empty password requires `passwordConfirm`, and it must equal `password`. `emailVerified` is [manager-only](/docs/core/sessions/#manager-access), so a non-manager cannot set it to `true` on create.
+On create, `email` and `password` are required, and the password must not be zero-length. A create with `password: ""` returns `422` with `{"error":"validation_failed","issues":["password: must not be empty"]}`. A whitespace-only password is not empty, because Mira does not trim it.
+
+Create with a non-empty password requires `passwordConfirm`, and it must equal `password`. Admin callers and internal `auth-flow` callers bypass the confirm check. `emailVerified` is [manager-only](/docs/core/sessions/#manager-access), so a non-manager cannot set it to `true` on create.
 
 Update that changes the password requires `passwordConfirm`. A caller without [manager access](/docs/core/sessions/#manager-access) who changes the password or the email must also supply `oldPassword`. An empty `password` on update is dropped before hashing, so a blank edit form keeps the existing hash.
 
@@ -66,10 +68,12 @@ An auth collection opts into verification, login alerts, login OTP, passwordless
 
 Without a transport, these flows are disabled and their request endpoints return `503 email_not_configured`; login OTP returns it after a correct password. [Email](/docs/email/) owns the flags, defaults, transport, routes, budgets, and local testing.
 
+Passwordless login is an alternate login for an existing user, not an alternate create path. Creating an OTP-only user still requires an application-generated unique per-account random password with at least 128 bits of CSPRNG entropy, plus a matching `passwordConfirm` for non-admin, non-internal callers. Generate it in trusted application code (server or worker), never log, return, or display it, and discard the plaintext after create. Never use a fixed or shared placeholder, because any non-empty stored password also works with `auth-with-password`.
+
 ## Common mistakes
 
 - A registration request returns `403`: no `create` rule is attached, and a detached `defineRule` result does nothing until it is passed to `.rules([...])`.
-- A create that sends an empty `password` succeeds, because `required` checks only that the key is present, and the empty value is stored unhashed. Send a non-empty `password` and a matching `passwordConfirm`. An empty `password` on update is dropped instead, so a blank edit form keeps the existing hash.
+- A create that sends an empty `password` returns `422` with `password: must not be empty`. Send a non-empty `password` and a matching `passwordConfirm`; admin and internal `auth-flow` callers skip the confirm check. An empty `password` on update is dropped instead, so a blank edit form keeps the existing hash.
 - A signup that sends `role: "admin"` succeeds: public signup plus a client-writable role field grants the role. Make the field server-managed, or set it in a plugin hook.
 
 ## Continue

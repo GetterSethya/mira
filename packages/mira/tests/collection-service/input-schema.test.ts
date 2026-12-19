@@ -534,8 +534,58 @@ describe("AuthCollection input schema", () => {
       const col = AuthCollection.define("users", {})
       const missingPw = yield* createDecode(col, { email: "a@b.com" }).pipe(Effect.result)
       expect(Result.isFailure(missingPw)).toBe(true)
+      if (Result.isFailure(missingPw)) {
+        const ve = parseErrToValidationError("users")(missingPw.failure)
+        expect(ve.issues).toEqual(["password: Missing key"])
+      }
       const missingEmail = yield* createDecode(col, { password: "pw" }).pipe(Effect.result)
       expect(Result.isFailure(missingEmail)).toBe(true)
+    })
+  )
+
+  it.effect("empty password fails create schema with the exact issue", () =>
+    Effect.gen(function* () {
+      const col = AuthCollection.define("users", {})
+      const result = yield* createDecode(col, { email: "a@b.com", password: "" }).pipe(Effect.result)
+      expect(Result.isFailure(result)).toBe(true)
+      if (Result.isFailure(result)) {
+        const ve = parseErrToValidationError("users")(result.failure)
+        expect(ve.issues).toEqual(["password: must not be empty"])
+      }
+    })
+  )
+
+  it.effect("empty password fails create schema for a passwordless collection", () =>
+    Effect.gen(function* () {
+      const col = AuthCollection.define("users", {}, { email: { passwordless: true } })
+      const result = yield* createDecode(col, { email: "a@b.com", password: "" }).pipe(Effect.result)
+      expect(Result.isFailure(result)).toBe(true)
+      if (Result.isFailure(result)) {
+        const ve = parseErrToValidationError("users")(result.failure)
+        expect(ve.issues).toEqual(["password: must not be empty"])
+      }
+    })
+  )
+
+  it.effect("empty password is accepted and preserved in the update schema", () =>
+    Effect.gen(function* () {
+      const col = AuthCollection.define("users", {})
+      const result = yield* updateDecode(col, { password: "" }).pipe(Effect.result)
+      expect(Result.isSuccess(result)).toBe(true)
+      if (Result.isSuccess(result)) {
+        expect(result.success["password"]).toBe("")
+      }
+    })
+  )
+
+  it.effect("whitespace-only password passes create schema without trimming", () =>
+    Effect.gen(function* () {
+      const col = AuthCollection.define("users", {})
+      const result = yield* createDecode(col, { email: "a@b.com", password: " " }).pipe(Effect.result)
+      expect(Result.isSuccess(result)).toBe(true)
+      if (Result.isSuccess(result)) {
+        expect(result.success["password"]).toBe(" ")
+      }
     })
   )
 

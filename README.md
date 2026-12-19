@@ -588,7 +588,9 @@ Generated endpoints:
 
 An `AuthCollection` extends `BaseCollection` with three extra system fields: `email` (unique, required), `password` (scrypt-hashed, hidden from API responses), and `emailVerified` (boolean). It also adds a login endpoint.
 
-Passwords are automatically hashed on create and update. If an update payload passes an empty password string `""` (e.g. from a blank profile edit form), it is safely dropped so the existing hash remains untouched. Hidden fields (`x-hidden: true`) like password are automatically stripped from non-admin responses (including `/api/auth/me` and create/update returns).
+Passwords are automatically hashed on create and update. Create requires a non-empty `password` and, for non-admin, non-internal callers, a matching `passwordConfirm`. A create with `password: ""` returns `422 validation_failed` with the issue `password: must not be empty`. If an update payload passes an empty password string `""` (e.g. from a blank profile edit form), it is safely dropped so the existing hash remains untouched. Hidden fields (`x-hidden: true`) like password are automatically stripped from non-admin responses (including `/api/auth/me` and create/update returns).
+
+Passwordless email OTP is an alternate login for an existing account, not an alternate create path. Creating an OTP-only user still requires an application-generated unique per-account random password with at least 128 bits of CSPRNG entropy, plus a matching `passwordConfirm` for non-admin, non-internal callers. Generate it in trusted application code (server or worker), never log, return, or display it, and discard the plaintext after create. Never use a fixed or shared placeholder: any non-empty password also works with `auth-with-password`.
 
 ```typescript
 import { AuthCollection, Field } from "@gettersethya/mira-collection"

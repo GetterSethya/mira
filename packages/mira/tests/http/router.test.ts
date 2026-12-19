@@ -6,8 +6,17 @@ import { assert, describe, it } from "@effect/vitest"
 import { AuthCollection } from "@gettersethya/mira-client"
 import { BaseCollection } from "@gettersethya/mira-client"
 import { Field } from "@gettersethya/mira-client"
-import { Duration, Effect, Layer, Option, Queue, Redacted, Tracer } from "effect"
-import { Cookies, Headers, HttpClient, HttpClientRequest, HttpMiddleware, HttpRouter, HttpServer } from "effect/http"
+import { Duration, Effect, Layer, Option, Queue, Redacted, Schema, Tracer } from "effect"
+import {
+  Cookies,
+  Headers,
+  HttpClient,
+  HttpClientRequest,
+  HttpIncomingMessage,
+  HttpMiddleware,
+  HttpRouter,
+  HttpServer
+} from "effect/http"
 import { SqlClient } from "effect/sql"
 
 import { applyRulesToCollections, defineRule } from "@/app/index.js"
@@ -277,6 +286,22 @@ function tokenFromLogin(body: unknown) {
   const token: unknown = body["token"]
   if (typeof token !== "string") return Effect.die("expected string token in login response")
   return Effect.succeed(token)
+}
+
+const ValidationFailureSchema = Schema.Struct({
+  error: Schema.Literal("validation_failed"),
+  issues: Schema.Array(Schema.String)
+})
+
+const decodeValidationFailure = <E>(res: HttpIncomingMessage.HttpIncomingMessage<E>) =>
+  HttpIncomingMessage.schemaBodyJson(ValidationFailureSchema)(res)
+
+function countUsers() {
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM ${sql("users")}`
+    return rows[0]?.["count"] ?? 0
+  })
 }
 
 function seedUser(email: string, plainPassword: string, table = "users") {
@@ -806,6 +831,71 @@ describe("makeCollectionRouter", () => {
     }).pipe(Effect.provide(testLayer))
   )
 
+  it.effect("POST /api/collections/users - create rejects an empty password with 422 and no row", () =>
+    Effect.gen(function* () {
+      yield* setupTables
+      yield* serveCollections
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/users").pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            email: "empty-password@example.com",
+            password: "",
+            passwordConfirm: ""
+          })
+        )
+      )
+      assert.strictEqual(res.status, 422)
+      const body = yield* decodeValidationFailure(res)
+      assert.deepStrictEqual(body, {
+        error: "validation_failed",
+        issues: ["password: must not be empty"]
+      })
+      assert.strictEqual(yield* countUsers(), 0)
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("PATCH /api/collections/users - empty password is dropped and the old password still logs in", () =>
+    Effect.gen(function* () {
+      yield* setupTables
+      yield* serveCollections
+      const createRes = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/users").pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            email: "blank-edit@example.com",
+            password: "original-pw",
+            passwordConfirm: "original-pw"
+          })
+        )
+      )
+      assert.strictEqual(createRes.status, 201)
+      const created = yield* jsonRecord(yield* createRes.json)
+      const id = yield* stringField(created, "id")
+
+      const loginRes = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/users/auth-with-password").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ email: "blank-edit@example.com", password: "original-pw" })
+        )
+      )
+      assert.strictEqual(loginRes.status, 200)
+      const token = yield* tokenFromLogin(yield* loginRes.json)
+
+      const patchRes = yield* HttpClient.execute(
+        HttpClientRequest.patch(`/api/collections/users/${id}`).pipe(
+          HttpClientRequest.bearerToken(token),
+          HttpClientRequest.bodyJsonUnsafe({ password: "" })
+        )
+      )
+      assert.strictEqual(patchRes.status, 200)
+
+      const reloginRes = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/users/auth-with-password").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ email: "blank-edit@example.com", password: "original-pw" })
+        )
+      )
+      assert.strictEqual(reloginRes.status, 200)
+    }).pipe(Effect.provide(testLayer))
+  )
+
   it.effect("GET /api/_schema — passes system annotations through instead of stripping them", () =>
     Effect.gen(function* () {
       yield* setupTables
@@ -893,6 +983,42 @@ describe("makeCollectionRouter", () => {
         )
       )
       assert.strictEqual(anonPatch.status, 403)
+    }).pipe(Effect.provide(testLayer))
+  )
+
+  it.effect("admin create with an empty password returns 422 and writes no row", () =>
+    Effect.gen(function* () {
+      yield* setupTables
+      yield* seedUser("emptyadmin@example.com", "secret", "_superadmin")
+      yield* Effect.flatMap(
+        HttpRouter.toHttpEffect(HttpRouter.addAll(makeCollectionRouter(ALL_COLLECTIONS, ADMIN_COLLECTIONS))),
+        HttpServer.serveEffect()
+      )
+      const adminLogin = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/_superadmin/auth-with-password").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ email: "emptyadmin@example.com", password: "secret" })
+        )
+      )
+      assert.strictEqual(adminLogin.status, 200)
+      const adminToken = yield* tokenFromLogin(yield* adminLogin.json)
+
+      const res = yield* HttpClient.execute(
+        HttpClientRequest.post("/api/collections/users").pipe(
+          HttpClientRequest.bearerToken(adminToken),
+          HttpClientRequest.bodyJsonUnsafe({
+            email: "admin-empty-password@example.com",
+            password: "",
+            passwordConfirm: ""
+          })
+        )
+      )
+      assert.strictEqual(res.status, 422)
+      const body = yield* decodeValidationFailure(res)
+      assert.deepStrictEqual(body, {
+        error: "validation_failed",
+        issues: ["password: must not be empty"]
+      })
+      assert.strictEqual(yield* countUsers(), 0)
     }).pipe(Effect.provide(testLayer))
   )
 
