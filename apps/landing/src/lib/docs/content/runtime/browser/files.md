@@ -33,7 +33,7 @@ The per-app file budget is 32 MiB (`DEFAULT_BROWSER_MAX_STORE_BYTES`), lowered t
 
 ## Protected files
 
-A protected field requires `auth: "bearer"` and a collection `view` rule. Mint a five-minute token with `POST /api/files/token` and pass it to `BrowserClient.fetchFile(collection, id, key, { token })`. A missing, invalid, or cross-collection token returns `403`, as does a collection without a view rule. A token still enforces the view rule. Render untrusted bytes as [Browser security](/docs/runtime/browser/security/) describes.
+A protected field requires bearer auth and a collection `view` rule. Mint a five-minute token with `POST /api/files/token` and pass it to `BrowserClient.fetchFile(collection, id, key, { token })`. A missing, invalid, or cross-collection token returns `403`, as does a collection without a view rule. A token still enforces the view rule. Render untrusted bytes as [Browser security](/docs/runtime/browser/security/) describes.
 
 ## Allowlist and rejection
 

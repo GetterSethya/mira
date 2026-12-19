@@ -89,7 +89,7 @@ To use another backend, pass a self-contained store layer:
 
 ### Dialects
 
-PostgreSQL and PGlite use a conditional upsert with `RETURNING`. MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback.
+SQLite, libSQL, PostgreSQL, and PGlite use a conditional upsert with `RETURNING`. MySQL and MariaDB use a locked transaction with `FOR UPDATE`, an explicit guard, and all-or-nothing rollback.
 
 SQLite, libSQL, PostgreSQL, and PGlite cap bucket names at 1,000,000 code points. MySQL and MariaDB reject buckets longer than 512 code points.
 

@@ -43,11 +43,11 @@ Bulk methods write one batch in a single transaction and are JSON-only. A missin
 
 `.raw()` rejects with the unwrapped `MiraError`. It carries `status`, `body`, and `retryAfterSeconds` when the server supplied one. Use `isRateLimited(error)` or `error.status === 429` to detect a backoff response, then honor `error.retryAfterSeconds` before the next attempt.
 
-A configured retry schedule does not retry `429` or `500`. Pass `retryOptions` per call, or set a default on the client:
+A configured retry schedule does not retry `429` or `500`. Queries accept `retryOptions` per call; mutations use a schedule set as a default on the client:
 
 ::: details Retry defaults
 
-`createMiraClient(baseUrl, { defaultRetryOptions: { schedule } })` sets one schedule for every operation. A per-call `retryOptions.schedule` wins over the default. With neither, the operation is not retried.
+`createMiraClient(baseUrl, { defaultRetryOptions: { schedule } })` sets a default schedule for operations that support retry. A per-call query `retryOptions.schedule` wins over the default. With neither, the operation is not retried.
 
 :::
 

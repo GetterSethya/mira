@@ -18,7 +18,7 @@ Request worker (dedicated)
 OPFS database or IndexedDB store
 ```
 
-An in-tab backend is a real `MiraApp` built with the public builder and adapted by `makeBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request)` returning a `Promise<Response>`. The adapter calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
+An in-tab backend is a real `MiraApp` built with the public builder and adapted by `makeBrowserApp`. It runs in a dedicated request worker and exposes `fetch(request)` returning an `Effect<Response, BrowserBootError>`. The adapter calls `MiraApp.buildWebHandler()`, which wraps `HttpRouter.toWebHandler`, so the same route assembly as a Node or Bun app handles list, view, create, update, delete, and bulk requests.
 
 There is no `serve()` and no `extend()`. `BrowserPlatform` throws `BrowserServeUnsupportedError` if a listener is requested; a browser cannot bind a port. There is also no Service Worker in the browser runtime: it cannot own an OPFS database and it cannot set an `HttpOnly` cookie.
 

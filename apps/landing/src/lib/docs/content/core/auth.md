@@ -69,7 +69,7 @@ Without a transport, these flows are disabled and their request endpoints return
 ## Common mistakes
 
 - A registration request returns `403`: no `create` rule is attached, and a detached `defineRule` result does nothing until it is passed to `.rules([...])`.
-- A create with an empty `password` fails validation, because `password` is required on create. An empty `password` on update is dropped instead, so a blank edit form keeps the existing hash.
+- A create that sends an empty `password` succeeds, because `required` checks only that the key is present, and the empty value is stored unhashed. Send a non-empty `password` and a matching `passwordConfirm`. An empty `password` on update is dropped instead, so a blank edit form keeps the existing hash.
 - A signup that sends `role: "admin"` succeeds: public signup plus a client-writable role field grants the role. Make the field server-managed, or set it in a plugin hook.
 
 ## Continue

@@ -28,7 +28,7 @@ Rules and relation targets are part of that same serialized form, so changing a 
 
 On each request the server resolves the session from [Auth](/docs/core/auth/) and compiles the action rule from [Access rules](/docs/core/rules/) into a SQL fragment. It validates the payload against the collection schema and strips hidden fields for non-admin callers.
 
-A write also stores any file bytes and applies field defaults before inserting or updating the row.
+A write also stores any file bytes. A create applies field defaults before inserting the row.
 
 A read ANDs your filter from [Querying and pagination](/docs/core/querying/) with the `list` rule. Rows you cannot see are omitted rather than leaked.
 

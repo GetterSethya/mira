@@ -11,7 +11,7 @@ These names cover the path through most guides. Each line is a starting point; t
 - **Querying:** `Filter`, `FilterBuilder`, `filterNodeToWhereClause`
 - **Rules:** `Rule`, `defineRule`, `applyRulesToCollections`
 - **Client:** `createMiraClient`, `CollectionClient`, `BrowserAuth`, `ServerAuth`
-- **Adapter:** `collectionAdapter`, `createCollectionAdapter`, `withCollections`
+- **Adapter:** `collectionAdapter`, `createCollectionAdapter`
 - **Runtime:** `NodePlatform`, `SqliteDatabase`, `LibsqlDatabase`, `PostgresDatabase`, `PgliteDatabase`, `MysqlDatabase`, `MysqlConfigError`, `mysqlDialect`, `PgliteConfigError`, `PgliteDataDirLockedError`, `PgliteCloseError`, `forceUnlockPglite`, `BunPlatform`, `BunSqliteDatabase`
 - **Operations:** `SmtpEmail`, `RateLimiter`, `ThumbnailService`, `makeTelemetryLayer`
 

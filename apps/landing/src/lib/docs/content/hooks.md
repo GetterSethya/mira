@@ -45,7 +45,7 @@ Rewrites to `cursor`, `id`, and `auth` are not forwarded, so a hook cannot repag
 
 ## Email hooks
 
-Plugins can use the `EmailService` directly and observe outgoing mail. `onEmailSend` runs serially and may rewrite the message or set `skip: true`. `onEmailSent` and `onEmailError` are detached observers. The serial chain has a 2-second fail-open timeout, and error hooks never fire for a missing transport.
+Plugins can use the `EmailService` directly and observe outgoing mail. `onEmailSend` runs serially and may rewrite the message or set `skip: true`. `onEmailSent` and `onEmailError` are detached observers. Each handler in the serial chain has a 2-second fail-open timeout, and error hooks never fire for a missing transport.
 
 ```ts
 MiraPlugin.define({
@@ -63,7 +63,7 @@ MiraPlugin.define({
 })
 ```
 
-The contexts carry `message`, `purpose`, `collection`, `userId`, and `originalTo`; `onEmailSend` also has `skip`. The built-in transport is SMTP. When no transport is configured the service still exists with `enabled: false`, so a plugin can check before sending. See [Email](/docs/email/) for transport setup and auth flows.
+The contexts carry `message`, `purpose`, `collection`, and `userId`; `onEmailSend` also has `originalTo` and `skip`. The built-in transport is SMTP. When no transport is configured the service still exists with `enabled: false`, so a plugin can check before sending. See [Email](/docs/email/) for transport setup and auth flows.
 
 ## Continue
 

@@ -66,7 +66,7 @@ Every field accepts a plain value or an Effect `Config`, resolved once at build,
 
 ## Thumbnails
 
-`ThumbnailServicePhotonLive` is wired into the foundation layer and supports JPEG, PNG, and WebP through `@cf-wasm/photon`. The file-serving route accepts a `thumb` spec in `WxH[tbf]` form.
+`ThumbnailServicePhotonLive` is the Node platform's thumbnail layer and supports JPEG, PNG, and WebP through `@cf-wasm/photon`. The file-serving route accepts a `thumb` spec in `WxH[tbf]` form.
 
 - `t` is cover, `b` is contain, and `f` is fill. No suffix defaults to cover.
 - A `0` axis scales proportionally. `0x0` returns the source size.
@@ -74,7 +74,7 @@ Every field accepts a plain value or an Effect `Config`, resolved once at build,
 - Results are cached best-effort at `_thumbs/<filename>/<spec>` in the same storage backend.
 - A resize failure falls back to the original.
 
-The app hardcodes the Photon layer. `ThumbnailServiceNoopLive` exists internally for tests and is not a public builder option.
+The platform supplies the thumbnail layer: Node uses `ThumbnailServicePhotonLive`, Bun uses `ThumbnailServiceBunLive`, and the browser uses `ThumbnailServiceNoopLive`. An app with no file fields also uses the no-op layer, which is not a public builder option.
 
 Protected files still need a file token or an admin session. See [security](/docs/operations/security/).
 

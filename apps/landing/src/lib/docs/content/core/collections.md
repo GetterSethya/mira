@@ -53,7 +53,7 @@ At boot Mira serializes each collection definition, stores it in the `_collectio
 
 A base or auth table always has `id`, `seqId`, `created`, and `updated` columns without you declaring them; a view is the query you supplied. Field annotations, defaults, and required rules are on [Fields](/docs/core/fields/).
 
-Serialization writes the collection-level annotations for you: `x-collection-kind` (`"base"`, `"auth"`, or `"view"`), `x-indexes`, `x-rules`, `x-auth`, and `x-view-query`. Mira writes every `x-*` key.
+Serialization writes the collection-level annotations for you: `x-collection-kind` (`"base"`, `"auth"`, or `"view"`), `x-indexes`, `x-auth`, and `x-view-query`. A rule binding adds `x-rules` when the app assembles the collection set. Mira writes every `x-*` key.
 
 ### Schema endpoint
 

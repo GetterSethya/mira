@@ -83,7 +83,7 @@ const bridge = await Effect.runPromise(
 
 The returned `BrowserClient` methods (`ready`, `fetch`, `fetchFile`, `clearFiles`, `dispose`, and `telemetry.logs`, `telemetry.spans`, `telemetry.maintain`) are Effect values too. Run each with `Effect.runPromise`, or compose them inside one Effect pipeline.
 
-`fromWorker` reads the page `databaseKind` and `databaseName`, and rejects a mismatch with `BrowserDatabaseKindMismatchError` or `BrowserDatabaseNameMismatchError` before `ready`. It rejects a mismatch before changing the store.
+`fromWorker` reads the page `databaseKind` and `databaseName`, and rejects a kind mismatch with `BrowserDatabaseKindMismatchError` before `ready`. It rejects a kind mismatch before changing the store.
 
 A durable preset without a descriptor fails with `BrowserDatabaseLockRequiredError`. OPFS files and a PGlite IndexedDB store open only with the lock.
 

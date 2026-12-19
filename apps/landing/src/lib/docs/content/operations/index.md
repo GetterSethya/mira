@@ -50,7 +50,7 @@ Add these steps only when you need them. Storage and email backends are selected
 | `migrations` | `{}` | `allowDestructive`, `logLevel`, and migration lock timeout |
 | `emailTemplates` | Built-in messages | App-wide and per-collection auth email overrides |
 
-Without `.email(...)`, `EmailService.enabled` is `false`, `send` fails with `EmailNotConfiguredError`, and email-dependent endpoints return `503 email_not_configured`. A collection that requires login OTP fails at boot instead of silently downgrading to password-only.
+Without `.email(...)`, `EmailService.enabled` is `false`, `send` fails with `EmailNotConfiguredError`, and email-dependent endpoints return `503 email_not_configured`. A collection that requires login OTP returns `503 email_not_configured` after a correct password instead of silently downgrading to password-only.
 
 The default telemetry layer prints JSON trace lines. The default CORS config reflects every requesting origin and allows credentials, so lock it down for production.
 

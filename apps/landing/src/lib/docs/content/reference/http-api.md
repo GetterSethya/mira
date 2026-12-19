@@ -6,6 +6,9 @@ Every Mira collection gets a generated REST surface, plus shared auth, file, sch
 |---|---|---|---|
 | `GET` | `/api/collections/:name` | List records | `200` |
 | `POST` | `/api/collections/:name` | Create a record (JSON or multipart) | `201` |
+| `POST` | `/api/collections/:name/bulk` | Create records in one transaction | `201` |
+| `PATCH` | `/api/collections/:name/bulk` | Update records in one transaction | `200` |
+| `DELETE` | `/api/collections/:name/bulk` | Delete records in one transaction | `200` |
 | `GET` | `/api/collections/:name/:id` | View one record | `200` |
 | `PATCH` | `/api/collections/:name/:id` | Update a record | `200` |
 | `DELETE` | `/api/collections/:name/:id` | Delete a record | `204` |
@@ -34,7 +37,7 @@ Unknown collections return `404`. View collections reject create, update, and de
 
 `/api/_schema` and both telemetry routes require a session belonging to a plugin-declared admin collection. An app with no admin plugin has an empty admin set, so every authenticated session gets `403`. Missing or invalid tokens get `401`.
 
-The schema payload lists each collection's name, kind, fields, required names, indexes, auth flags, and view query. The telemetry routes accept `filter`, `after`, and `limit`, and spans also accept `traceId`; they run newest-first and return `400` rather than `422` for a bad filter.
+The schema payload lists each collection's name, kind, fields, required names, indexes, auth flags, and view query. The telemetry routes accept `filter`, `after`, and `limit`, and spans also accept `traceId`; paginated results run newest-first (a `traceId` lookup returns that trace in created order) and they return `400` rather than `422` for a bad filter.
 
 ## Sessions
 

@@ -41,8 +41,9 @@ Query keys follow `[collectionName, action, ...params]`:
 | `getFirstOrNone(filter, options?)` | `[name, "getFirstOrNone", options ?? {}]` |
 | `getFullList(options?)` | `[name, "getFullList", options ?? {}]` |
 | `me()` | `[name, "me"]` |
+| `authConfig()` | `[name, "authConfig"]` |
 
-Omitted options normalize to `{}`, so `getList()` and `getList({})` produce the same key. `getFirstOrNone` omits its filter from the key, so two different filters share one cache entry. Use `getList` with a filter when the filter must be part of the cache identity.
+For `getList`, a non-null `cursor` is stringified in the key options, so a numeric cursor and its decimal string form share one entry. Omitted options normalize to `{}`, so `getList()` and `getList({})` produce the same key. `getFirstOrNone` omits its filter from the key, so two different filters share one cache entry. Use `getList` with a filter when the filter must be part of the cache identity.
 
 ## Mutations and invalidation
 

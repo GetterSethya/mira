@@ -8,7 +8,7 @@ import { LocalFileStorage } from "@gettersethya/mira"
 .storage(LocalFileStorage({ directory: "./uploads" }))
 ```
 
-`directory` is the storage root: every key is resolved against it, and the local layer rejects absolute paths and keys that escape the root. The dashboard storage description shows the live local directory and contains no credentials.
+`directory` is the storage root: every key is resolved against it, and the local layer rejects keys that escape the root. The dashboard storage description shows the live local directory and contains no credentials.
 
 ## Directories and permissions
 

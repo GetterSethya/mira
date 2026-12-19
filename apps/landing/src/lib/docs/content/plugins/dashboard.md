@@ -3,7 +3,7 @@ The dashboard plugin adds a browser admin UI and a management API to a Mira serv
 ## At a glance
 
 - The plugin needs a running Mira server and `@gettersethya/mira-dashboard`.
-- Registration stays open only while no superadmin exists, and the boot token is never stored. [First-boot registration](#first-boot-registration)
+- Registration stays open only while no superadmin exists, and the boot token is never persisted. [First-boot registration](#first-boot-registration)
 - The public `_superadmin` create route can create a superadmin; block it or override its `create` rule. [Superadmin and first boot](#superadmin-and-first-boot)
 
 ## Install and extend
