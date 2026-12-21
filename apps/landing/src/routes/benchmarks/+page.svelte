@@ -70,6 +70,7 @@
     bunBar: number;
   };
 
+  // @explicit-return -- Preserves the Runtime union for winner comparison.
   const winnerOf = (nodeValue: number, bunValue: number, lowerIsBetter: boolean): Runtime => {
     if (lowerIsBetter) return bunValue <= nodeValue ? 'bun' : 'node';
     return bunValue >= nodeValue ? 'bun' : 'node';
@@ -97,6 +98,7 @@
   const barWidth = (value: number, best: number, lowerIsBetter: boolean) =>
     lowerIsBetter ? (best / value) * 100 : (value / best) * 100;
 
+  // @explicit-return -- Preserves MetricRow shape with literal winner values.
   const makeRow = (spec: {
     id: string;
     group: MetricGroup;
