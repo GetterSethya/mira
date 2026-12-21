@@ -17,18 +17,27 @@ published by CI.
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0-alpha.39] - 2026-12-21
+
+### Added
+
 - **PGlite asset delivery and first-boot budget (#110).** The browser database
   plan now carries preset timeouts: PGlite gets 60 000 ms ready and 15 000 ms
   dispose, every other kind keeps 20 000 / 5 000, and an explicit
   `readyTimeoutMs` / `disposeTimeoutMs` still wins. `BrowserClient.timeouts`
   reports the effective pair; `browserBootBudget`, `resolveBrowserBudget`, and
   `DEFAULT_BROWSER_TIMEOUTS` are exported from the browser entries. The browser
-  example build precompresses compressible files over 1 KiB with brotli and
-  gzip, moves every subresource into a content-addressed `dist/v/<buildId>/`,
-  keeps the entry document at `/` on `no-cache` with an ETag, and gains
-  `verify:host` and `measure:host` scripts. The browser docs record the raw,
-  gzip, and brotli cost and the measured cold and warm boot.
-
+  end-to-end fixture build precompresses compressible files over 1 KiB with
+  brotli and gzip, moves every subresource into a content-addressed
+  `dist/v/<buildId>/`, keeps the entry document at `/` on `no-cache` with an
+  ETag, and gains `postbuild`, `verify-host`, and `measure-host` steps
+  (`test:browser:host` and `test:browser:measure`). The browser hosting docs
+  record the build-output contract, raw, gzip, and brotli cost, and the measured
+  cold and warm boot.
 - **In-tab browser backend (#32).** `@gettersethya/mira/browser` runs a Mira
   app in a dedicated request worker with WASM SQLite in memory or OPFS, no
   network listener, and a `Fetch` handler built by the new
@@ -42,65 +51,75 @@ published by CI.
   browser-only, and there is no security boundary against same-origin code or the
   device user.
 - **Database-agnostic browser runtime and PGlite preset (#39).** The in-tab
-  runtime now accepts any `BrowserMiraDatabase`; `createBrowserApp` takes a
-  `MiraDatabase`, and the page passes a `BrowserDatabaseOptions` descriptor with
-  an optional database worker, Web Lock, kind, and eviction adapter.
-  `SqliteWasmDatabase` is public on `@gettersethya/mira/browser/sqlite-wasm`, and
-  `PgliteBrowserDatabase` is new on `@gettersethya/mira/browser/pglite` (memory
-  or IndexedDB). The two subpaths keep the drivers out of each other's bundles.
-  `browserSqliteWasm()` and `browserPglite()` are the page helpers; a kind/name
-  handshake, a two-phase worker-kind ack, and a durable-preset lock guard fail
-  boot before an eviction marker can describe the wrong store. `verify:presets`
-  runs SQLite WASM and PGlite in Chrome, and the support matrix gains a Browser
-  column. PGlite needs `pglite.wasm`, `pglite.data`, and `initdb.wasm` served
-  next to its chunk and `node:module` external; the ~17 MB raw / 5.9 MB gzip
-  payload must be compressed and cached in production. The browser PGlite
-  preset uses `PgliteClient.layer`; a browser app installs `@effect/sql-pglite`
-  only, because the engine is its dependency. PGlite eviction, version, quota,
-  and multi-app work are tracked in #108-#112.
+  runtime now accepts any `BrowserMiraDatabase`, and the request worker composes
+  the app with `Mira.builder()` and `BrowserPlatform`. The page passes a
+  `BrowserDatabaseOptions` descriptor from `browserSqliteWasm()` or
+  `browserPglite()` with the database worker, Web Lock, kind, and eviction
+  adapter. `SqliteWasmDatabase` is public on
+  `@gettersethya/mira/browser/sqlite-wasm`, and `PgliteBrowserDatabase` is new
+  on `@gettersethya/mira/browser/pglite` (memory or IndexedDB), each with a
+  `fromWorker(init)` constructor that validates the page handshake. The two
+  subpaths keep the drivers out of each other's bundles. A kind/name handshake,
+  a two-phase worker-kind ack, and a durable-preset lock guard fail boot before
+  an eviction marker can describe the wrong store. `verify:presets` runs SQLite
+  WASM and PGlite in Chrome, and the support matrix gains a Browser column.
+  PGlite needs `pglite.wasm`, `pglite.data`, and `initdb.wasm` served next to
+  its chunk and `node:module` external; the ~17 MB raw / 5.9 MB gzip payload
+  must be compressed and cached in production. The PGlite browser preset uses
+  `PgliteClient.layer`; `@effect/sql-pglite` and `@electric-sql/pglite` are
+  bundled dependencies of `@gettersethya/mira`, so no separate install is
+  needed. PGlite eviction, version, quota, multi-app, and security follow-ups
+  ship in #108-#112 in this release.
 - **Browser OPFS file storage (#90).** A browser app with a `Field.file()`
   collection field now stores bytes in the Origin Private File System under
   `files/<appId>/` and serves them through the record-addressed
   `GET /api/files/:collection/:id/:filename` route and `POST /api/files/token`.
-  `BrowserStorage` is a factory over an OPFS tree in OPFS mode and an in-memory
-  tree in memory mode; a record stores a bare generated key whose extension
-  comes from the validated upload MIME. Protected fields keep the five-minute
-  token plus the view rule, and the browser route serves active types as
-  `application/octet-stream`. A per-app 32 MiB `maxStoreBytes` budget is
-  measured by walking the app tree and capped at one quarter of the reported
-  origin quota; `BrowserApp.clearFiles()` and the example's clear action reclaim
-  it. A browser file field requires a non-empty `mimeTypes` allowlist, active
-  types are rejected, and a JSON or multipart text file-field value returns
-  `422`. The example adds a protected `posts.attachment`, upload, read, delete,
-  and clear buttons, the safe rendering branches, and a Chrome file-quota smoke.
-- **OPFS table rebuild verification (#89).** The browser example now boots OPFS
-  databases with three collection versions: a base shape, a shape whose column type
-  change forces the SQLite scratch-table rebuild, and a shape whose unique index
-  fails inside that rebuild. A Playwright script asserts that rows, indexes, views,
-  the autoincrement high-water mark, and the stored schema survive the rebuild, that
-  the connection still reports `PRAGMA journal_mode = delete`, and that a failed
-  rebuild rolls back to the previous table. The check runs in the existing
-  `Browser smoke` workflow with
-  `pnpm --filter mira-example-browser verify:rebuild`.
-- **Browser persisted telemetry (#88).** `createBrowserApp({ telemetry: { mode:
-  "shared" } })` stores logs and spans in the app's OPFS database, caps them at
-  10,000 and 5,000 rows at write time, and exposes reads and manual retention
-  through `BrowserClient.telemetry`. Reads reuse the existing telemetry routes
-  through an internal router mode and the existing Fetch bridge, and flush the
-  telemetry queue first. Quota-shaped SQLite failures map to
-  `TelemetryQuotaExceededError`, drop the batch, and leave the worker serving; a
-  failed shared-store boot degrades to console telemetry instead of failing the
-  app. The example adds Read telemetry and Run retention controls, and the
-  Chrome smoke covers telemetry persistence across reload. The OPFS eviction
-  marker, warning, Reset, and telemetry gate ship in #92 below.
+  `browserStorage` and `BrowserStorage` build a `MiraStorage` from an OPFS tree
+  in OPFS mode or an in-memory tree in memory mode; `browserStorage.fromWorker`
+  derives `appId`, durability, and `maxStoreBytes` from the page handshake. A
+  record stores a bare generated key whose extension comes from the validated
+  upload MIME. Protected fields keep the five-minute token plus the view rule,
+  and the browser route serves active types as `application/octet-stream`. A
+  per-app 32 MiB `maxStoreBytes` budget is measured by walking the app tree and
+  capped at one quarter of the reported origin quota; `BrowserApp.clearFiles()`
+  and the example's clear action reclaim it. A browser file field requires a
+  non-empty `mimeTypes` allowlist, active types are rejected, and a JSON or
+  multipart text file-field value returns `422`. The browser end-to-end fixture
+  adds a protected `posts.attachment` with upload, read, delete, clear files, and
+  quota journeys plus safe rendering branches; the Vite example keeps upload and
+  protected read controls.
+- **OPFS table rebuild verification (#89).** The browser end-to-end fixture now
+  boots OPFS databases with three collection versions: a base shape, a shape
+  whose column type change forces the SQLite scratch-table rebuild, and a shape
+  whose unique index fails inside that rebuild. A Playwright script asserts that
+  rows, indexes, views, the autoincrement high-water mark, and the stored schema
+  survive the rebuild, that the connection still reports
+  `PRAGMA journal_mode = delete`, and that a failed rebuild rolls back to the
+  previous table. The check runs in the `Browser smoke` workflow as part of
+  `pnpm --filter @gettersethya/mira test:browser`, or alone with
+  `test:browser:rebuild`.
+- **Browser persisted telemetry (#88).** `.telemetry(browserSharedTelemetry())`
+  stores logs and spans in the app's database (OPFS for SQLite WASM, IndexedDB
+  for PGlite), caps them at 10,000 and 5,000 rows at write time, and exposes
+  reads and manual retention through `BrowserClient.telemetry`. Reads reuse the
+  existing telemetry routes through an internal router mode and the existing
+  Fetch bridge, and flush the telemetry queue first. Quota-shaped SQLite
+  failures map to `TelemetryQuotaExceededError`, drop the batch, and leave the
+  worker serving; a failed shared-store boot degrades to console telemetry
+  instead of failing the app. The browser end-to-end fixture adds Read telemetry
+  and Run retention controls, and the Chrome smoke covers telemetry persistence
+  across reload. The OPFS eviction marker, warning, Reset, and telemetry gate
+  ship in #92 below.
 - **Browser OPFS eviction detection and Reset (#92).** The page client writes
   `mira:opfs-initialized:<appId>` to `localStorage` and `sessionStorage` after
-  the first successful OPFS boot, with the configured `databaseName` as the
-  value. `databaseName` defaults to `appId` and a mismatch fails closed, so one
-  logical database per app is enforced. Boot combines the marker with a presence
-  probe of `opfs/` and `files/<appId>/` into a five-row decision: existing,
-  evicted, adopt, evicted from surviving files, or first boot. An evicted origin
-  starts no worker and `createBrowserClient` rejects with a typed
+  the first successful OPFS boot, with a versioned JSON marker recording the
+  configured `databaseName` and kind. `databaseName` defaults to `appId` and a
+  mismatch fails closed, so one logical database per app is enforced. Boot
+  combines the marker with a presence probe of `opfs/` and `files/<appId>/`
+  into a decision: existing, evicted, adopt, evicted from surviving files, or
+  first boot. An evicted origin creates no database client: the request worker
+  reports only the preset kind and is terminated, the SQLite worker receives no
+  port, and `createBrowserClient` fails with a typed
   `BrowserEvictionDetectedError` that carries `reset()`;
   `BrowserEvictionCheckError` covers an unreadable marker with no database, a
   marker that names a different database, and a failed probe. The example page
@@ -108,17 +127,70 @@ published by CI.
   Reset, which reacquires the Web Lock, re-probes, and deletes `opfs/`,
   `files/<appId>/`, and the marker in that order before reloading. File namespaces
   for other apps survive. A `BrowserStorageResetError` reports the failing Reset
-  step. A marker write failure, or a marker read failure with a
-  present database, serves with a visible `storageWarning`; an unreadable marker
-  with no database and a failed probe offer Reload instead of Reset. The example
-  adds a dedicated Chrome eviction smoke,
-  `pnpm --filter mira-example-browser eviction`.
+  step. A marker write failure, or a marker read failure with a present
+  database, serves with a visible `storageWarning`; an unreadable marker with no
+  database and a failed probe offer Reload instead of Reset. The browser
+  end-to-end suite adds a dedicated Chrome eviction smoke,
+  `pnpm --filter @gettersethya/mira test:browser:eviction`.
+- **PGlite eviction and version marker (#108).** `browserPglite({ mode: "idb" })`
+  now installs a PGlite eviction adapter that probes
+  `indexedDB.databases()`/`FILE_DATA` without opening PGlite, writes the store
+  kind, `server_version`, and a boot `instanceId` into the versioned marker,
+  fails boot with `BrowserDatabaseVersionMismatchError` on an engine change, and
+  extends Reset to delete the IndexedDB database, the app files, and the marker.
+  A legacy plain marker is adopted. The request worker starts the app only after
+  the eviction probe accepts the store, so an evicted boot creates no PGlite
+  client. The Chrome eviction smoke now covers SQLite and PGlite.
+- **Browser PGlite split-store warning and quota handling (#109).** The eviction
+  marker records `filesWritten` and `filesChangedAt`; when rows are present, the
+  app declares file fields, and `files/<appId>/` is empty, boot serves with a
+  split `storageWarning`, and Clear files is the non-destructive acknowledgement
+  that keeps the rows. Marker reads merge a `filesWritten` disagreement by the
+  latest `filesChangedAt` and still fail closed on other disagreements. A
+  quota-shaped SQL failure now maps to `507 insufficient_storage` and reaches
+  the page as `BrowserStorageQuotaError` (telemetry keeps
+  `BrowserTelemetryQuotaError`), and the Chrome journeys cover split, delete,
+  Clear files, adoption, JSON PATCH, live split, and quota.
+- **Browser multiple PGlite databases per origin (#111).** PGlite IndexedDB
+  derives a per-database Web Lock (`mira-browser-db-<databaseName>`), so
+  distinct PGlite databases on one origin boot side by side, while SQLite OPFS
+  keeps the origin-wide lock and refuses a second tab with
+  `BrowserLockUnavailableError`. Every client also holds the app lock
+  `mira-browser-app-<appId>` for its lifetime, refusing a second tab of the same
+  app even under another database name. Boot refuses another app's marker that
+  names the same database while a store is present, and Reset refuses while
+  another app's marker blocks the shared store (`BrowserStorageResetError` step
+  `state`) instead of deleting shared data; with no store present Reset
+  proceeds. The Chrome multi-app check covers two PGlite apps side by side,
+  marker ownership, app locks, and Reset refusal.
+- **PGlite in-process PostgreSQL preset (#82, #83, #85).** `PgliteDatabase`
+  runs PostgreSQL 18.7 inside Node or Bun through `@effect/sql-pglite` and
+  `@electric-sql/pglite` (bundled dependencies, no server URL). It accepts
+  `dataDir`, `username`, `database`, `relaxedDurability`, `statementTimeoutMs`,
+  `closeTimeoutMs`, `lockTimeoutMs`, `pendingGraceMs`, `instanceId`,
+  `recoverStaleLock`, `allowVersionMismatch`, `allowUnmarkedAdopt`,
+  `allowUnsafeFilesystem`, `migrateAtStartup`, and the PostgreSQL dialect's
+  migration and cursor behavior (a `BIGINT` `seqId` comes back as a decimal
+  string). File-backed directories are local-only and take a sibling
+  `<dataDir>.lock`; a second process or layer fails with
+  `PgliteDataDirLockedError`, while an omitted `dataDir` or `memory://` is
+  ephemeral. The `.mira-pglite-version` marker records engine, PostgreSQL,
+  `PG_VERSION`, and Mira versions and fails closed on a mismatch or a pending
+  marker. `mira-pglite-unlock <dataDir> [--force]` moves a stuck lock aside, and
+  `mira-pglite-backup` provides offline `backup`, `verify`, `restore` (with
+  `--resume` and `--cleanup-previous`), and `version` commands with a
+  checksummed sidecar and staged journaled swap; both CLIs are published bins
+  of `@gettersethya/mira`. Dedicated telemetry is refused on a file-backed
+  `dataDir` because PGlite is single-writer, and the PostgreSQL parity and Bun
+  smoke suites cover the preset.
 - **MySQL 8.4 and MariaDB 11.4 support (#30).** `mysqlDialect` composes the
   merged migration, text, and transaction capabilities with the remaining
   `DialectType` surface. `MysqlDatabase` backs the preset with
   `@effect/sql-mysql2`, exposes `maxConnections`, `connectionTTL`, `ssl`,
   `connectTimeout`, `disablePreparedStatements`, and `migrateAtStartup`, and is
-  exported from the main, Bun, and new `@gettersethya/mira/mysql` entries.
+  exported from the main, Bun, and new `@gettersethya/mira/mysql` entries. The
+  `@gettersethya/mira/mysql` subpath is driver-isolated so a MySQL-only app
+  never loads the SQLite or libSQL presets.
   MySQL 8.4 is validated at 8.4.13; MariaDB 11.4 requires 11.4.6 or newer
   because earlier patches lack the `utf8mb4_0900_*` collations, and is validated
   at 11.4.13.
@@ -201,6 +273,12 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   (`bun run packages/mira/tests/databases/postgres-bun.e2e.ts`) runs the Bun
   preset, migrates a collection, inserts, and asserts a native boolean and a
   restarted `BIGINT` sequence.
+- **Final collection set on `MiraApp`.** `app.collections` exposes the final
+  served collection set (app, plugin, and admin collections with rules applied),
+  so a `migrateAtStartup: false` migration job can migrate exactly what the app
+  serves without reaching into private config.
+- **libSQL database support.** `LibsqlDatabase({ url, authToken?, syncUrl?, syncInterval?, synchronous? })` and the `TursoDatabase` alias run on Node and Bun through `@effect/sql-libsql`. Local `file:` and `:memory:` URLs use WAL, an optional synchronous mode, `busy_timeout=5000`, and `foreign_keys=OFF`. Remote `libsql:`, `http(s):`, and `ws(s):` URLs skip writable pragmas. A `syncUrl` embedded replica disables auto-migration so DDL is not sent through the replica. Telemetry works on local and remote databases; remote usage should set `flushBatchSize` and `flushInterval`.
+- **libSQL e2e and packaging coverage.** A Docker-backed sqld test covers migrations, CRUD, list/filter/sort/cursor, rules, auth, bulk, table rebuilds with views, telemetry, and retention. The Node and Bun pack smokes prove the root entry does not eagerly load the native libSQL addon, and a Bun libSQL file/remote smoke runs in CI.
 - **Opt-in Effect schema compiler.** `Mira.builder().schemaCompiler({ mode:
   "jit" })` registers collection create/update input schemas, request-body and
   filter schemas, and span attributes with Effect's JIT compiler before the
@@ -209,15 +287,373 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   and validation issues are unchanged. Off by default, process-wide once
   enabled. `BENCH_SCHEMA_JIT=on` exposes the switch in the benchmark harness.
   (#79)
-- **PGlite eviction and version marker (#108).** `browserPglite({ mode: "idb" })`
-  now installs a PGlite eviction adapter that probes
-  `indexedDB.databases()`/`FILE_DATA` without opening PGlite, writes the store
-  kind, `server_version`, and a boot `instanceId` into the versioned marker,
-  fails boot with `BrowserDatabaseVersionMismatchError` on an engine change, and
-  extends Reset to delete the IndexedDB database, the app files, and the marker.
-  A legacy plain marker is adopted. The request worker starts the app only after
-  the eviction probe accepts the store, so an evicted boot creates no PGlite
-  client. The Chrome eviction smoke now covers SQLite and PGlite.
+- **Collection-aware auth email templates.** `.emailTemplates({ defaults, collections })`
+  lets an app override any of the six built-in auth emails (verification, login
+  OTP, passwordless OTP, password reset, email change, login alert) per collection
+  or app-wide. Overrides are typed render functions, not string templates;
+  resolution is collection → global → built-in. Subjects are CRLF-sanitised and
+  `escapeHtml` is exported for custom bodies. The dashboard shows each auth
+  collection's effective templates read-only at **Schema → Email**, with source
+  labels and sentinel preview data; the preview route is auth-wrapped and never
+  returns recipients, live links or SMTP credentials.
+- **Dashboard schema inspector for rules and indexes.** The collection schema
+  dialog now has Fields / Indexes / Rules / Email / View query tabs. Rules show
+  one row per action (including auth `manage`), a readable verdict, referenced
+  fields, and collapsible raw JSON; missing rules are explicitly reported as
+  deny-all. Indexes show single/composite coverage, unique/system flags, and
+  decidable structural findings. `GET /api/_schema` now returns `rules`,
+  server-computed `ruleSummary`, and normalized `indexes` including the injected
+  auth email index's `system` marker.
+
+### Changed
+
+- **Stricter private return-type rule.** The `mira/no-unnecessary-return-type`
+  rule now rejects explicit return annotations on every private function,
+  including arrow functions, nested functions, and non-exported object and class
+  members, and on functions marked `@internal` (propagated to nested
+  functions). It also rejects primitive and `Promise` annotations on exported
+  functions whose body makes the type obvious; type predicates and public
+  exported named annotations stay allowed. Necessary annotations carry
+  `// @explicit-return -- <reason>`, including places where inference would
+  widen a literal union, and the cleanup removed hundreds of redundant
+  annotations across packages, tests, and the landing app.
+- **Typed startup errors.** Builder and startup configuration validation now
+  uses `Schema.TaggedError` classes instead of plain `Error`. `BuilderOrderError`
+  and `IncompleteBuilderError` form `MiraBuilderError` (with
+  `isMiraBuilderError`), while `MiraStartupError` covers
+  `EmailTemplateCollectionError`, `DuplicateCronNameError`,
+  `DuplicateRuleBindingError`, `UnknownRuleCollectionError`, `CorsConfigError`,
+  `RateLimitPolicyConfigError`, `BatchMutationConfigError`,
+  `SmtpTemplateConfigError`, `BunRuntimeConfigError`, `ViewCollectionConfigError`,
+  `PostgresConfigError`, `MysqlConfigError`, `LibsqlConfigError`,
+  `PgliteConfigError`, `PgliteDataDirLockedError`, `TelemetryConfigError`, and
+  `TelemetryCapsError`. `@gettersethya/mira` exports
+  `MiraStartupErrorSchema`, `isMiraStartupError`, `MiraBuilderError`,
+  `isMiraBuilderError`, and the `MiraBootError` alias (`MiraStartupError |
+  SqlError.SqlError | Schema.SchemaError`). The fluent builder stays synchronous and throws these
+  errors at the call site, and `@gettersethya/mira-collection` exports the pure
+  `StartupCheck`, `runStartupCheck`, and `failStartupCheck` helpers.
+- **Plugin layer and cron typing.** `MiraPlugin` now separates its `RouteR`,
+  `CronR`, and `LayerR` parameters, and `MiraPlugin.fromLayer` accepts any
+  infallible `Layer<never, never, LayerR>` whose requirements are satisfied by
+  the app's plugin-layer services, returning a plugin with that `LayerR`.
+  Plugin cron definitions and hooks are typed through distinct cron and runtime
+  service unions, and `MiraApp.extend` checks the plugin's route, cron, and
+  layer requirements. Explicit single-parameter `MiraPlugin<R>` annotations now
+  apply `R` to routes only; the cron and layer parameters default to `never`.
+- **Effect-first package surfaces and strict lint gates.** Package `src` and
+  tests, root `scripts/**/*.ts`, and benchmark sources reject async functions,
+  top-level await, Promise chaining, dynamic imports, sync/fork runtime bridges,
+  global timers, deep nested ifs, manual tag literals, direct `Effect.runPromise`
+  outside approved boundaries, `Effect.runPromise(effect.pipe(...))` wrappers,
+  and empty `try`/`catch`/`finally` blocks through the strict oxlint rules,
+  alongside the `@effect/tsgo` recommended preset in type-aware mode. Browser
+  client, app, storage, bridge, and PGlite backup APIs return Effects instead of
+  Promises; the PGlite backup CLI uses Effect `FileSystem`, `Path`, `Terminal`,
+  and `Match` services, and only the client SDK's `.raw()` and browser auth
+  Promise methods cross the boundary directly with `Effect.runPromise`.
+  `@effect/sql-pglite` and `@electric-sql/pglite` are regular dependencies
+  instead of optional peers, so PGlite, Photon, and libSQL load through static
+  imports at module load. The obsolete missing-peer PGlite test is removed, the
+  private `packages/bun-e2e` package is dissolved into
+  `packages/mira/tests/bun`, and the browser API change requires Effect
+  boundaries in callers. `pnpm lint` also runs a Svelte AST lint
+  (`no-async-effect`, `no-manual-async-state`, and `no-empty-try-catch`) and the
+  rule self-tests; the gate is clean with zero errors and zero warnings. Source
+  findings were fixed rather than suppressed (Effect Schema for JSON, typed
+  errors, `Effect.ignore`, `Effect.tapError`, `Schema.Finite`, and Effect v4
+  scheduler and logging APIs). `effecttsgo/unstable-api-usage` is off because
+  Mira intentionally builds on Effect's unstable SQL APIs,
+  `effecttsgo/lazy-effect` is off because converting the exported zero-argument
+  helpers and service members would break their public call shape, test HTTP
+  helpers decode bodies with `HttpIncomingMessage.schemaBodyJson`, retry and cron
+  helpers preserve concrete error channels, and `tsconfig` path mappings no
+  longer use `baseUrl`.
+- **Per-page support ledger.** The standalone Reference / Support matrix page
+  is gone. Each runtime and database preset page now carries its own `## Support`
+  block rendered from one source list as a status ledger: a verdict strip,
+  computed common and exception groups, and a behavior section for databases.
+  The generated tables and byte-parity check are replaced by a directive check
+  and a renderer fixture. The database index links SQLite WASM to a
+  browser-only page, and the old `/docs/reference/support-matrix/` URL is
+  removed without a redirect.
+- **Task-first docs tree.** The landing docs move from 16 flat pages to 51
+  nested pages in 12 sections: Getting started, Core concepts, Runtime,
+  Database, Storage, Client SDK, Plugins, Email, Hooks, Cron, Operations, and
+  Reference. Each section has an overview, URLs mirror the tree, and the sidebar
+  is a disclosure tree with brand marks and section icons. Long pages split by
+  task, exhaustive detail moves to a reference page or a collapsed block, and
+  every page is checked for its template, links, anchors, and disqualifier. The
+  old flat `/docs/<slug>/` URLs are removed without redirects.
+- **Landing docs and benchmark polish.** The Field reference is a card-grid
+  entry index with builder signatures, stored values, options, and examples
+  checked against collection source; Email is a top-level section; Storage and
+  Node runtime pages are added; SQLite and libSQL/Turso and Collections and
+  Fields are split into separate pages. Every At a glance block is rewritten to
+  one to three single-sentence bullets, the 11 densest guides fall from 10,771
+  to 5,541 prose words with eight new reference pages, install and run commands
+  render for pnpm, npm, yarn, and Bun, and docs pages show the pre-alpha notice.
+  A reconciliation pass aligns the guides with the current client SDK, HTTP API,
+  core, storage, browser runtime, hooks, operations, and plugin APIs. Browser
+  security and hosting docs record the local-first threat model, CSP,
+  asset-delivery contract, and storage isolation options (Storage Buckets and
+  partitioned origins are not security boundaries; a separate origin is the
+  follow-up). The benchmark page and shared header are rebuilt with four primary
+  links plus Quickstart, a filterable scoreboard, precise delta wording, and a
+  light/dark method panel, and Tailwind v4 is wired into the landing app over
+  the existing mono/paper tokens.
+- **Browser example uses Vite React.** `apps/example-browser` now follows the
+  `npm create vite@latest` React layout (`index.html`, `src/main.tsx`,
+  `src/App.tsx`, `vite.config.ts`, `?worker&url`) and keeps only the demo
+  scripts (`dev`, `build`, `preview`, plus `typecheck`). Its data layer is the
+  typed Mira client with the TanStack adapter and `useQuery` / `useMutation`.
+  The browser Playwright suite moved to a private fixture under
+  `packages/mira/tests/browser/e2e`, which applies the #110 versioned host,
+  compression, and guards; `scripts/build.ts`, the example harness, and the
+  direct esbuild dependency are removed.
+- **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
+  resolves the boot budget as the caller's override, then the preset plan, then
+  20 000 / 5 000. The example page drops its PGlite-only
+  `readyTimeoutMs: 60_000` / `disposeTimeoutMs: 15_000`. `BrowserDatabasePlan`
+  now requires `readyTimeoutMs` and `disposeTimeoutMs`; use
+  `planBrowserDatabase` or add both fields to a hand-built plan.
+- **Breaking: browser composition is builder-first (#39).** The browser app is now a real
+  `Mira.builder().platform(BrowserPlatform).database(...).storage(browserStorage(...)).build()`;
+  `createBrowserApp` and `CreateBrowserAppConfig` are removed from the public
+  browser entry. `startRequestWorker` takes a `{ build }` callback and
+  `makeBrowserApp` adapts the built app. `BrowserPlatform` uses
+  `@effect/platform-browser` for `CryptoService` and `runMain`, and no longer supplies a no-op
+  `FileSystem`/`Path`: `MiraPlatform<S>` and `MiraStorage<R>` are generic, and `.platform()` must
+  precede `.storage()`. `createMiraClient` gains a `transport` option and `BrowserClient` exposes
+  `httpClient`, so the page uses the typed collection client instead of raw `fetch(Request)`.
+  `SqliteWasmDatabase.fromWorker` and `PgliteBrowserDatabase.fromWorker` validate the page
+  handshake; PGlite mode comes from `databaseKind`, never `locked`.
+- **Breaking: browser client configuration (#39).** `createBrowserClient` no
+  longer takes `sqliteWorkerUrl` or `lockName`; pass
+  `database: browserSqliteWasm({ workerUrl })` or `database: browserPglite()`.
+  The SQLite preset and worker helper moved from
+  `@gettersethya/mira/browser` to `@gettersethya/mira/browser/sqlite-wasm`. The
+  browser app now takes a `BrowserMiraDatabase`, not a
+  `SqliteWasmDatabaseConfig`.
+- **The thumbnail default changes from Photon to no-op.** The main builder
+  imports only `ThumbnailServiceNoopLive` and uses
+  `platform.thumbnailLayer ?? ThumbnailServiceNoopLive` when a collection has a
+  file field. `NodePlatform` supplies the lazy Photon layer explicitly,
+  `BunPlatform` keeps its native layer, and `BrowserPlatform` supplies the
+  no-op. The browser source graph no longer reaches `@cf-wasm/photon`. A custom
+  platform that omitted `thumbnailLayer` now gets the no-op; set it explicitly
+  to restore Photon.
+- **The browser file key extension comes from the validated MIME type.**
+  `makeFileKey` gains an optional MIME argument and options object; the
+  `safeExtension` path maps `image/png` to `.png`, `text/plain` to `.txt`,
+  unknown types to `.bin`, and never uses the client filename. The server path
+  sanitizes the original extension to one alphanumeric segment and keeps a
+  media type such as `mp4` or `js`. An `image/png` upload named `x.html` now
+  serves as `image/png` in the browser.
+- **`BrowserStorage` changes from a constant to a factory.** `BrowserStorage`,
+  `browserStorage`, and `makeBrowserStorage` are exported from
+  `@gettersethya/mira/browser`; `BrowserStorage` takes
+  `{ appId, tree, durable, maxStoreBytes? }`, and `browserStorage` chooses the
+  OPFS or memory tree from `durable` while `browserStorage.fromWorker(init)`
+  derives `appId`, durability, and budget from the page handshake. The browser
+  builder no longer rejects every file field: a collection with a file field
+  mounts the file routes and must declare a `mimeTypes` allowlist without active
+  types, and a protected field must have a bearer session and a view rule.
+- **`StoreSqlCapabilities` gained required members.** Custom dialects must now
+  supply `keyColumnType`, `textColumnType`, `bucketColumnType`,
+  `bucketMaxLength`, `createIndexIfNotExists`, `isIgnorableBootstrapError`,
+  `insertIgnoreClause`, `upsertClause`, `mutationResult`, and `challengeLive`.
+  The built-in SQLite, libSQL, PostgreSQL, MySQL, and MariaDB dialects already
+  do. Internal store DDL identifiers are now quoted on every engine, and the
+  rate-limit retention delete uses one derived-table shape on every engine;
+  schema and semantics are unchanged.
+- **The migrator has a catalog-guarded statement mode for engines where DDL
+  commits implicitly.** `DialectType.migrationModel` selects `transaction` or
+  `statement`. Statement mode reserves one connection, applies DDL outside a
+  transaction, checks `information_schema` before and after, retries transient
+  conflicts, and writes `_migrations` and `_collections` last in one
+  parameterized transaction. `plan` and `status` are read-only on those engines.
+  The required `migrationModel` field is a source-breaking addition for external
+  dialect implementations.
+- **`TranslatePlanContext` gains the guarded `readonlyQuery` executor and
+  `translatePlan`'s error channel includes `SqlError`.** The context type is not
+  root-exported; the change is source-compatible through the exported
+  `DialectType` signature; the supported package surface is unaffected, and any
+  external code referencing the internal context type directly must supply the
+  executor. Six silent successes become named refusals (untracked and tracked
+  dependents of rebuilt or dropped objects, triggers on recreated views,
+  explicit column lists, triggers on rebuilt tables, a `createView` over an
+  existing untracked object), and a migration that would have succeeded while
+  leaving a connected view broken now rolls back on its probe.
+- **Breaking: user filter `like` requires a dialect pattern renderer.**
+  `DialectType` gains a required `caseInsensitivePattern(left, right)` member, and
+  `FilterCompileOptions` gains a required `caseInsensitivePattern` member of the
+  same shape. Custom dialects and direct filter-compiler callers must supply it.
+  `FilterCompileOptions` is now exported from `@gettersethya/mira-collection` so
+  callers can name the changed option. The rule-side `caseInsensitiveLike`
+  capability is unchanged and still limited to `prefix` and `contains`. libSQL
+  inherits the SQLite `LIKE` behavior.
+- **Custom dialects must implement `StoreSqlCapabilities.isDuplicateKey`.**
+  This required classifier names how a dialect recognizes a primary-key or
+  unique-key violation. SQLite-like dialects can spread `sqliteDialect.store`;
+  new engines must supply a structured predicate. The PostgreSQL capability
+  object now classifies SQLSTATE `23505` for the shipped dialect.
+- **The collection cursor is now opaque `number | string`.** The shipped SQLite
+  and libSQL presets keep returning numbers. PostgreSQL `BIGINT` cursors are
+  canonical decimal strings, because a JSON number cannot represent every
+  64-bit value exactly. `after` accepts either form and never rounds a large
+  decimal string. A final page with exactly `perPage` rows now returns
+  `nextCursor: null` instead of forcing one extra empty request. Descending
+  `seqId` pagination now advances. A page with more rows and an unusable
+  last-returned `seqId` logs and fails visibly instead of returning null. The
+  client no longer retries HTTP 500 on any operation; 503 still retries.
+  TanStack Query keys stringify a non-null cursor, so a numeric cursor and its
+  decimal string share one cache entry.
+- **Breaking: `DialectType` gains a required `transactionProbe` member.** It
+  names the transaction liveness probe strategy (`nested-begin` or
+  `select-only`); a custom dialect must choose a verified strategy because no
+  default is safe on an unverified engine. The `TransactionProbeStrategy` type
+  is re-exported from the package root alongside `DialectType`.
+- **Breaking: `makeMutationBatcherLayer` now requires `Dialect`.** It reads the
+  probe strategy from the active dialect at layer build. Direct builders of the
+  layer must provide it; the public collection service layer signatures are
+  unchanged because `CollectionServiceDeps` already includes `Dialect`.
+- **PostgreSQL batches now follow the documented per-entry failure policy.**
+  A statement-level failure isolates to its entry instead of being accidentally
+  all-or-nothing, so entries that already succeeded still commit. The PostgreSQL
+  preset ships in this change.
+- **A failed savepoint release after a successful entry now aborts the batch.**
+  The wrapper-failure guard compares the guarded exit's cause with the entry's
+  own cause; when they differ the batch aborts without probing instead of
+  settling only that entry as a failure while its row commits.
+- **A fast-path failure after a successful write commits that row on PostgreSQL.**
+  This hazard already exists on SQLite and was previously masked on PostgreSQL by
+  the misfiring probe; the single-entry fast path has no savepoint.
+- **libSQL inherits the SQLite probe declaration.** Local and remote libSQL use
+  `nested-begin` through `sqliteDialect`, unchanged by this work.
+- **Rule, filter, and view types are PostgreSQL-safe without changing normal
+  SQLite rows.** Rule comparisons of non-text columns to string literals now cast
+  the literal to the column type and leave the column uncast, so `age >= "18"`
+  compares numerically; `FieldValueType` gains `"bigint"` for `seqId` and
+  PostgreSQL renders `::bigint`. The user filter compiler casts comparison and
+  `IN` values to the field type, casts `like` patterns and non-text `like` columns
+  to text, accepts booleans (encoded as `0`/`1` on SQLite), and validates
+  malformed integer, number, boolean, and bigint strings as 422. A view row is
+  decoded by its declared field types, including `BIGINT` `COUNT`/`SUM`, numeric
+  strings, booleans, and JSON. SQLite SQL is unchanged unless a filter value was
+  previously malformed and silently coerced.
+- **`seqId` normalization at the collection decode boundary.** PostgreSQL `BIGINT`
+  decodes to a JavaScript bigint, which `JSON.stringify` rejects. The decoder
+  converts a top-level or nested-`expand` `seqId` to a canonical decimal string
+  when the dialect sets `normalizesBigintSeqId`. SQLite and libSQL keep the number
+  and the identity fast path.
+- **PostgreSQL text literals render as `E'...'`.** Backslashes and single quotes
+  are escaped independently of `standard_conforming_strings`, so schema JSON in
+  `_collections` and any other DDL literal stay safe. Null, boolean, and numeric
+  literals are unchanged.
+- **`like` adds an `ESCAPE` clause on both engines.** SQLite renders
+  `ESCAPE '\'` and PostgreSQL renders `ESCAPE E'\\'`, so a backslash escapes `%`
+  and `_` instead of matching a literal backslash. Patterns without a backslash
+  are unchanged.
+- **Migrations run in one transaction with a PostgreSQL advisory lock.**
+  `Migrator.migrate` now runs `migrationTransactionSetupSql`, the system-table
+  bootstrap, the stored-schema read, the plan render, the labeled DDL, the
+  `_migrations` row, and the `_collections` upsert in one transaction. PostgreSQL
+  takes `pg_advisory_xact_lock` after pinning `READ COMMITTED`, so concurrent
+  replicas serialize. `Migrator.plan` and `Migrator.status` take a non-blocking
+  preview lock and fail with `MigrationBusyError` instead of waiting or racing
+  the bootstrap. SQLite and libSQL keep their behavior and omit the preview lock.
+  `PostgresDatabase.migrateAtStartup: false` supports a single collection
+  migration job; internal store and shared telemetry bootstrap DDL still runs on
+  each boot.
+- **Telemetry retention uses a portable derived-table delete.** MySQL 8.4 and
+  MariaDB 11.4 reject a `LIMIT` directly inside an `IN` subquery, so retention
+  now deletes through a derived table. A `returning` dialect runs
+  `DELETE ... RETURNING 1` and counts the returned rows; an `affectedRows`
+  dialect runs the same delete without `RETURNING` and reads the affected count.
+  The `seqId` list stays server-side, so a large `seqId` never crosses into
+  JavaScript. An unreadable or impossible affected-row count now fails instead
+  of silently stalling after a partial batch; a 1,000-batch cap stops a wrong
+  reader with a partial-run warning. The daily cleanup cron marks a failed
+  retention run as an error instead of logging a zero-count success.
+- **Internal PostgreSQL DDL capability and plan notes.** `TranslatePlanContext`
+  gains a required `views` map with stored and desired query shapes.
+  `MigrationPlan` and `TranslatedPlan` gain optional `notes`.
+  `postgresDdlSql` renders identity columns, boolean and real types, native
+  `ALTER COLUMN`, 63-byte-safe index names, and dependent-view drops and
+  recreates. This is the PostgreSQL DDL used by the shipped dialect. SQLite and
+  libSQL behavior is unchanged for plans without a `dropColumn`; see the SQLite
+  dependent-view fix below.
+- **Internal auth, session, rate-limit, config, and cron stores are dialect-aware.**
+  `DialectType.store` supplies bootstrap locking, a zero-or-one-row column probe,
+  request-path lock timeout, and retry classification. SQLite and libSQL keep
+  their current non-transactional DDL path; PostgreSQL uses a transaction-scoped
+  advisory lock. Epoch-millisecond columns now use `BIGINT`. The token store
+  uses parameterized `ON CONFLICT DO NOTHING`, cron state uses
+  `ON CONFLICT DO UPDATE`, and the rate-limit store uses a write-free
+  conditional upsert with a read-only pre-blocked fast path. `_config` is
+  created by `AppConfigLive` and the cron layer through one shared DDL constant.
+- **Breaking: store layers and `DialectType` changed.** `DialectType` gains a
+  required `store` member. `AppConfigLive`, `TokenStoreLive`,
+  `AuthChallengeStoreLive`, `SqlRateLimitStoreLive`, and
+  `makeCronServiceLayer` now require `Dialect`. `SqliteRateLimitStoreLive` is
+  renamed to `SqlRateLimitStoreLive`; the old name remains as a deprecated
+  alias until the next minor release.
+- **Telemetry now sits behind a `TelemetryStore` boundary.** `makeTelemetryLayer`
+  supports dedicated storage (a full database preset with both `SqlClient` and
+  `Dialect`) and shared storage (the application database). The SQL-free core
+  owns queueing, batching, drain, and shutdown; `SqlTelemetryStore` owns appends,
+  retention, reads, and migrations. `flushBatchSize` and `flushInterval` are
+  available without changing the default one-row behavior. Telemetry migration
+  metadata is isolated in shared mode with `_telemetry_collections` and
+  `_telemetry_migrations`; dedicated databases keep `_collections` and
+  `_migrations`, so existing telemetry files upgrade without table re-creation.
+- **Dialect telemetry hooks.** `DialectType` now supplies placeholders, a
+  portable upsert for the migrator, and optional setup, cleanup, retry, and
+  insert-conflict hooks. SQLite keeps its PRAGMAs and busy classifier in
+  `dialect-sqlite.ts`; the telemetry core never branches on a dialect name.
+- **Telemetry responses and schemas are unchanged.** The span response still
+  omits `seqId`; the filtered span cursor is fixed internally. Logs keep their
+  existing fields and response shape.
+- **Rule SQL now compiles with the active dialect.** Identifier quoting,
+  current timestamp, timestamp add, timestamp diff, case-insensitive LIKE, and
+  typed parameter casts are dialect capabilities. `dateDiff` honors `day`,
+  `hour`, and `minute`. SQLite keeps its existing SQL and libSQL inherits it. A
+  pure `postgresRuleSql` renderer is validated on PostgreSQL 17.12; it is not a
+  database preset and adds no driver.
+- **Breaking: dialect is required for repository and rule APIs.**
+  `RepositoryLive` now requires `Dialect`. `enforceRule`, `enforcerForAction`,
+  `buildCtxCacheTag`, `authenticateSession`, `idClause`, `cursorClause`,
+  `keysetClause`, `resolveCtxPlaceholders`, `resolveFieldRefs`, and
+  `filterNodeToWhereClause` take stricter arguments. `enforcerForAction` is the
+  normal column-mode entry point; `payloadEnforcerForAction` handles create and
+  manage pre-checks. `DialectType` gains `currentTimestamp`, `timestampAdd`,
+  `timestampDiff`, `caseInsensitiveLike`, and `castValue`. The package root now
+  exports `Dialect`, `sqliteDialect`, `DialectType`, `RuleSqlDialect`,
+  `FieldValueType`, `Quote`, and `TimestampUnit` so custom layers can satisfy
+  the requirement.
+- **Placeholder translation is explicit.** The repository rewrites `?` to
+  `Dialect.placeholder` and executes raw statements through `sql.unsafe`;
+  `Statement.literal` does not perform that translation. Create and manage
+  pre-checks use the same rewrite. Token rewriting skips quoted identifiers and
+  string literals.
+- **Plugin routes may depend on the collection set.** `MiraPlugin.routes` accepts
+  either a static route array or a function receiving the final resolved
+  collection list, so plugin routes can validate names (the dashboard email
+  template preview uses this to 404 non-auth collections).
+- **GitHub release notes.** The Publish workflow now extracts the matching
+  `## [<version>]` section from `CHANGELOG.md` with `scripts/release-notes.ts`
+  and uses it as the GitHub release body instead of `--generate-notes`.
+  `pnpm release:alpha` / `pnpm release:stable` refuse to tag when that section
+  is missing or empty.
+
+### Removed
+
+- **Breaking: telemetry API rename.** `makeSqliteTelemetryLayer` is now
+  `makeTelemetryLayer`, `makeSqliteTelemetryLayerForClient` is now
+  `makeTelemetryLayerForClient`, and `SqliteLoggerConfig` is now
+  `TelemetryLoggerConfig`. `TelemetrySqlClient` is removed; use
+  `TelemetryStore`. There are no compatibility aliases.
 
 ### Fixed
 
@@ -225,6 +661,11 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   transparent data-URL icon, so the browser stops requesting `/favicon.ico` and
   replaces the icon cached from the earlier `favicon.svg`. There is no icon file
   to serve.
+- **Docs At a glance content keeps `$&` literal.** The rendered At a glance
+  alert was inserted with a plain `String.replace` replacement string, so
+  escaped code such as `scrypt$&lt;salt&gt;` re-inserted the whole matched
+  section. The alert is now built through a replacer function and guarded by a
+  docs fixture.
 - **The browser bridge carries bytes in both directions.** `encodeRequest`,
   `decodeRequest`, `encodeResponse`, and `decodeResponse` always carry
   `Uint8Array` bodies after the 10 MiB check, so a `text/plain` body with
@@ -324,343 +765,11 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   `BEGIN`/`ROLLBACK` on that engine, so it can no longer abort the outer
   transaction with its cleanup `ROLLBACK`. The PostgreSQL preset ships in this
   change.
-
-### Changed
-
-- **Effect-first package surfaces and strict lint parity.** Package `src` and tests now reject async functions, top-level await, Promise chaining, dynamic imports, sync/fork runtime bridges, global timers, and deep nested ifs through the strict oxlint rules. Browser client, app, storage, bridge, and PGlite backup APIs return Effects instead of Promises; only the client SDK's `.raw()` and browser auth Promise methods cross the boundary directly with `Effect.runPromise`. `@effect/sql-pglite` and `@electric-sql/pglite` are regular dependencies instead of optional peers, so PGlite, Photon, and libSQL load through static imports at module load. The obsolete missing-peer PGlite test is removed, and the browser API change requires Effect boundaries in callers.
-
-- **Per-page support matrices.** The standalone Reference / Support matrix page
-  is gone. Each runtime and database preset page now carries its own `## Support`
-  block, rendered from one source list, and the database index links SQLite
-  WASM to a new browser-only page. The old `/docs/reference/support-matrix/`
-  URL is removed without a redirect.
-
-- **Support ledger.** The `## Support` block is now a status ledger rendered by
-  a markdown-it container: a verdict strip, computed common and exception
-  groups, and a behavior section for databases. The generated tables and the
-  byte-parity check are replaced by a directive check and a renderer fixture.
-
-- **Task-first docs tree.** The landing docs move from 16 flat pages to 38
-  nested pages in ten sections: Getting started, Core concepts, Runtime,
-  Database, Client SDK, Plugins, Hooks, Cron, Operations, and Reference. Each
-  section has an overview, URLs mirror the tree, and the sidebar is a
-  disclosure tree. Long pages split by task, exhaustive detail moves to a
-  reference page or a collapsed block, and every page is checked for its
-  template, links, anchors, and disqualifier. The old flat `/docs/<slug>/`
-  URLs are removed without redirects.
-
-- **Browser example uses Vite React.** `apps/example-browser` now follows the
-  `npm create vite@latest` React layout (`index.html`, `src/main.tsx`,
-  `src/App.tsx`, `vite.config.ts`, `?worker&url`) and keeps only the demo
-  (`dev`, `build`, `preview`). Its data layer is the typed Mira client with
-  the TanStack adapter and `useQuery` / `useMutation`. The browser Playwright
-  suite moved to a private fixture under `packages/mira/tests/browser/e2e`,
-  which applies the #110 versioned host, compression, and guards;
-  `scripts/build.ts`, the example harness, and the direct esbuild dependency
-  are removed.
-
-- **PGlite no longer needs a hand-passed timeout (#110).** `createBrowserClient`
-  resolves the boot budget as the caller's override, then the preset plan, then
-  20 000 / 5 000. The example page drops its PGlite-only
-  `readyTimeoutMs: 60_000` / `disposeTimeoutMs: 15_000`. `BrowserDatabasePlan`
-  now requires `readyTimeoutMs` and `disposeTimeoutMs`; use
-  `planBrowserDatabase` or add both fields to a hand-built plan.
-
-- **Breaking: browser composition is builder-first (#39).** The browser app is now a real
-  `Mira.builder().platform(BrowserPlatform).database(...).storage(browserStorage(...)).build()`;
-  `createBrowserApp` and `CreateBrowserAppConfig` are removed. `startRequestWorker` takes a
-  `{ build }` callback and `makeBrowserApp` adapts the built app. `BrowserPlatform` uses
-  `@effect/platform-browser` for `CryptoService` and `runMain`, and no longer supplies a no-op
-  `FileSystem`/`Path`: `MiraPlatform<S>` and `MiraStorage<R>` are generic, and `.platform()` must
-  precede `.storage()`. `createMiraClient` gains a `transport` option and `BrowserClient` exposes
-  `httpClient`, so the page uses the typed collection client instead of raw `fetch(Request)`.
-  `SqliteWasmDatabase.fromWorker` and `PgliteBrowserDatabase.fromWorker` validate the page
-  handshake; PGlite mode comes from `databaseKind`, never `locked`.
-- **Breaking: browser client configuration (#39).** `createBrowserClient` no
-  longer takes `sqliteWorkerUrl` or `lockName`; pass
-  `database: browserSqliteWasm({ workerUrl })` or `database: browserPglite()`.
-  The SQLite preset and worker helper moved from
-  `@gettersethya/mira/browser` to `@gettersethya/mira/browser/sqlite-wasm`. The
-  browser app now takes a `BrowserMiraDatabase`, not a
-  `SqliteWasmDatabaseConfig`.
-- **The thumbnail default changes from Photon to no-op.** The main builder
-  imports only `ThumbnailServiceNoopLive` and uses
-  `platform.thumbnailLayer ?? ThumbnailServiceNoopLive` when a collection has a
-  file field. `NodePlatform` supplies the lazy Photon layer explicitly,
-  `BunPlatform` keeps its native layer, and `BrowserPlatform` supplies the
-  no-op. The browser source graph no longer reaches `@cf-wasm/photon`. A custom
-  platform that omitted `thumbnailLayer` now gets the no-op; set it explicitly
-  to restore Photon.
-- **The browser file key extension comes from the validated MIME type.**
-  `makeFileKey` gains an optional MIME argument and options object; the
-  `safeExtension` path maps `image/png` to `.png`, `text/plain` to `.txt`,
-  unknown types to `.bin`, and never uses the client filename. The server path
-  sanitizes the original extension to one alphanumeric segment and keeps a
-  media type such as `mp4` or `js`. An `image/png` upload named `x.html` now
-  serves as `image/png` in the browser.
-- **`BrowserStorage` changes from a constant to a factory.** It is exported only
-  from `@gettersethya/mira/browser` and takes `{ appId, tree, maxStoreBytes }`;
-  `createBrowserApp` chooses the OPFS or memory tree and always supplies the
-  storage layer. The browser builder no longer rejects every file field: a
-  collection with a file field mounts the file routes and must declare a
-  `mimeTypes` allowlist without active types, and a protected field must have a
-  bearer session and a view rule.
-- **The workspace linter is type-aware and Effect-aware.** `pnpm lint` now runs
-  `effect-tsgo oxlint` over the whole repository with the `@effect/tsgo`
-  recommended preset, so Effect diagnostics and the type-aware TypeScript rules
-  run in CI. The gate is clean with zero errors and zero warnings: source
-  findings were fixed rather than suppressed (Effect Schema for JSON, typed
-  errors, `Effect.ignore`, `Effect.tapError`, `Schema.Finite`, and the Effect v4
-  scheduler and logging APIs). `effecttsgo/unstable-api-usage` is off because
-  Mira intentionally builds on Effect's unstable SQL APIs;
-  `effecttsgo/lazy-effect` is off because converting the exported zero-argument
-  helpers and service members would break their public call shape. The test
-  suites are held to the same rule set: their HTTP helpers now decode bodies
-  with `HttpIncomingMessage.schemaBodyJson`, and the retry/cron helpers preserve
-  concrete error channels instead of widening them. `tsconfig` path mappings no
-  longer use `baseUrl`, which the type-aware checker rejects.
-- **`StoreSqlCapabilities` gained required members.** Custom dialects must now
-  supply `keyColumnType`, `textColumnType`, `bucketColumnType`,
-  `bucketMaxLength`, `createIndexIfNotExists`, `isIgnorableBootstrapError`,
-  `insertIgnoreClause`, `upsertClause`, `mutationResult`, and `challengeLive`.
-  The built-in SQLite, libSQL, PostgreSQL, MySQL, and MariaDB dialects already
-  do. Internal store DDL identifiers are now quoted on every engine, and the
-  rate-limit retention delete uses one derived-table shape on every engine;
-  schema and semantics are unchanged.
-- **The migrator has a catalog-guarded statement mode for engines where DDL
-  commits implicitly.** `DialectType.migrationModel` selects `transaction` or
-  `statement`. Statement mode reserves one connection, applies DDL outside a
-  transaction, checks `information_schema` before and after, retries transient
-  conflicts, and writes `_migrations` and `_collections` last in one
-  parameterized transaction. `plan` and `status` are read-only on those engines.
-  The required `migrationModel` field is a source-breaking addition for external
-  dialect implementations.
-- **`TranslatePlanContext` gains the guarded `readonlyQuery` executor and
-  `translatePlan`'s error channel includes `SqlError`.** The context type is not
-  root-exported; the change is source-compatible through the exported
-  `DialectType` signature; the supported package surface is unaffected, and any
-  external code referencing the internal context type directly must supply the
-  executor. Six silent successes become named refusals (untracked and tracked
-  dependents of rebuilt or dropped objects, triggers on recreated views,
-  explicit column lists, triggers on rebuilt tables, a `createView` over an
-  existing untracked object), and a migration that would have succeeded while
-  leaving a connected view broken now rolls back on its probe.
-- **Breaking: user filter `like` requires a dialect pattern renderer.**
-  `DialectType` gains a required `caseInsensitivePattern(left, right)` member, and
-  `FilterCompileOptions` gains a required `caseInsensitivePattern` member of the
-  same shape. Custom dialects and direct filter-compiler callers must supply it.
-  `FilterCompileOptions` is now exported from `@gettersethya/mira-collection` so
-  callers can name the changed option. The rule-side `caseInsensitiveLike`
-  capability is unchanged and still limited to `prefix` and `contains`. libSQL
-  inherits the SQLite `LIKE` behavior.
-- **Custom dialects must implement `StoreSqlCapabilities.isDuplicateKey`.**
-  This required classifier names how a dialect recognizes a primary-key or
-  unique-key violation. SQLite-like dialects can spread `sqliteDialect.store`;
-  new engines must supply a structured predicate. The PostgreSQL capability
-  object now classifies SQLSTATE `23505` for the shipped dialect.
-- **The collection cursor is now opaque `number | string`.** The shipped SQLite
-  and libSQL presets keep returning numbers. PostgreSQL `BIGINT` cursors are
-  canonical decimal strings, because a JSON number cannot represent every
-  64-bit value exactly. `after` accepts either form and never rounds a large
-  decimal string. A final page with exactly `perPage` rows now returns
-  `nextCursor: null` instead of forcing one extra empty request. Descending
-  `seqId` pagination now advances. A page with more rows and an unusable
-  last-returned `seqId` logs and fails visibly instead of returning null. The
-  client no longer retries HTTP 500 on any operation; 503 still retries.
-- **Breaking: `DialectType` gains a required `transactionProbe` member.** It
-  names the transaction liveness probe strategy (`nested-begin` or
-  `select-only`); a custom dialect must choose a verified strategy because no
-  default is safe on an unverified engine. The `TransactionProbeStrategy` type
-  is re-exported from the package root alongside `DialectType`.
-- **Breaking: `makeMutationBatcherLayer` now requires `Dialect`.** It reads the
-  probe strategy from the active dialect at layer build. Direct builders of the
-  layer must provide it; the public collection service layer signatures are
-  unchanged because `CollectionServiceDeps` already includes `Dialect`.
-- **PostgreSQL batches now follow the documented per-entry failure policy.**
-  A statement-level failure isolates to its entry instead of being accidentally
-  all-or-nothing, so entries that already succeeded still commit. The PostgreSQL
-  preset ships in this change.
-- **A failed savepoint release after a successful entry now aborts the batch.**
-  The wrapper-failure guard compares the guarded exit's cause with the entry's
-  own cause; when they differ the batch aborts without probing instead of
-  settling only that entry as a failure while its row commits.
-- **A fast-path failure after a successful write commits that row on PostgreSQL.**
-  This hazard already exists on SQLite and was previously masked on PostgreSQL by
-  the misfiring probe; the single-entry fast path has no savepoint.
-- **libSQL inherits the SQLite probe declaration.** Local and remote libSQL use
-  `nested-begin` through `sqliteDialect`, unchanged by this work.
-- **Rule, filter, and view types are PostgreSQL-safe without changing normal
-  SQLite rows.** Rule comparisons of non-text columns to string literals now cast
-  the literal to the column type and leave the column uncast, so `age >= "18"`
-  compares numerically; `FieldValueType` gains `"bigint"` for `seqId` and
-  PostgreSQL renders `::bigint`. The user filter compiler casts comparison and
-  `IN` values to the field type, casts `like` patterns and non-text `like` columns
-  to text, accepts booleans (encoded as `0`/`1` on SQLite), and validates
-  malformed integer, number, boolean, and bigint strings as 422. A view row is
-  decoded by its declared field types, including `BIGINT` `COUNT`/`SUM`, numeric
-  strings, booleans, and JSON. SQLite SQL is unchanged unless a filter value was
-  previously malformed and silently coerced.
-- **`seqId` normalization at the collection decode boundary.** PostgreSQL `BIGINT`
-  decodes to a JavaScript bigint, which `JSON.stringify` rejects. The decoder
-  converts a top-level or nested-`expand` `seqId` to a canonical decimal string
-  when the dialect sets `normalizesBigintSeqId`. SQLite and libSQL keep the number
-  and the identity fast path.
-- **PostgreSQL text literals render as `E'...'`.** Backslashes and single quotes
-  are escaped independently of `standard_conforming_strings`, so schema JSON in
-  `_collections` and any other DDL literal stay safe. Null, boolean, and numeric
-  literals are unchanged.
-- **`like` adds an `ESCAPE` clause on both engines.** SQLite renders
-  `ESCAPE '\'` and PostgreSQL renders `ESCAPE E'\\'`, so a backslash escapes `%`
-  and `_` instead of matching a literal backslash. Patterns without a backslash
-  are unchanged.
-- **Migrations run in one transaction with a PostgreSQL advisory lock.**
-  `Migrator.migrate` now runs `migrationTransactionSetupSql`, the system-table
-  bootstrap, the stored-schema read, the plan render, the labeled DDL, the
-  `_migrations` row, and the `_collections` upsert in one transaction. PostgreSQL
-  takes `pg_advisory_xact_lock` after pinning `READ COMMITTED`, so concurrent
-  replicas serialize. `Migrator.plan` and `Migrator.status` take a non-blocking
-  preview lock and fail with `MigrationBusyError` instead of waiting or racing
-  the bootstrap. SQLite and libSQL keep their behavior and omit the preview lock.
-  `PostgresDatabase.migrateAtStartup: false` supports a single collection
-  migration job; internal store and shared telemetry bootstrap DDL still runs on
-  each boot.
-- **Telemetry retention uses a portable derived-table delete.** MySQL 8.4 and
-  MariaDB 11.4 reject a `LIMIT` directly inside an `IN` subquery, so retention
-  now deletes through a derived table. A `returning` dialect runs
-  `DELETE ... RETURNING 1` and counts the returned rows; an `affectedRows`
-  dialect runs the same delete without `RETURNING` and reads the affected count.
-  The `seqId` list stays server-side, so a large `seqId` never crosses into
-  JavaScript. An unreadable or impossible affected-row count now fails instead
-  of silently stalling after a partial batch; a 1,000-batch cap stops a wrong
-  reader with a partial-run warning. The daily cleanup cron marks a failed
-  retention run as an error instead of logging a zero-count success.
-
-- **Internal PostgreSQL DDL capability and plan notes.** `TranslatePlanContext`
-  gains a required `views` map with stored and desired query shapes.
-  `MigrationPlan` and `TranslatedPlan` gain optional `notes`.
-  `postgresDdlSql` renders identity columns, boolean and real types, native
-  `ALTER COLUMN`, 63-byte-safe index names, and dependent-view drops and
-  recreates. This is the PostgreSQL DDL used by the shipped dialect. SQLite and
-  libSQL behavior is unchanged for plans without a `dropColumn`; see the SQLite
-  dependent-view fix below.
-- **Internal auth, session, rate-limit, config, and cron stores are dialect-aware.**
-  `DialectType.store` supplies bootstrap locking, a zero-or-one-row column probe,
-  request-path lock timeout, and retry classification. SQLite and libSQL keep
-  their current non-transactional DDL path; PostgreSQL uses a transaction-scoped
-  advisory lock. Epoch-millisecond columns now use `BIGINT`. The token store
-  uses parameterized `ON CONFLICT DO NOTHING`, cron state uses
-  `ON CONFLICT DO UPDATE`, and the rate-limit store uses a write-free
-  conditional upsert with a read-only pre-blocked fast path. `_config` is
-  created by `AppConfigLive` and the cron layer through one shared DDL constant.
-- **Breaking: store layers and `DialectType` changed.** `DialectType` gains a
-  required `store` member. `AppConfigLive`, `TokenStoreLive`,
-  `AuthChallengeStoreLive`, `SqlRateLimitStoreLive`, and
-  `makeCronServiceLayer` now require `Dialect`. `SqliteRateLimitStoreLive` is
-  renamed to `SqlRateLimitStoreLive`; the old name remains as a deprecated
-  alias until the next minor release.
-- **Telemetry now sits behind a `TelemetryStore` boundary.** `makeTelemetryLayer`
-  supports dedicated storage (a full database preset with both `SqlClient` and
-  `Dialect`) and shared storage (the application database). The SQL-free core
-  owns queueing, batching, drain, and shutdown; `SqlTelemetryStore` owns appends,
-  retention, reads, and migrations. `flushBatchSize` and `flushInterval` are
-  available without changing the default one-row behavior. Telemetry migration
-  metadata is isolated in shared mode with `_telemetry_collections` and
-  `_telemetry_migrations`; dedicated databases keep `_collections` and
-  `_migrations`, so existing telemetry files upgrade without table re-creation.
-- **Dialect telemetry hooks.** `DialectType` now supplies placeholders, a
-  portable upsert for the migrator, and optional setup, cleanup, retry, and
-  insert-conflict hooks. SQLite keeps its PRAGMAs and busy classifier in
-  `dialect-sqlite.ts`; the telemetry core never branches on a dialect name.
-- **Telemetry responses and schemas are unchanged.** The span response still
-  omits `seqId`; the filtered span cursor is fixed internally. Logs keep their
-  existing fields and response shape.
-
-- **Rule SQL now compiles with the active dialect.** Identifier quoting,
-  current timestamp, timestamp add, timestamp diff, case-insensitive LIKE, and
-  typed parameter casts are dialect capabilities. `dateDiff` honors `day`,
-  `hour`, and `minute`. SQLite keeps its existing SQL and libSQL inherits it. A
-  pure `postgresRuleSql` renderer is validated on PostgreSQL 17.12; it is not a
-  database preset and adds no driver.
-- **Breaking: dialect is required for repository and rule APIs.**
-  `RepositoryLive` now requires `Dialect`. `enforceRule`, `enforcerForAction`,
-  `buildCtxCacheTag`, `authenticateSession`, `idClause`, `cursorClause`,
-  `keysetClause`, `resolveCtxPlaceholders`, `resolveFieldRefs`, and
-  `filterNodeToWhereClause` take stricter arguments. `enforcerForAction` is the
-  normal column-mode entry point; `payloadEnforcerForAction` handles create and
-  manage pre-checks. `DialectType` gains `currentTimestamp`, `timestampAdd`,
-  `timestampDiff`, `caseInsensitiveLike`, and `castValue`. The package root now
-  exports `Dialect`, `sqliteDialect`, `DialectType`, `RuleSqlDialect`,
-  `FieldValueType`, `Quote`, and `TimestampUnit` so custom layers can satisfy
-  the requirement.
-- **Placeholder translation is explicit.** The repository rewrites `?` to
-  `Dialect.placeholder` and executes raw statements through `sql.unsafe`;
-  `Statement.literal` does not perform that translation. Create and manage
-  pre-checks use the same rewrite. Token rewriting skips quoted identifiers and
-  string literals.
-
-### Removed
-
-- **Breaking: telemetry API rename.** `makeSqliteTelemetryLayer` is now
-  `makeTelemetryLayer`, `makeSqliteTelemetryLayerForClient` is now
-  `makeTelemetryLayerForClient`, and `SqliteLoggerConfig` is now
-  `TelemetryLoggerConfig`. `TelemetrySqlClient` is removed; use
-  `TelemetryStore`. There are no compatibility aliases.
-
-### Added
-
-- **libSQL database support.** `LibsqlDatabase({ url, authToken?, syncUrl?, syncInterval?, synchronous? })` and the `TursoDatabase` alias run on Node and Bun through `@effect/sql-libsql`. Local `file:` and `:memory:` URLs use WAL, an optional synchronous mode, `busy_timeout=5000`, and `foreign_keys=OFF`. Remote `libsql:`, `http(s):`, and `ws(s):` URLs skip writable pragmas. A `syncUrl` embedded replica disables auto-migration so DDL is not sent through the replica. Telemetry works on local and remote databases; remote usage should set `flushBatchSize` and `flushInterval`.
-- **libSQL e2e and packaging coverage.** A Docker-backed sqld test covers migrations, CRUD, list/filter/sort/cursor, rules, auth, bulk, table rebuilds with views, telemetry, and retention. The Node and Bun pack smokes prove the root entry does not eagerly load the native libSQL addon, and a Bun libSQL file/remote smoke runs in CI.
-
-### Fixed
-
 - **Duplicate email changes now return 409 instead of 503 when the confirmation update loses a race.** The auth email path classifies the driver's structured duplicate-key code through the dialect store instead of matching SQLite message text. SQLite and libSQL are covered by real classifier tests; a fake PostgreSQL classifier test covers `23505`. A non-duplicate update failure still returns 503.
 - **SQLite `dropColumn` now handles dependent tracked views.** The dialect drops affected views in reverse dependency order, applies the column change, recreates desired views in dependency order, and validates their declared properties plus `seqId` inside the migration transaction. A view that still names the dropped column, or declares a property the view no longer returns, fails and rolls back. Local SQLite and libSQL inherit the behavior. Views created outside Mira are not tracked; see #59 for detection.
 - **`TranslatedPlan.validations` is a separate read-only channel.** The migrator runs it after the DDL statements and before the `_migrations` insert, so a failed view probe rolls back the plan. The SQLite rebuild also no longer claims a `PRAGMA legacy_alter_table` cleanup; it drops and recreates the table in place.
 - **Migrations now use `sql.withTransaction`.** The migrator no longer issues raw `BEGIN`, `COMMIT`, or `ROLLBACK` statements, which `@effect/sql-libsql` cannot keep on one connection. The plan statements, `_migrations` row, and `_collections` upserts commit or roll back together.
 - **The SQLite table rebuild works remotely.** It now creates the table in place with a scratch copy, preserves the AUTOINCREMENT high-water mark, recreates indexes, and no longer emits `PRAGMA legacy_alter_table`. A view that references surviving columns keeps working; a new column that would collapse a single-field unique index is rejected before any copy.
-- **Landing benchmark page and header rebuild.** The shared nav is now four
-  primary links plus a Quickstart action, with a current-page marker and a
-  simpler mobile drawer. The benchmark report drops the hero summary card: the
-  hero states the setup and the scoreboard is the only result surface. Precise
-  delta wording (`1.3× throughput`, `4.7× faster startup`), a filterable
-  scoreboard, a light/dark method panel and compact mobile latency groups. Copy
-  was audited against `benchmarks.json` and the harness for claim, median,
-  run-order, batching and overlap accuracy.
-- **Tailwind v4 in the landing app.** `@tailwindcss/vite` and `tailwindcss`
-  are now wired into `apps/landing`; the benchmark page uses utility classes
-  over the existing mono/paper design tokens.
-- **Collection-aware auth email templates.** `.emailTemplates({ defaults, collections })`
-  lets an app override any of the six built-in auth emails (verification, login
-  OTP, passwordless OTP, password reset, email change, login alert) per collection
-  or app-wide. Overrides are typed render functions, not string templates;
-  resolution is collection → global → built-in. Subjects are CRLF-sanitised and
-  `escapeHtml` is exported for custom bodies. The dashboard shows each auth
-  collection's effective templates read-only at **Schema → Email**, with source
-  labels and sentinel preview data; the preview route is auth-wrapped and never
-  returns recipients, live links or SMTP credentials.
-- **Dashboard schema inspector for rules and indexes.** The collection schema
-  dialog now has Fields / Indexes / Rules / Email / View query tabs. Rules show
-  one row per action (including auth `manage`), a readable verdict, referenced
-  fields, and collapsible raw JSON; missing rules are explicitly reported as
-  deny-all. Indexes show single/composite coverage, unique/system flags, and
-  decidable structural findings. `GET /api/_schema` now returns `rules`,
-  server-computed `ruleSummary`, and normalized `indexes` including the injected
-  auth email index's `system` marker.
-
-### Changed
-
-- **Plugin routes may depend on the collection set.** `MiraPlugin.routes` accepts
-  either a static route array or a function receiving the final resolved
-  collection list, so plugin routes can validate names (the dashboard email
-  template preview uses this to 404 non-auth collections).
-- **GitHub release notes.** The Publish workflow now extracts the matching
-  `## [<version>]` section from `CHANGELOG.md` with `scripts/release-notes.ts`
-  and uses it as the GitHub release body instead of `--generate-notes`.
-  `pnpm release:alpha` / `pnpm release:stable` refuse to tag when that section
-  is missing or empty.
-
-### Fixed
-
 - **Auth create rejects an empty password.** Creating a record in an auth
   collection with `password: ""` now fails with `422 validation_failed` and the
   issue `password: must not be empty` for public, admin, and internal callers,
