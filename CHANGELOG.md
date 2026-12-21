@@ -291,9 +291,9 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   lets an app override any of the six built-in auth emails (verification, login
   OTP, passwordless OTP, password reset, email change, login alert) per collection
   or app-wide. Overrides are typed render functions, not string templates;
-  resolution is collection → global → built-in. Subjects are CRLF-sanitised and
+  resolution is collection -> global -> built-in. Subjects are CRLF-sanitised and
   `escapeHtml` is exported for custom bodies. The dashboard shows each auth
-  collection's effective templates read-only at **Schema → Email**, with source
+  collection's effective templates read-only at **Schema -> Email**, with source
   labels and sentinel preview data; the preview route is auth-wrapped and never
   returns recipients, live links or SMTP credentials.
 - **Dashboard schema inspector for rules and indexes.** The collection schema
@@ -816,7 +816,7 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   See `.egm/create-batch-polish-2026-11-15/`.
 - **Transactional bulk update and delete.** `PATCH /api/collections/:name/bulk` accepts
   `{ "records": [{ "id": string, "data": { ... } }, ...] }` and returns `200 { "records": [...] }`;
-  `DELETE /api/collections/:name/bulk` accepts a JSON `{ "ids": string[] }` body (intentional —
+  `DELETE /api/collections/:name/bulk` accepts a JSON `{ "ids": string[] }` body (intentional -
   up to 1 000 ids do not fit a URL) and returns `200 { "ids": [...] }` in input order. Both run
   every entry through the normal `CollectionService.update`/`delete` path inside one SQLite
   transaction, so a missing id, denied rule or invalid patch rolls the whole batch back; empty
@@ -829,8 +829,8 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 - **Transactional bulk create.** `POST /api/collections/:name/bulk` accepts
   `{ "records": [...] }` and creates up to 1 000 records inside a single SQLite transaction,
   returning `201 { "records": [...] }`. Every record still goes through the normal
-  `CollectionService.create` path — Effect Schema validation, create-rule enforcement,
-  credential checks, password hashing, id/timestamp generation, and hidden-field stripping — so
+  `CollectionService.create` path - Effect Schema validation, create-rule enforcement,
+  credential checks, password hashing, id/timestamp generation, and hidden-field stripping - so
   a single invalid or denied record rolls the whole batch back. Empty/non-array `records`,
   malformed elements, and batches over the limit return `422`. Record lifecycle hooks run per
   item (pre/execute before the transaction, success observers per created record), the list
@@ -873,9 +873,9 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   are cached per schema, `fields + seqId` is cached for the default projection,
   and the no-select/no-expand list path uses a projection-based row mapper that
   preserves SELECT key order and skips `seqId` without a per-row `Object.keys`.
-  `select`/`expand` keep the existing mapper. Measured list medians: **2569 →
-  2673 rps**, p99 **33.5 → 30.3 ms**, profile CPU **2084 → 2024 ms**; the mapper
-  microbenchmark is **3.81M → 4.20M ops/s** on the full projection (narrow
+  `select`/`expand` keep the existing mapper. Measured list medians: **2569 ->
+  2673 rps**, p99 **33.5 -> 30.3 ms**, profile CPU **2084 -> 2024 ms**; the mapper
+  microbenchmark is **3.81M -> 4.20M ops/s** on the full projection (narrow
   `select` still uses the old mapper). Internal performance only; no API shape
   change.
 - **Effect-runtime fast paths for the mutation request path.** Placeholder-free
@@ -885,15 +885,15 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
   when tracing is disabled, while `CurrentStackFrame` is preserved so failure
   causes still name `repository.*`; and `batch.wait_ms` clock reads/annotations
   are skipped when tracing is off. Measured at `synchronous=FULL` c50 with
-  batching on: update **1847 → 2003 rps** (median, +8.4%), p99 **50.9 → 44.9 ms**,
-  profile CPU **2805 → 2606 ms**; create is non-inferior (2299 vs 2269 rps);
+  batching on: update **1847 -> 2003 rps** (median, +8.4%), p99 **50.9 -> 44.9 ms**,
+  profile CPU **2805 -> 2606 ms**; create is non-inferior (2299 vs 2269 rps);
   tracing-on is neutral. The benchmark profiler now prints p50/p99 and accepts
   `PROFILE_TRACING=on`.
 - **Delete fast path with dialect-aware affected-row reporting.** Delete now reads
   the stored row and the delete-rule result in one `SELECT` via
   `Repository.viewWithAccess`, then removes the row with
   `Repository.deleteExisting` instead of a separate existence query (service-layer
-  statements 4 → 2; full HTTP 5 → 3). `DialectType.deleteResult` selects the
+  statements 4 -> 2; full HTTP 5 -> 3). `DialectType.deleteResult` selects the
   strategy: `returning` for SQLite/Postgres/MariaDB, `affectedRows` for MySQL
   when its driver exposes an affected count, and `precheck` as the portable
   fallback. SQLite `DELETE ... RETURNING` is verified on Node 24 and Bun 1.4.
@@ -904,13 +904,13 @@ idleTimeout?, prepare?, ssl?, migrateAtStartup? })` runs PostgreSQL 15+ on
 - **Update fast path with body-aware rule predicates.** Update now reads the
   stored row, the update rule, and the `manage` rule result in one `SELECT` via
   `Repository.viewWithAccess`, then writes with `Repository.update` (service-layer
-  statements 4 → 3; auth + `manage` 5 → 3). A `@request_body_*` key present in
+  statements 4 -> 3; auth + `manage` 5 -> 3). A `@request_body_*` key present in
   the patch binds the patch value; an absent key that is a real non-generated
   field binds `t."<key>"` so the rule still evaluates against the stored row.
   Body-only keys, generated/system fields, subquery body rules, unknown request
   sources, and anonymous auth-requiring rules keep the row-first fallback, so
   404-before-403 and merged-body semantics are unchanged. Measured at
-  `synchronous=FULL` c50 with batching on: 1.08×–1.21× in two off/on runs;
+  `synchronous=FULL` c50 with batching on: 1.08x-1.21x in two off/on runs;
   statement count is the deterministic evidence.
 - **SQLite WAL is explicit for Node and Bun.** `SqliteDatabase` and `BunSqliteDatabase`
   now issue `PRAGMA journal_mode = WAL` themselves when the connection opens, immediately
@@ -1085,14 +1085,14 @@ emailPolicies })`.
   `publicBaseUrl` links. The adapter-agnostic `makeFileStorageFromFiles` core keeps
   `upload` stream errors (such as the upload-size limit) in their original error channel.
 - **Storage: `Config`-based options.** Every `S3CompatibleStorage` field accepts a plain
-  value or an Effect `Config` (`Config.String`, `Config.Redacted`, `Config.withDefault`, …).
+  value or an Effect `Config` (`Config.String`, `Config.Redacted`, `Config.withDefault`, ...).
   Values are resolved once when the layer is built with the active `ConfigProvider`, so a
   missing variable fails at startup instead of on the first upload. `accessKey` / `secret`
   also accept `Redacted` values.
 - **Testing: RustFS end-to-end suite.** `docker-compose.rustfs.yml` starts RustFS on
   `:9000` (console `:9001`). The opt-in `MIRA_S3_E2E=1` test
   (`packages/mira/tests/storage/s3-rustfs.e2e.test.ts`) covers the full path: multipart
-  upload → object stored in RustFS → `GET /api/files/...` streaming → prefix listing →
+  upload -> object stored in RustFS -> `GET /api/files/...` streaming -> prefix listing ->
   record delete removing the object, plus a direct `FileStorage` roundtrip and `url()`.
 - **Dashboard: package-manager selector.** The Connect sheet's install blocks have a
   `pnpm` / `npm` / `yarn` / `bun` dropdown that rewrites both install snippets. The choice
@@ -1127,7 +1127,7 @@ build provenance for all five packages.
   opens a tabbed sheet with ready-to-copy integration code for that collection.
   - `SDK` tab: install line, `createMiraClient(...).withCollections(collections)`, typed
     CRUD calls, the `@gettersethya/mira-tanstack-adapter` form, and a server-token variant.
-    Auth collections lead with `register()` → `authWithPassword()` → `me()`.
+    Auth collections lead with `register()` -> `authWithPassword()` -> `me()`.
   - `fetch` tab: wire-accurate HTTP calls, switchable between `fetch` and `curl`, including
     the JSON `FilterNode` used by the `filter` query parameter and multipart uploads when
     the collection has a file field.
