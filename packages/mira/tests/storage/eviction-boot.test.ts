@@ -11,14 +11,15 @@ const presence = (
   databasePresent: boolean,
   filesPresent: boolean,
   foreignDatabasePresent = false
-): BrowserBootPresence => ({ databasePresent, filesPresent, foreignDatabasePresent })
+) => ({ databasePresent, filesPresent, foreignDatabasePresent })
 
+// @explicit-return -- `ok` must stay the literal true and `version` the literal 1
 const marker = (
   databaseName: string,
   kind: string,
   serverVersion?: string,
   instanceId?: string
-): MarkerRead => ({
+): Extract<MarkerRead, { readonly ok: true }> => ({
   ok: true,
   value: {
     version: 1,

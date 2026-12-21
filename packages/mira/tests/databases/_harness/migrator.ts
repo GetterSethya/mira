@@ -84,6 +84,7 @@ const baseProperties: CollectionSchema["properties"] = {
   updated: { type: "string", "x-system": true }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosV1 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,
@@ -102,6 +103,7 @@ const todosV1 = (): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosV2 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,
@@ -121,12 +123,13 @@ const todosV2 = (): CollectionSchema => {
   }
 }
 
-const todosV3 = (): CollectionSchema => {
+const todosV3 = () => {
   const schema = todosV2()
   delete schema.properties["notes"]
   return schema
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosBase = (withTitle: boolean): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,
@@ -143,6 +146,7 @@ const todosBase = (withTitle: boolean): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosView = (
   query: string,
   properties: ReadonlyArray<string>
@@ -171,6 +175,7 @@ const todosView = (
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const conflictBase = (withNotes: boolean): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,
@@ -185,6 +190,7 @@ const conflictBase = (withNotes: boolean): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const simpleTable = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,
@@ -200,6 +206,7 @@ const simpleTable = (): CollectionSchema => {
 
 const longColumnName = "x".repeat(64)
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const overlongTable = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties,

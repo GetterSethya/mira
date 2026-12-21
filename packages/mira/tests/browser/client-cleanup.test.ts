@@ -29,6 +29,7 @@ interface FakeLockOptions {
 
 type LockCallback = (lock: FakeLock | null) => unknown
 
+// @explicit-return -- Preserves the exclusive lock mode literal.
 const makeLock = (name: string): FakeLock => ({ name, mode: "exclusive" })
 
 interface FakeLocksConfig {
@@ -44,7 +45,7 @@ interface FakeLocks {
   readonly pending: Map<string, LockCallback>
 }
 
-const makeLocks = (input: FakeLocksConfig): FakeLocks => {
+const makeLocks = (input: FakeLocksConfig) => {
   const holds = new Map<string, Promise<unknown>>()
   const pending = new Map<string, LockCallback>()
   const locks = {

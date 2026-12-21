@@ -42,7 +42,7 @@ type RequestWithBody = Effect.Effect<HttpClientRequest.HttpClientRequest, HttpBo
 function toExecuteEffect<T>(
   reqEffect: RequestWithBody,
   execute: ExecuteFn
-): Effect.Effect<T, MiraError, HttpClient.HttpClient> {
+) {
   return reqEffect.pipe(
     Effect.flatMap((req) => execute<T>(req)),
     Effect.catchTag("HttpBodyError", (e) =>
@@ -68,7 +68,7 @@ function hasFileOrBlob(input: object) {
  * `null` (clears it) and a multipart update that uploads the file (order does
  * not matter, as long as the clearing update and the upload are separate).
  */
-function buildFormData(input: object): FormData {
+function buildFormData(input: object) {
   const fd = new FormData()
   for (const [key, value] of Object.entries(input)) {
     if (value instanceof Blob) {
@@ -179,16 +179,17 @@ export type FilterBuilder<F extends FieldsMap> = {
   not(node: FilterNode): FilterNode
 }
 
-function makeFilterBuilder<F extends FieldsMap>(): FilterBuilder<F> {
-  return {
+function makeFilterBuilder<F extends FieldsMap>() {
+  const builder: FilterBuilder<F> = {
     field: (name: string) => Filter.field(name),
     and: (left, right) => Filter.and(left, right),
     or: (left, right) => Filter.or(left, right),
     not: (node) => Filter.not(node),
   }
+  return builder
 }
 
-function buildQueryParams(params: Record<string, string | undefined>): string {
+function buildQueryParams(params: Record<string, string | undefined>) {
   const sp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined) sp.set(k, v)
@@ -672,13 +673,13 @@ type MakeCollectionClientParams<F extends FieldsMap, K extends CollectionKind = 
  */
 export function makeCollectionClient<F extends FieldsMap, K extends CollectionKind = "base">(
   params: MakeCollectionClientParams<F, K>
-): RawCollectionClient<F, K> {
+) {
   const { authTokenRef, baseUrl, collectionName, defaultRetryOptions, execute, fields, fileTokenCacheRef, isAuth, loggedInRef, schema, sessionMemoRef = null } = params
 
   function withRetry<T>(
     effect: Effect.Effect<T, MiraError, HttpClient.HttpClient>,
     methodOptions?: { retryOptions?: RetryOptions }
-  ): Effect.Effect<T, MiraError, HttpClient.HttpClient> {
+  ) {
     const schedule = methodOptions?.retryOptions?.schedule ?? defaultRetryOptions?.schedule
     return schedule
       ? Effect.retry(effect, {
@@ -709,7 +710,7 @@ export function makeCollectionClient<F extends FieldsMap, K extends CollectionKi
   function listHandler<const O extends GetListOptions<F> = GetListOptions<F>>(
     options?: O,
     overrides?: { filter?: (f: FilterBuilder<F>) => FilterNode; limit?: number }
-  ): ClientHandler<{ items: Array<WithSelect<F, SelectOf<O>, ExpandOf<O>>>; nextCursor: Cursor | null }> {
+  ) {
     const filterNode = (overrides?.filter ?? options?.filter)?.(makeFilterBuilder<F>())
     const limit = overrides?.limit ?? options?.limit
     const queryParams = buildQueryParams({
@@ -733,7 +734,7 @@ export function makeCollectionClient<F extends FieldsMap, K extends CollectionKi
   function getFirstOrNone<const O extends FirstOrNoneOptions<F> = FirstOrNoneOptions<F>>(
     filter: (f: FilterBuilder<F>) => FilterNode,
     options?: O
-  ): ClientHandler<Option.Option<WithSelect<F, SelectOf<O>, ExpandOf<O>>>> {
+  ) {
     const effect = listHandler<O>(options, { filter, limit: 1 })
       .toEffect()
       .pipe(Effect.map(({ items }) => Option.fromNullishOr(items[0] ?? null)))
@@ -742,7 +743,7 @@ export function makeCollectionClient<F extends FieldsMap, K extends CollectionKi
 
   function getFullList<const O extends FullListOptions<F> = FullListOptions<F>>(
     options?: O
-  ): ClientHandler<Array<WithSelect<F, SelectOf<O>, ExpandOf<O>>>> {
+  ) {
     const effect = listHandler<O>(options, { limit: options?.limit ?? 1000 })
       .toEffect()
       .pipe(Effect.map(({ items }) => items))
@@ -752,7 +753,7 @@ export function makeCollectionClient<F extends FieldsMap, K extends CollectionKi
   function getOne<const O extends GetOneOptions<F> = GetOneOptions<F>>(
     id: string,
     options?: O
-  ): ClientHandler<WithSelect<F, SelectOf<O>, ExpandOf<O>>> {
+  ) {
     const queryParams = buildQueryParams({
       ...(options?.select ? { select: options.select.join(",") } : {}),
       ...(options?.expand ? { expand: options.expand.join(",") } : {}),

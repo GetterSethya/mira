@@ -31,7 +31,7 @@ const LEVEL_COLORS: Record<string, (text: string) => string> = {
   FATAL: (text) => chalk.bgRedBright.white(text)
 }
 
-function formatLevel(level: string): string {
+function formatLevel(level: string) {
   const paint = LEVEL_COLORS[level] ?? ((text: string) => chalk.white(text))
   return paint(level.padEnd(5))
 }

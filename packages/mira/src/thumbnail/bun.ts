@@ -57,14 +57,14 @@ export interface BunThumbnailOptions {
 const isBunImageConstructor = (value: unknown): value is BunImageConstructor =>
   typeof value === "function"
 
-const bunImage = (): BunImageConstructor | undefined => {
+const bunImage = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return undefined
   const Image: unknown = Reflect.get(bun, "Image")
   return isBunImageConstructor(Image) ? Image : undefined
 }
 
-const encode = (image: BunImagePipeline, mimeType: string): BunImagePipeline => {
+const encode = (image: BunImagePipeline, mimeType: string) => {
   if (mimeType === "image/jpeg") return image.jpeg({ quality: 80 })
   if (mimeType === "image/webp") return image.webp()
   return image.png()
@@ -80,7 +80,7 @@ const resizeWithPhoton = (
   input: Uint8Array,
   mimeType: string,
   spec: ThumbSpec
-): Effect.Effect<Uint8Array, ThumbnailError> =>
+) =>
   resizePhoton(input, mimeType, spec)
 
 type ImageInput = {
@@ -125,7 +125,7 @@ const readBoundedImage = (
   Image: BunImageConstructor,
   input: Uint8Array,
   maxPixels: number
-): Effect.Effect<ImageInput, ThumbnailError> =>
+) =>
   Effect.gen(function* () {
     const image = yield* Effect.try({
       try: () => new Image(input, { maxPixels }),
@@ -154,7 +154,7 @@ const resizeWithBunImage = (
   input: ImageInput,
   mimeType: string,
   spec: ThumbSpec
-): Effect.Effect<Uint8Array, ThumbnailError> =>
+) =>
   Effect.gen(function* () {
     const dims = computeDimensions(input.width, input.height, spec)
     const bytes = yield* Effect.tryPromise({
@@ -165,7 +165,7 @@ const resizeWithBunImage = (
     return new Uint8Array(bytes)
   })
 
-const makeLayer = (options: BunThumbnailOptions): Layer.Layer<ThumbnailService> => {
+const makeLayer = (options: BunThumbnailOptions) => {
   const maxPixels = options.maxPixels ?? DEFAULT_THUMBNAIL_MAX_PIXELS
   const allowPhotonFallback = options.allowPhotonFallback ?? true
   return Layer.succeed(

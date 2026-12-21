@@ -32,7 +32,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * and does not walk arbitrary `details` payloads. The numeric fallback below
  * covers a driver version that does not map the reason.
  */
-const hasDeadlockReason = (error: unknown): boolean => {
+const hasDeadlockReason = (error: unknown) => {
   const seen = new Set<unknown>()
   const stack: Array<unknown> = [error]
 
@@ -60,7 +60,7 @@ const hasDeadlockReason = (error: unknown): boolean => {
  * savepoint guard and before any probe SQL. A thrown predicate is treated as
  * fatal by the batcher.
  */
-export function isMysqlTransactionFatal(error: unknown): boolean {
+export function isMysqlTransactionFatal(error: unknown) {
   return hasDeadlockReason(error) || errorHasCode(error, MYSQL_DEADLOCK_CODES)
 }
 

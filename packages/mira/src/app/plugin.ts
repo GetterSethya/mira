@@ -119,7 +119,11 @@ export type PluginRuntimeServices<PlatformR, StorageR, Telemetry> =
   | StorageR
   | CronService
 
-export interface MiraPlugin<RouteR = never, CronR = never> {
+export interface MiraPlugin<
+  RouteR = never,
+  CronR = never,
+  LayerR = never
+> {
   readonly onBootstrap?: () => Effect.Effect<void, never, AppConfig | CollectionService>
   readonly onServe?: () => Effect.Effect<void, never, never>
   readonly onTerminate?: () => Effect.Effect<void, never, never>
@@ -158,7 +162,7 @@ export interface MiraPlugin<RouteR = never, CronR = never> {
   readonly onCronSuccess?: CronObserverHook<CronResultContext>
   readonly onCronError?: CronObserverHook<CronErrorContext>
 
-  readonly layer?: Layer.Layer<never, never, CorePlatformServices | AppConfig | Repository>
+  readonly layer?: Layer.Layer<never, never, LayerR>
   /**
    * Plugin routes, either a static array or a function of the final collection
    * list (app config + plugin collections + admin collections, rules applied).
@@ -181,18 +185,22 @@ export interface MiraPlugin<RouteR = never, CronR = never> {
   readonly adminCollections?: ReadonlyArray<AnyCollectionDef>
 }
 
-interface MiraPluginInstance<RouteR, CronR> extends MiraPlugin<RouteR, CronR> {
+interface MiraPluginInstance<RouteR, CronR, LayerR> extends MiraPlugin<RouteR, CronR, LayerR> {
   readonly _tag: "MiraPlugin"
 }
 
 export const MiraPlugin = {
-  define: <RouteR = never, CronR = never>(opts: MiraPlugin<RouteR, CronR>): MiraPlugin<RouteR, CronR> => {
-    const instance: MiraPluginInstance<RouteR, CronR> = { _tag: "MiraPlugin", ...opts }
+  define: <RouteR = never, CronR = never, LayerR = never>(
+    opts: MiraPlugin<RouteR, CronR, LayerR>
+  ): MiraPlugin<RouteR, CronR, LayerR> => {
+    const instance: MiraPluginInstance<RouteR, CronR, LayerR> = { _tag: "MiraPlugin", ...opts }
     return instance
   },
 
-  fromLayer: (layer: Layer.Layer<never, never, never>): MiraPlugin<never, never> => {
-    const instance: MiraPluginInstance<never, never> = { _tag: "MiraPlugin", layer }
+  fromLayer: <LayerR = never>(
+    layer: Layer.Layer<never, never, LayerR>
+  ): MiraPlugin<never, never, LayerR> => {
+    const instance: MiraPluginInstance<never, never, LayerR> = { _tag: "MiraPlugin", layer }
     return instance
   },
 

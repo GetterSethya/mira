@@ -19,6 +19,7 @@ import { CollectionCache, makeCollectionCacheLayer } from "./collection-cache.js
 import { buildCtxCacheTag } from "./ctx-key.js"
 import { resolveCollectionCacheConfig, type CollectionCacheConfigValues } from "./types.js"
 
+// @explicit-return -- Recursive filter serializer needs the return type to break inference.
 function serializeFilterNode(node: FilterNode): string {
   switch (node.op) {
     case "eq":
@@ -48,7 +49,7 @@ function stableViewKey(
   id: string,
   select: ReadonlyArray<string> | null | undefined,
   expand: ReadonlyArray<string> | null | undefined
-): string {
+) {
   const selectPart = select == null ? "*" : [...select].sort().join(",")
   const expandPart = expand == null ? "*" : [...expand].sort().join(",")
   return `${col}:${id}:${selectPart}|${expandPart}`
@@ -61,7 +62,7 @@ function stableListKey(
   sort: SortOrder | undefined,
   select: ReadonlyArray<string> | null | undefined,
   expand: ReadonlyArray<string> | null | undefined
-): string {
+) {
   const filterPart = filter !== undefined ? serializeFilterNode(filter) : ""
   const sortPart = sort !== undefined ? `${sort.field}:${sort.direction}` : ""
   const selectPart = select == null ? "*" : [...select].sort().join(",")

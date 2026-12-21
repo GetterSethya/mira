@@ -19,7 +19,7 @@ function makeIpTestLayer(queue: Queue.Queue<CompletedSpan>) {
   )
 }
 
-function findSpanWithIp(spans: ReadonlyArray<CompletedSpan>): CompletedSpan | undefined {
+function findSpanWithIp(spans: ReadonlyArray<CompletedSpan>) {
   return spans.find((s) => "http.forwarded_for" in s.attributes)
 }
 

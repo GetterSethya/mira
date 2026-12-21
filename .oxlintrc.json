@@ -100,7 +100,7 @@
         "packages/*/tests/**/*.tsx"
       ],
       "excludeFiles": [
-        "packages/bun-e2e/**",
+        "packages/mira/tests/bun/**",
         "packages/mira/tests/browser/e2e/**",
         "packages/mira/tests/databases/pglite-bun.e2e.ts",
         "packages/mira/tests/databases/postgres-bun.e2e.ts",

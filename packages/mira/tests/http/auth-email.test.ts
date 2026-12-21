@@ -216,7 +216,7 @@ const TokenResponse = Schema.Struct({
   record: Schema.Record(Schema.String, Schema.Unknown)
 })
 
-const firstEmail = (): EmailMessage => {
+const firstEmail = () => {
   const message = sent[0]
   if (message === undefined) throw new Error("Expected an email to be sent")
   return message

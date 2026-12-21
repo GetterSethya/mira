@@ -9,6 +9,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Match,
   Option,
   Queue,
   Ref,
@@ -141,10 +142,13 @@ function resolveIntegerResult(
   fallback: number,
   min: number,
   operation?: BatchMutationOperationName
-): StartupCheck<number, BatchMutationConfigError> {
-  if (value === undefined) return { ok: true, value: fallback }
+) {
+  if (value === undefined) {
+    const check: StartupCheck<number, BatchMutationConfigError> = { ok: true, value: fallback }
+    return check
+  }
   if (!Number.isInteger(value) || value < min) {
-    return {
+    const check: StartupCheck<number, BatchMutationConfigError> = {
       ok: false,
       error: batchMutationError({
         message: `MiraBatchOperationConfig.${field} must be an integer >= ${min} (received ${String(value)})`,
@@ -154,18 +158,23 @@ function resolveIntegerResult(
         ...(operation === undefined ? {} : { operation })
       })
     }
+    return check
   }
-  return { ok: true, value }
+  const check: StartupCheck<number, BatchMutationConfigError> = { ok: true, value }
+  return check
 }
 
 function resolveWindowMsResult(
   value: number | undefined,
   fallback: number,
   operation?: BatchMutationOperationName
-): StartupCheck<number, BatchMutationConfigError> {
-  if (value === undefined) return { ok: true, value: fallback }
+) {
+  if (value === undefined) {
+    const check: StartupCheck<number, BatchMutationConfigError> = { ok: true, value: fallback }
+    return check
+  }
   if (!Number.isFinite(value) || value < 0) {
-    return {
+    const check: StartupCheck<number, BatchMutationConfigError> = {
       ok: false,
       error: batchMutationError({
         message: `MiraBatchOperationConfig.windowMs must be a finite number >= 0 (received ${String(value)})`,
@@ -175,8 +184,10 @@ function resolveWindowMsResult(
         ...(operation === undefined ? {} : { operation })
       })
     }
+    return check
   }
-  return { ok: true, value }
+  const check: StartupCheck<number, BatchMutationConfigError> = { ok: true, value }
+  return check
 }
 
 interface OperationSettings {
@@ -187,7 +198,7 @@ interface OperationSettings {
   readonly submitTimeoutMs: number
 }
 
-function operationDefaults(config: MiraBatchMutationConfig): MiraBatchOperationConfig {
+function operationDefaults(config: MiraBatchMutationConfig) {
   return {
     ...(config.windowMs !== undefined ? { windowMs: config.windowMs } : {}),
     ...(config.maxBatchSize !== undefined ? { maxBatchSize: config.maxBatchSize } : {}),
@@ -200,10 +211,11 @@ function operationDefaults(config: MiraBatchMutationConfig): MiraBatchOperationC
 function resolveOperationSettingsResult(
   operation: BatchMutationOperationName,
   config: MiraBatchMutationConfig
-): StartupCheck<OperationSettings | null, BatchMutationConfigError> {
+) {
   const operationConfig = config[operation]
   if (operationConfig === undefined || operationConfig.enabled === false) {
-    return { ok: true, value: null }
+    const check: StartupCheck<OperationSettings | null, BatchMutationConfigError> = { ok: true, value: null }
+    return check
   }
   const merged = { ...operationDefaults(config), ...operationConfig }
   const window = resolveWindowMsResult(merged.windowMs, DEFAULT_WINDOW_MS, operation)
@@ -240,7 +252,7 @@ function resolveOperationSettingsResult(
     operation
   )
   if (!submitTimeoutMs.ok) return submitTimeoutMs
-  return {
+  const check: StartupCheck<OperationSettings | null, BatchMutationConfigError> = {
     ok: true,
     value: {
       windowMs: window.value,
@@ -250,6 +262,7 @@ function resolveOperationSettingsResult(
       submitTimeoutMs: submitTimeoutMs.value
     }
   }
+  return check
 }
 
 export function resolveBatchOperationConfigResult(
@@ -356,7 +369,7 @@ export function resolveBatchMutationConfigResult(
     submitTimeoutMs: first.settings.submitTimeoutMs
   }
 
-  const publicConfig = (settings: OperationSettings | null): ResolvedBatchOperationConfig | null =>
+  const publicConfig = (settings: OperationSettings | null) =>
     settings === null ? null : { submitTimeoutMs: settings.submitTimeoutMs }
 
   return {
@@ -387,11 +400,11 @@ const ESTIMATE_CEILING = 1 << 30
  * a hostile payload cannot blow the stack; it is a queue budget, not a
  * serializer.
  */
-export function estimateRowBytes(value: unknown): number {
+export function estimateRowBytes(value: unknown) {
   return estimateBytes(value, 0)
 }
 
-function estimateBytes(value: unknown, depth: number): number {
+function estimateBytes(value: unknown, depth: number) {
   if (value === null || value === undefined) return 0
   if (typeof value === "string") return value.length * 2
   if (typeof value === "number") return 8
@@ -617,7 +630,7 @@ function withOperationStats(
   state: StatsState,
   operation: BatchOperation,
   update: (current: OperationStatsState) => OperationStatsState
-): StatsState {
+) {
   switch (operation) {
     case "create":
       return { ...state, create: update(state.create) }
@@ -642,7 +655,7 @@ export function makeBatchMutationStatsLayer(): Layer.Layer<BatchMutationStats> {
       const state = yield* Ref.make(initialStatsState)
       const flushSignal = yield* Queue.sliding<void>(1)
 
-      const snapshotOf = (current: StatsState): BatchMutationStatsSnapshot => ({
+      const snapshotOf = (current: StatsState) => ({
         commits: current.commits,
         inlineCommits: current.inlineCommits,
         batches: current.batches,
@@ -742,7 +755,7 @@ export const MutationBatcherDisabledLive: Layer.Layer<MutationBatcher> = Layer.e
   )
 )
 
-const runInline = (entry: MutationBatchEntry): Effect.Effect<RepoRecord, CollectionError> =>
+const runInline = (entry: MutationBatchEntry) =>
   Effect.gen(function* () {
     const result = yield* entry.execute
     yield* result.afterCommit.pipe(Effect.ignoreCause)
@@ -759,7 +772,7 @@ const runInline = (entry: MutationBatchEntry): Effect.Effect<RepoRecord, Collect
 
 const MAX_COLLECTIONS_ATTRIBUTE = 256
 
-function isConstraintCause(cause: Cause.Cause<unknown>): boolean {
+function isConstraintCause(cause: Cause.Cause<unknown>) {
   const defect = Cause.findDefect(cause)
   if (Result.isFailure(defect) || !isSqlError(defect.success)) return false
   const tag = defect.success.reason._tag
@@ -770,7 +783,7 @@ function collectionErrorOf(
   cause: Cause.Cause<CollectionError | SqlError.SqlError>,
   pending: number,
   operation: BatchOperation
-): CollectionError {
+) {
   const typed = Cause.findFail(cause)
   if (Result.isSuccess(typed)) return typed.success.error
   // A failed COMMIT arrives as a defect (`Effect.orDie`). A constraint defect
@@ -795,7 +808,7 @@ export type TransactionProbeResult =
     }
 
 /** Extracts the `SqlError` reason tag from a probe statement's failure cause. */
-const probeFailureTagOf = (cause: Cause.Cause<SqlError.SqlError>): string | undefined => {
+const probeFailureTagOf = (cause: Cause.Cause<SqlError.SqlError>) => {
   const fail = Cause.findFail(cause)
   if (Result.isFailure(fail)) return undefined
   if (!isSqlError(fail.success.error)) return undefined
@@ -810,7 +823,7 @@ const probeFailureTagOf = (cause: Cause.Cause<SqlError.SqlError>): string | unde
  *
  * @internal
  */
-export const probeStrategyName = (strategy: TransactionProbeStrategy): string =>
+export const probeStrategyName = (strategy: TransactionProbeStrategy) =>
   typeof strategy === "string" ? strategy : strategy._tag
 
 /**
@@ -823,7 +836,7 @@ export const probeStrategyName = (strategy: TransactionProbeStrategy): string =>
  *
  * @internal
  */
-export const probeFailureOf = <E>(cause: Cause.Cause<E>): unknown => {
+export const probeFailureOf = <E>(cause: Cause.Cause<E>) => {
   const fail = Cause.findFail(cause)
   if (Result.isSuccess(fail)) return fail.success.error
   const defect = Cause.findDefect(cause)
@@ -839,10 +852,13 @@ export const probeFailureOf = <E>(cause: Cause.Cause<E>): unknown => {
  *
  * @internal
  */
-export const classifiedFatalProbeResult = (classification: "fatal" | "classifier-failed"): TransactionProbeResult => ({
-  alive: false,
-  verdict: classification === "fatal" ? "classified-fatal" : "classifier-failed"
-})
+export const classifiedFatalProbeResult = (classification: "fatal" | "classifier-failed") => {
+  const result: TransactionProbeResult = {
+    alive: false,
+    verdict: classification === "fatal" ? "classified-fatal" : "classifier-failed"
+  }
+  return result
+}
 
 /**
  * The outcome of classifying a failed entry's error.
@@ -871,16 +887,34 @@ export type TransactionFailureClassification =
 export const classifyTransactionFailure = (
   strategy: TransactionProbeStrategy,
   failure: unknown
-): Effect.Effect<TransactionFailureClassification> =>
-  typeof strategy === "string"
-    ? Effect.succeed({ _tag: "statement" })
-    : Effect.try({
-        try: () => strategy.isTransactionFatal(failure),
-        catch: () => "classifier-failed" as const
-      }).pipe(
-        Effect.map((fatal): TransactionFailureClassification => (fatal ? { _tag: "fatal" } : { _tag: "statement" })),
-        Effect.orElseSucceed((): TransactionFailureClassification => ({ _tag: "classifier-failed" }))
+) => {
+  if (typeof strategy === "string") {
+    const statement: TransactionFailureClassification = { _tag: "statement" }
+    return Effect.succeed(statement)
+  }
+  return Effect.try({
+    try: () => strategy.isTransactionFatal(failure),
+    catch: () => "classifier-failed"
+  }).pipe(
+    Effect.map((fatal) =>
+      Match.value(fatal).pipe(
+        Match.when(true, () => {
+          const classification: TransactionFailureClassification = { _tag: "fatal" }
+          return classification
+        }),
+        Match.when(false, () => {
+          const classification: TransactionFailureClassification = { _tag: "statement" }
+          return classification
+        }),
+        Match.exhaustive
       )
+    ),
+    Effect.orElseSucceed(() => {
+      const classification: TransactionFailureClassification = { _tag: "classifier-failed" }
+      return classification
+    })
+  )
+}
 
 /**
  * Probe whether the current SQL transaction is still usable after a
@@ -920,25 +954,43 @@ export const classifyTransactionFailure = (
 export const probeTransactionAlive = (
   sql: SqlClient.SqlClient,
   strategy: TransactionProbeStrategy
-): Effect.Effect<TransactionProbeResult> =>
+) =>
   Effect.gen(function* () {
+    const aliveResult: TransactionProbeResult = { alive: true, verdict: "alive" }
     const select = yield* Effect.exit(sql`SELECT 1 AS ok`)
-    if (Exit.isFailure(select)) {
-      const probeFailureTag = probeFailureTagOf(select.cause)
-      return {
-        alive: false,
-        verdict: "probe-failed",
-        ...(probeFailureTag !== undefined ? { probeFailureTag } : {})
-      }
-    }
-    // The object strategy stops at SELECT 1. Check it before any string
-    // comparison so a classified strategy can never fall through to BEGIN.
-    if (typeof strategy !== "string") return { alive: true, verdict: "alive" }
-    if (strategy === "select-only") return { alive: true, verdict: "alive" }
-    const begin = yield* Effect.exit(sql`${sql.literal("BEGIN")}`)
-    if (Exit.isFailure(begin)) return { alive: true, verdict: "alive" }
-    yield* Effect.exit(sql`${sql.literal("ROLLBACK")}`)
-    return { alive: false, verdict: "nested-begin-committed" }
+    return yield* Match.value(select).pipe(
+      Match.when(Exit.isFailure, (failure) => {
+        const probeFailureTag = probeFailureTagOf(failure.cause)
+        const result: TransactionProbeResult = {
+          alive: false,
+          verdict: "probe-failed",
+          ...(probeFailureTag !== undefined ? { probeFailureTag } : {})
+        }
+        return Effect.succeed(result)
+      }),
+      Match.orElse(() =>
+        Match.value(strategy).pipe(
+          Match.when("select-only", () => Effect.succeed(aliveResult)),
+          Match.when("nested-begin", () =>
+            Effect.gen(function* () {
+              const begin = yield* Effect.exit(sql`${sql.literal("BEGIN")}`)
+              return yield* Match.value(begin).pipe(
+                Match.when(Exit.isFailure, () => Effect.succeed(aliveResult)),
+                Match.orElse(() =>
+                  Effect.gen(function* () {
+                    yield* Effect.exit(sql`${sql.literal("ROLLBACK")}`)
+                    const result: TransactionProbeResult = { alive: false, verdict: "nested-begin-committed" }
+                    return result
+                  })
+                )
+              )
+            })
+          ),
+          // The object strategy stops at SELECT 1 and never falls through to BEGIN.
+          Match.orElse(() => Effect.succeed(aliveResult))
+        )
+      )
+    )
   })
 
 /** The probe outcome for one flush, recorded for the batch span annotation. */
@@ -957,7 +1009,7 @@ interface ProbeObservation {
  * than the inline path. Positive windows still sleep for callers that want to
  * trade latency for larger batches.
  */
-const waitForWindow = (windowMs: number, flushSignal: Queue.Dequeue<void>): Effect.Effect<void> =>
+const waitForWindow = (windowMs: number, flushSignal: Queue.Dequeue<void>) =>
   windowMs === 0 ? Effect.yieldNow : Effect.race(Effect.sleep(windowMs), Queue.take(flushSignal)).pipe(Effect.asVoid)
 
 /**
@@ -1137,7 +1189,7 @@ export function makeMutationBatcherLayer(
           const pending = entries.length
           const isClosed = yield* Ref.get(closed)
           const abortCause = yield* Ref.get(aborted)
-          const makeError = (entry: QueuedEntry): CollectionError => {
+          const makeError = (entry: QueuedEntry) => {
             if (Option.isSome(abortCause)) {
               return collectionErrorOf(abortCause.value, pending, entry.operation)
             }

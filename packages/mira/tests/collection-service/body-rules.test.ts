@@ -110,7 +110,7 @@ const setupTables = Effect.gen(function* () {
 })
 
 const anonCtx: RequestCtx = { headers: {}, query: {} }
-const asUser = (id: string): RequestCtx => ({
+const asUser = (id: string) => ({
   headers: {},
   query: {},
   auth: { collection: "users", record: { id } }

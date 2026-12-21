@@ -33,7 +33,7 @@ const castValue = (expr: string, type: FieldValueType) => `${expr}::${type === "
 const timestampAdd = (expr: string, amount: number, unit: TimestampUnit) =>
   `to_char(((${expr})::timestamptz + interval '${amount} ${unit}') AT TIME ZONE 'UTC', ${isoFormat})`
 
-const timestampDiff = (left: string, right: string, unit: TimestampUnit): string => {
+const timestampDiff = (left: string, right: string, unit: TimestampUnit) => {
   const divisor = unit === "day" ? 86400 : unit === "hour" ? 3600 : 60
   return `(EXTRACT(EPOCH FROM ((${left})::timestamptz - (${right})::timestamptz)) / ${divisor})`
 }
@@ -65,13 +65,13 @@ export const postgresFilterSql: Pick<DialectType, "caseInsensitivePattern"> = {
   caseInsensitivePattern: (left, right) => `${left} ILIKE ${right} ${ILIKE_ESCAPE}`
 }
 
-const unknownToText = (value: unknown): string => {
+const unknownToText = (value: unknown) => {
   if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
 }
 
-const quoteLiteral = (value: unknown): string => {
+const quoteLiteral = (value: unknown) => {
   if (value === null || value === undefined) return "NULL"
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE"
   if (typeof value === "number") {
@@ -128,7 +128,7 @@ export const postgresStoreSql: StoreSqlCapabilities = {
   transactionLockTimeoutSql: "SET LOCAL lock_timeout = '2s'"
 }
 
-const nativeTypeOf = (col: ColumnDef): string => {
+const nativeTypeOf = (col: ColumnDef) => {
   switch (col.type) {
     case "boolean":
       return "BOOLEAN"
@@ -151,7 +151,7 @@ class DefaultError extends Error {
   }
 }
 
-const coerceNumber = (value: unknown): number | undefined => {
+const coerceNumber = (value: unknown) => {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined
   if (typeof value === "string" && value.trim() !== "") {
     const number = Number(value)
@@ -165,7 +165,7 @@ const coerceNumber = (value: unknown): number | undefined => {
  * SQL literal used by `CREATE TABLE`, `ADD COLUMN`, `SET DEFAULT`, and the
  * nullable-to-NOT NULL backfill.
  */
-const defaultLiteral = (column: ColumnDef): string | undefined => {
+const defaultLiteral = (column: ColumnDef) => {
   const value = column.default
   if (value === undefined) return undefined
   if (value === null) {
@@ -211,7 +211,7 @@ const validateColumn = (
   column: ColumnDef,
   table: string,
   step: MigrationStep["kind"]
-): UnsupportedMigrationStepError | undefined => {
+) => {
   try {
     defaultLiteral(column)
   } catch (error) {
@@ -375,7 +375,7 @@ const alterColumnSql = (step: Extract<MigrationStep, { kind: "alterColumn" }>) =
   return statements
 }
 
-const translate = (step: MigrationStep): Array<string> => {
+const translate = (step: MigrationStep) => {
   switch (step.kind) {
     case "createTable":
       return [createTableSql(step.table, step.columns)]

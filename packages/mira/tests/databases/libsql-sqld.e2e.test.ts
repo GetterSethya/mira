@@ -110,6 +110,7 @@ const dropRebuildTables = Effect.gen(function* () {
   yield* sql.unsafe(`DROP VIEW IF EXISTS "e2e_view_stale"`).pipe(Effect.ignore)
 })
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosSchema = (categoryRequired: boolean): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     seqId: { type: "integer", "x-kind": "seqId", "x-system": true },
@@ -129,13 +130,14 @@ const todosSchema = (categoryRequired: boolean): CollectionSchema => {
   }
 }
 
-const todosWithoutTitle = (categoryRequired: boolean): CollectionSchema => {
+const todosWithoutTitle = (categoryRequired: boolean) => {
   const schema = todosSchema(categoryRequired)
   delete schema.properties["title"]
   schema.required = categoryRequired ? ["id", "category", "created", "updated"] : ["id", "created", "updated"]
   return schema
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosView = (query: string, properties: ReadonlyArray<string>): CollectionSchema => {
   const definitions: CollectionSchema["properties"] = {
     id: { type: "string", "x-system": true, "x-view-only": true },

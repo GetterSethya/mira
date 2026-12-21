@@ -33,7 +33,7 @@ type ImportNeeds = {
 }
 
 /** Emits only the imports the generated file actually references. */
-function renderImports(needs: ImportNeeds): ReadonlyArray<string> {
+function renderImports(needs: ImportNeeds) {
   const values: Array<string> = []
   if (needs.auth) values.push("AuthCollection")
   if (needs.base) values.push("BaseCollection")
@@ -74,7 +74,7 @@ export function resolveSubset(
   const ordered: Array<ApiCollectionSchema> = []
   const seen = new Set<string>()
 
-  const visit = (schema: ApiCollectionSchema): void => {
+  const visit = (schema: ApiCollectionSchema) => {
     if (seen.has(schema.name)) return
     seen.add(schema.name)
 
@@ -131,12 +131,7 @@ export function generateCollectionFile(schemas: ReadonlyArray<ApiCollectionSchem
   return `${lines.join("\n")}\n`
 }
 
-type DependencyOrder = {
-  readonly ordered: ReadonlyArray<ApiCollectionSchema>
-  readonly cyclic: boolean
-}
-
-function importNeeds(schemas: ReadonlyArray<ApiCollectionSchema>): ImportNeeds {
+function importNeeds(schemas: ReadonlyArray<ApiCollectionSchema>) {
   const writable = schemas.some((schema) => schema.kind !== "view")
   const hasFields = schemas.some((schema) => Object.values(schema.fields).some((field) => field["x-system"] !== true))
 
@@ -151,7 +146,7 @@ function importNeeds(schemas: ReadonlyArray<ApiCollectionSchema>): ImportNeeds {
   }
 }
 
-function orderByDependencies(schemas: ReadonlyArray<ApiCollectionSchema>): DependencyOrder {
+function orderByDependencies(schemas: ReadonlyArray<ApiCollectionSchema>) {
   const byName = new Map<string, ApiCollectionSchema>()
   for (const schema of schemas) byName.set(schema.name, schema)
 
@@ -159,7 +154,7 @@ function orderByDependencies(schemas: ReadonlyArray<ApiCollectionSchema>): Depen
   const ordered: Array<ApiCollectionSchema> = []
   let cyclic = false
 
-  const visit = (schema: ApiCollectionSchema): void => {
+  const visit = (schema: ApiCollectionSchema) => {
     const current = state.get(schema.name)
     if (current === "done") return
     if (current === "visiting") {
@@ -184,7 +179,7 @@ function orderByDependencies(schemas: ReadonlyArray<ApiCollectionSchema>): Depen
   return cyclic ? { ordered: schemas, cyclic: true } : { ordered, cyclic: false }
 }
 
-function renderCollectionDefinition(schema: ApiCollectionSchema, emitted: ReadonlySet<string>): string {
+function renderCollectionDefinition(schema: ApiCollectionSchema, emitted: ReadonlySet<string>) {
   const name = pascalCase(schema.name)
   const entries = renderFieldEntries(schema, emitted)
 
@@ -205,7 +200,7 @@ function renderCollectionDefinition(schema: ApiCollectionSchema, emitted: Readon
   return `export const ${name} = ${builder}.define(${encodeJsonString(schema.name)}, ${renderObject(entries, 0)}${options})`
 }
 
-function renderTypeAliases(schema: ApiCollectionSchema): ReadonlyArray<string> {
+function renderTypeAliases(schema: ApiCollectionSchema) {
   const name = pascalCase(schema.name)
   const lines = [`export type ${name}Record = InferRecord<typeof ${name}.fields>`]
 
@@ -217,10 +212,10 @@ function renderTypeAliases(schema: ApiCollectionSchema): ReadonlyArray<string> {
   return lines
 }
 
-function renderCollectionsMap(schemas: ReadonlyArray<ApiCollectionSchema>, emitted: ReadonlySet<string>): string {
+function renderCollectionsMap(schemas: ReadonlyArray<ApiCollectionSchema>, emitted: ReadonlySet<string>) {
   const entries: Array<readonly [string, string]> = schemas
     .filter((schema) => emitted.has(schema.name))
-    .map((schema): readonly [string, string] => [schema.name, pascalCase(schema.name)])
+    .map((schema) => [schema.name, pascalCase(schema.name)])
 
   if (entries.length === 0) return "export const collections = {}"
   return `export const collections = ${renderObject(entries, 0, true)}`
@@ -228,7 +223,7 @@ function renderCollectionsMap(schemas: ReadonlyArray<ApiCollectionSchema>, emitt
 
 type FieldEntry = readonly [name: string, code: string]
 
-function renderFieldEntries(schema: ApiCollectionSchema, emitted: ReadonlySet<string>): ReadonlyArray<FieldEntry> {
+function renderFieldEntries(schema: ApiCollectionSchema, emitted: ReadonlySet<string>) {
   const entries: Array<FieldEntry> = []
 
   for (const [fieldName, field] of Object.entries(schema.fields)) {
@@ -245,7 +240,7 @@ function renderFieldEntries(schema: ApiCollectionSchema, emitted: ReadonlySet<st
   return entries
 }
 
-function renderSimpleField(schema: ApiCollectionSchema, fieldName: string, field: ApiFieldSchema): string {
+function renderSimpleField(schema: ApiCollectionSchema, fieldName: string, field: ApiFieldSchema) {
   const kind = fieldKind(field)
   const options: Array<string> = []
 
@@ -291,7 +286,7 @@ function renderRelationField(
   fieldName: string,
   field: ApiFieldSchema,
   emitted: ReadonlySet<string>
-): string {
+) {
   const targetName = field["x-collection"]
   const targetExists = targetName !== undefined && emitted.has(targetName)
   const isView = schema.kind === "view"
@@ -322,23 +317,11 @@ function renderRelationField(
   return `Field.relation(${pascalCase(targetName)}${options.length > 0 ? `, { ${options.join(", ")} }` : ""})${suffix}`
 }
 
-function requiredNames(schema: ApiCollectionSchema): ReadonlySet<string> {
+function requiredNames(schema: ApiCollectionSchema) {
   return new Set(schema.required ?? [])
 }
 
-type BuilderKind =
-  | "text"
-  | "literalText"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "email"
-  | "date"
-  | "json"
-  | "relation"
-  | "file"
-
-function fieldKind(field: ApiFieldSchema): BuilderKind {
+function fieldKind(field: ApiFieldSchema) {
   const xKind = field["x-kind"]
 
   if (xKind === "literalText") return "literalText"
@@ -362,7 +345,7 @@ function escapeTemplateLiteral(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${")
 }
 
-function renderObject(entries: ReadonlyArray<FieldEntry>, closingIndent: number, quoteKeys = false): string {
+function renderObject(entries: ReadonlyArray<FieldEntry>, closingIndent: number, quoteKeys = false) {
   if (entries.length === 0) return "{}"
 
   const indent = " ".repeat(closingIndent)
@@ -375,7 +358,7 @@ function renderObject(entries: ReadonlyArray<FieldEntry>, closingIndent: number,
   return `{\n${fields}\n${indent}}`
 }
 
-function withTrailingComma(code: string): string {
+function withTrailingComma(code: string) {
   const commentIndex = code.lastIndexOf(" //")
   if (commentIndex === -1) return `${code},`
   return `${code.slice(0, commentIndex)},${code.slice(commentIndex)}`
@@ -385,6 +368,7 @@ function formatKey(name: string) {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : encodeJsonString(name)
 }
 
+// @explicit-return -- Recursive array formatter needs the return type to break inference.
 function formatValue(value: unknown): string {
   if (typeof value === "string") return encodeJsonString(value)
   if (typeof value === "number" || typeof value === "boolean") return String(value)

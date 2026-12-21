@@ -36,7 +36,7 @@ const heldLocks = async (page: Page) =>
     return (snapshot.held ?? []).flatMap((held) => (held.name === undefined ? [] : [held.name]))
   })
 
-const markerDatabaseNames = async (page: Page): Promise<Readonly<Record<string, string>>> => {
+const markerDatabaseNames = async (page: Page) => {
   const raw = await page.evaluate(() =>
     Object.fromEntries(
       Object.keys(localStorage)
@@ -59,7 +59,7 @@ const idbNames = async (page: Page) =>
     return databases.flatMap((entry) => (entry.name === undefined ? [] : [entry.name]))
   })
 
-const check = (condition: boolean, message: string): void => {
+const check = (condition: boolean, message: string) => {
   if (!condition) throw new Error(message)
 }
 

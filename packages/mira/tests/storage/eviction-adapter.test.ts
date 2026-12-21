@@ -24,6 +24,7 @@ const appId = "example-browser"
 const databaseName = "example-browser.sqlite3"
 const markerKey = evictionMarkerKey(appId)
 
+// @explicit-return -- `version` must stay the literal 1 for EvictionMarker
 const marker = (
   name = databaseName,
   kind = "sqlite-wasm-opfs",
@@ -57,16 +58,16 @@ interface FakeStorage {
 
 const makeStorage = (
   options: { readonly removeThrows?: boolean; readonly enumerate?: boolean } = {}
-): FakeStorage => {
+) => {
   const values = new Map<string, string>()
   return {
     values,
     storage: {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
         values.set(key, value)
       },
-      removeItem: (key) => {
+      removeItem: (key: string) => {
         if (options.removeThrows === true) throw new Error("remove failed")
         values.delete(key)
       },
@@ -183,7 +184,7 @@ const makeIdb = (options: {
   readonly listed?: boolean
   readonly keys?: number
   readonly failDelete?: boolean
-} = {}): FakeIdb => {
+} = {}) => {
   const name = `/pglite/${databaseName}`
   const names = new Set(options.listed === false ? [] : [name])
   const keys = new Map([[`${name}:FILE_DATA`, options.keys ?? 1]])

@@ -15,7 +15,7 @@ interface FakeRequest<T> {
   transaction: { abort(): void } | null
 }
 
-const makeRequest = <T>(result: T): FakeRequest<T> => ({
+const makeRequest = <T>(result: T) => ({
   onsuccess: null,
   onerror: null,
   onupgradeneeded: null,
@@ -28,7 +28,7 @@ const makeRequest = <T>(result: T): FakeRequest<T> => ({
 const withIndexedDb = <A, E, R>(
   value: unknown,
   run: () => Effect.Effect<A, E, R>
-): Effect.Effect<A, E, R> =>
+) =>
   Effect.gen(function* () {
     const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB")
     Object.defineProperty(globalThis, "indexedDB", {

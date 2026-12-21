@@ -44,7 +44,7 @@ const SUBSUMED_BY_REBUILD: ReadonlySet<MigrationStep["kind"]> = new Set([
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
 
-const unknownToText = (value: unknown): string => {
+const unknownToText = (value: unknown) => {
   if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)
@@ -148,7 +148,7 @@ function createIndexSql(table: string, index: IndexShape) {
 function validateUniqueChanges(
   steps: ReadonlyArray<MigrationStep>,
   ctx: TranslatePlanContext
-): Effect.Effect<void, UnsupportedMigrationStepError> {
+) {
   return Effect.gen(function* () {
     for (const step of steps) {
       if (step.kind !== "addColumn" && step.kind !== "alterColumn") continue
@@ -195,7 +195,7 @@ function validateUniqueChanges(
  * drop/create/copy order is the same on every SQLite-family connection, so there
  * is one rebuild path to test.
  */
-function rebuildStatements(table: string, desired: TableShape, stored: TableShape): Array<string> {
+function rebuildStatements(table: string, desired: TableShape, stored: TableShape) {
   const scratch = `${REBUILD_PREFIX}${table}`
   const previous = new Map(stored.columns.map((c) => [c.name, c]))
   const copied = desired.columns.filter((c) => previous.has(c.name))
@@ -316,7 +316,7 @@ const hasQuery = (query: string | null | undefined): query is string =>
  * node in the stored dependency graph, so a tracked view that reads the
  * untracked dropped view enters the affected closure.
  */
-function analyzeViewPlan(steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext): ViewAnalysis | null {
+function analyzeViewPlan(steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext) {
   const changedTablesRaw = new Set<string>()
   for (const step of steps) {
     if (step.kind === "dropColumn") changedTablesRaw.add(step.table)
@@ -375,7 +375,7 @@ function analyzeViewPlan(steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlan
   }
 }
 
-function createCandidatesFor(analysis: ViewAnalysis): Set<string> {
+function createCandidatesFor(analysis: ViewAnalysis) {
   const candidates = new Set<string>(analysis.explicitCreate.keys())
   for (const name of analysis.affected) {
     const entry = analysis.viewLookup.get(name)
@@ -387,7 +387,7 @@ function createCandidatesFor(analysis: ViewAnalysis): Set<string> {
 function collectViewPreflightErrors(
   steps: ReadonlyArray<MigrationStep>,
   analysis: ViewAnalysis
-): Array<UnsupportedMigrationStepError> {
+) {
   const errors: Array<UnsupportedMigrationStepError> = []
 
   const names = new Map<string, Set<string>>()
@@ -488,14 +488,14 @@ function collectViewPreflightErrors(
   return errors
 }
 
-function referencesTouched(query: string, changedTables: ReadonlySet<string>, affected: ReadonlySet<string>): boolean {
+function referencesTouched(query: string, changedTables: ReadonlySet<string>, affected: ReadonlySet<string>) {
   for (const reference of fromJoinReferences(query)) {
     if (changedTables.has(reference) || affected.has(reference)) return true
   }
   return false
 }
 
-function buildViewSynthesis(analysis: ViewAnalysis, ctx: TranslatePlanContext): ViewSynthesis {
+function buildViewSynthesis(analysis: ViewAnalysis, ctx: TranslatePlanContext) {
   const dropOrder = topologicalViewOrder(
     analysis.affected,
     viewDependencies(analysis.storedViewMap, "stored")
@@ -564,7 +564,7 @@ function buildViewSynthesis(analysis: ViewAnalysis, ctx: TranslatePlanContext): 
   return { drops, creates, notes }
 }
 
-function validationQuery(raw: string, properties: ReadonlyArray<string>): string {
+function validationQuery(raw: string, properties: ReadonlyArray<string>) {
   const columns =
     properties.length === 0 ? ["seqId"] : properties.includes("seqId") ? properties : [...properties, "seqId"]
   return `SELECT ${columns.map(quote).join(", ")} FROM ${quote(raw)} LIMIT 0`
@@ -587,7 +587,7 @@ type CatalogRow = {
  * accepted only when `name`, `tbl_name`, and `type` are strings and `sql` is a
  * string or `null`; any other row is skipped.
  */
-const readCatalogRow = (row: Record<string, unknown>): CatalogRow | null => {
+const readCatalogRow = (row: Record<string, unknown>) => {
   const name = row["name"]
   const sql = row["sql"]
   const tblName = row["tbl_name"]
@@ -630,7 +630,7 @@ type PlanSurface = {
  * `analyzeViewPlan` uses. Every catalog-to-plan name comparison goes through
  * `normalizeIdentifier`.
  */
-function planSurfaceOf(steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext): PlanSurface {
+function planSurfaceOf(steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext) {
   const rawNames = new Map<string, string>()
   const nameOf = (raw: string) => {
     const normalized = normalizeIdentifier(raw)
@@ -731,12 +731,6 @@ type ReferenceSurface = {
   readonly recreateSet: ReadonlySet<string>
 }
 
-/** The first object a view's stored references match, with its class. */
-type MatchedReference = {
-  readonly kind: "rebuildDropTable" | "droppedTable" | "removedView" | "nativeDropTable" | "recreatedView"
-  readonly name: string
-}
-
 /**
  * Classifies the affected view closure and the catalog rows for one gated plan.
  *
@@ -752,7 +746,7 @@ function classifyCatalogPlan(
   surface: PlanSurface,
   synthesis: ViewSynthesis | null,
   catalog: ReadonlyArray<CatalogRow>
-): CatalogClassification {
+) {
   const errors: Array<UnsupportedMigrationStepError> = []
   const notes: Array<string> = []
 
@@ -810,9 +804,9 @@ function classifyCatalogPlan(
     recreateSet
   }
 
-  const matchedReferenceOf = (query: string, refs: ReferenceSurface): MatchedReference | null => {
+  const matchedReferenceOf = (query: string, refs: ReferenceSurface) => {
     const references = fromJoinReferences(query)
-    const firstIn = (names: ReadonlySet<string>): string | null => {
+    const firstIn = (names: ReadonlySet<string>) => {
       for (const reference of references) {
         if (names.has(reference)) return reference
       }

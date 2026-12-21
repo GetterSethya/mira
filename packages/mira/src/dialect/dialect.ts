@@ -711,7 +711,7 @@ export function errorHasCode(
  * This is a fallback for a driver that classifies the error but stores its code
  * under a field the caller does not know.
  */
-export const hasUniqueViolationReason = (error: unknown): boolean =>
+export const hasUniqueViolationReason = (error: unknown) =>
   Predicate.isObject(error) &&
   Predicate.hasProperty(error, "reason") &&
   Predicate.isTagged(error.reason, "UniqueViolation")

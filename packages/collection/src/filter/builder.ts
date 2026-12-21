@@ -46,8 +46,8 @@ export type FieldFilterOperand<V = unknown> = {
   between(lo: V, hi: V): FilterNode
 }
 
-function toFieldOperand(field: string): FieldFilterOperand {
-  return {
+function toFieldOperand(field: string) {
+  const operand: FieldFilterOperand = {
     eq: (value) => ({ op: "eq" as const, field, value }),
     neq: (value) => ({ op: "neq" as const, field, value }),
     gt: (value) => ({ op: "gt" as const, field, value }),
@@ -60,6 +60,7 @@ function toFieldOperand(field: string): FieldFilterOperand {
     notNull: () => ({ op: "not_null" as const, field }),
     between: (lo, hi) => ({ op: "and" as const, left: { op: "gte" as const, field, value: lo }, right: { op: "lte" as const, field, value: hi } })
   }
+  return operand
 }
 
 /**
@@ -136,18 +137,18 @@ export type FilterBuilder<F extends FieldsMap = FieldsMap> = {
  */
 export const Filter = {
   /** Start a filter chain for a field by name. Returns a `FieldFilterOperand` with comparison methods. */
-  field: <K extends string>(name: K): FieldFilterOperand<unknown> =>
+  field: <K extends string>(name: K) =>
     toFieldOperand(name),
 
   /** Combine two filter nodes with logical AND. Produces `(left) AND (right)` in SQL. */
-  and: (left: FilterNode, right: FilterNode): FilterNode =>
+  and: (left: FilterNode, right: FilterNode) =>
     ({ op: "and" as const, left, right }),
 
   /** Combine two filter nodes with logical OR. Produces `(left) OR (right)` in SQL. */
-  or: (left: FilterNode, right: FilterNode): FilterNode =>
+  or: (left: FilterNode, right: FilterNode) =>
     ({ op: "or" as const, left, right }),
 
   /** Negate a filter node with logical NOT. Produces `NOT (node)` in SQL. */
-  not: (node: FilterNode): FilterNode =>
+  not: (node: FilterNode) =>
     ({ op: "not" as const, node })
 }

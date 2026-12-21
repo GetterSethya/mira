@@ -40,6 +40,6 @@ export function isPackageManager(value: unknown): value is PackageManager {
 export function installCommand(
   manager: PackageManager,
   packages: ReadonlyArray<string>
-): string {
+) {
   return [manager, INSTALL_SUBCOMMAND[manager], ...packages].join(" ")
 }

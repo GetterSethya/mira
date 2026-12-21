@@ -55,7 +55,7 @@ jobs:
         run: pnpm --filter @gettersethya/mira exec vitest run tests/databases/libsql-sqld.e2e.test.ts
 
       - name: Bun remote libSQL smoke
-        run: bun run packages/bun-e2e/src/libsql-smoke.ts
+        run: bun run packages/mira/tests/bun/libsql-smoke.ts
 
   postgres-e2e:
     name: PostgreSQL e2e
@@ -329,13 +329,13 @@ jobs:
         run: bun run packages/mira/tests/databases/pglite-bun.e2e.ts
 
       - name: Bun telemetry retention
-        run: bun run packages/bun-e2e/src/retention-smoke.ts
+        run: bun run packages/mira/tests/bun/retention-smoke.ts
 
       - name: Bun smoke
-        run: bun run packages/bun-e2e/src/smoke.ts
+        run: bun run packages/mira/tests/bun/smoke.ts
 
       - name: Bun libSQL local smoke
-        run: bun run packages/bun-e2e/src/libsql-smoke.ts
+        run: bun run packages/mira/tests/bun/libsql-smoke.ts
 
       - name: Bun example boot
         run: |
@@ -394,7 +394,7 @@ jobs:
         run: node scripts/pack-smoke.ts
 
       - name: Bun PGlite preset smoke
-        run: bun run packages/bun-e2e/src/pglite-smoke.ts
+        run: bun run packages/mira/tests/bun/pglite-smoke.ts
 
   pglite-lock-docker:
     name: PGlite Docker lock smoke

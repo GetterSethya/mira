@@ -1,15 +1,11 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync } from "node:fs"
-import { dirname } from "node:path"
-
-import { Effect } from "effect"
+import { Console, Effect, FileSystem, Match, Path, Terminal } from "effect"
 
 import {
   backupPglite,
   restorePglite,
   resumePgliteRestore,
-  verifyPgliteDump,
-  type MetadataPair
+  verifyPgliteDump
 } from "@/databases/pglite-backup.js"
 import {
   pgliteMarkerPath,
@@ -28,12 +24,15 @@ const USAGE = `Usage:
   mira-pglite-backup version <dataDir>
   mira-pglite-backup --help`
 
-const fail = (message: string, code = 1) => {
-  console.error(message)
-  process.exitCode = code
-}
+const fail = (message: string, code = 1) =>
+  Effect.gen(function* () {
+    yield* Console.error(message)
+    yield* Effect.sync(() => {
+      process.exitCode = code
+    })
+  })
 
-const parseMetadata = (value: string): MetadataPair | undefined => {
+const parseMetadata = (value: string) => {
   const [schemaTable, migrationsTable] = value.split(":")
   if (schemaTable === undefined || migrationsTable === undefined) return undefined
   return { schemaTable, migrationsTable }
@@ -46,7 +45,7 @@ interface Parsed {
   readonly values: ReadonlyMap<string, string>
 }
 
-const parse = (argv: ReadonlyArray<string>): Parsed | undefined => {
+const parse = (argv: ReadonlyArray<string>) => {
   const [command, ...rest] = argv
   if (command === undefined || command.startsWith("-")) return undefined
   const positionals: Array<string> = []
@@ -94,8 +93,12 @@ const knownFlags = new Set([
 
 const runResume = (dataDir: string, flags: ReadonlySet<string>) =>
   Effect.gen(function* () {
-    if (!existsSync(`${dataDir}.restore-journal`)) {
-      fail(`no restore journal at ${dataDir}.restore-journal`)
+    const fs = yield* FileSystem.FileSystem
+    const journalPresent = yield* fs.exists(`${dataDir}.restore-journal`).pipe(
+      Effect.catchTag("PlatformError", () => Effect.succeed(false))
+    )
+    if (!journalPresent) {
+      yield* fail(`no restore journal at ${dataDir}.restore-journal`)
       return
     }
     const outcome = yield* resumePgliteRestore(dataDir, {
@@ -103,17 +106,18 @@ const runResume = (dataDir: string, flags: ReadonlySet<string>) =>
       continueSwap: flags.has("--continue-swap")
     })
     if (outcome._tag === "ok") {
-      console.log(`restore resumed: ${outcome.result.dataDir}`)
+      const terminal = yield* Terminal.Terminal
+      yield* terminal.display(`restore resumed: ${outcome.result.dataDir}\n`)
       return
     }
-    fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
+    yield* fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
   })
 
 const runResumeCommand = (parsed: Parsed) =>
   Effect.gen(function* () {
     const [dataDir] = parsed.positionals
     if (dataDir === undefined || parsed.positionals.length !== 1) {
-      fail(USAGE, 2)
+      yield* fail(USAGE, 2)
       return
     }
     return yield* runResume(dataDir, parsed.flags)
@@ -122,7 +126,7 @@ const runResumeCommand = (parsed: Parsed) =>
 const runBackup = (parsed: Parsed) =>
   Effect.gen(function* () {
     if (parsed.positionals.length !== 2) {
-      fail(USAGE, 2)
+      yield* fail(USAGE, 2)
       return
     }
     const [dataDir, outputFile] = parsed.positionals
@@ -130,10 +134,12 @@ const runBackup = (parsed: Parsed) =>
     const metadataValue = parsed.values.get("--metadata")
     const metadata = metadataValue === undefined ? undefined : parseMetadata(metadataValue)
     if (metadataValue !== undefined && metadata === undefined) {
-      fail("--metadata must be <schemaTable>:<migrationsTable>", 2)
+      yield* fail("--metadata must be <schemaTable>:<migrationsTable>", 2)
       return
     }
-    mkdirSync(dirname(outputFile), { recursive: true })
+    const fs = yield* FileSystem.FileSystem
+    const pathSvc = yield* Path.Path
+    yield* fs.makeDirectory(pathSvc.dirname(outputFile), { recursive: true })
     const instanceId = parsed.values.get("--instance-id")
     const outcome = yield* backupPglite({
       dataDir,
@@ -146,17 +152,20 @@ const runBackup = (parsed: Parsed) =>
       ...(metadata === undefined ? {} : { metadata })
     })
     if (outcome._tag === "ok") {
-      console.log(`backup ok: ${outcome.result.outputFile} (${outcome.result.bytes} bytes)`)
+      const terminal = yield* Terminal.Terminal
+      yield* terminal.display(
+        `backup ok: ${outcome.result.outputFile} (${outcome.result.bytes} bytes)\n`
+      )
       return
     }
-    fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
+    yield* fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
   })
 
 const runRestore = (parsed: Parsed) =>
   Effect.gen(function* () {
     if (parsed.flags.has("--resume")) return yield* runResumeCommand(parsed)
     if (parsed.positionals.length !== 2) {
-      fail(USAGE, 2)
+      yield* fail(USAGE, 2)
       return
     }
     const [dumpFile, dataDir] = parsed.positionals
@@ -164,7 +173,7 @@ const runRestore = (parsed: Parsed) =>
     const metadataValue = parsed.values.get("--target-metadata")
     const targetMetadata = metadataValue === undefined ? undefined : parseMetadata(metadataValue)
     if (metadataValue !== undefined && targetMetadata === undefined) {
-      fail("--target-metadata must be <schemaTable>:<migrationsTable>", 2)
+      yield* fail("--target-metadata must be <schemaTable>:<migrationsTable>", 2)
       return
     }
     const instanceId = parsed.values.get("--instance-id")
@@ -180,66 +189,87 @@ const runRestore = (parsed: Parsed) =>
       cleanupStaleStaging: parsed.flags.has("--cleanup-stale-staging")
     })
     if (outcome._tag === "ok") {
-      console.log(`restore ok: ${outcome.result.dataDir}`)
+      const terminal = yield* Terminal.Terminal
+      yield* terminal.display(`restore ok: ${outcome.result.dataDir}\n`)
       return
     }
-    fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
+    yield* fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
   })
 
 const runVerify = (parsed: Parsed) =>
   Effect.gen(function* () {
     const [dumpFile] = parsed.positionals
     if (dumpFile === undefined || parsed.positionals.length !== 1) {
-      fail(USAGE, 2)
+      yield* fail(USAGE, 2)
       return
     }
     const outcome = yield* verifyPgliteDump(dumpFile)
     if (outcome._tag === "ok") {
-      console.log(parsed.flags.has("--json") ? `{"ok":true}` : "verify ok")
+      const terminal = yield* Terminal.Terminal
+      yield* terminal.display(
+        `${parsed.flags.has("--json") ? `{"ok":true}` : "verify ok"}\n`
+      )
       return
     }
-    fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
+    yield* fail(`${outcome._tag}: ${outcome.reason}: ${outcome.message}`)
   })
 
 const runVersion = (parsed: Parsed) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     const [dataDir] = parsed.positionals
     if (dataDir === undefined || parsed.positionals.length !== 1) {
-      fail(USAGE, 2)
+      yield* fail(USAGE, 2)
       return
     }
     const marker = readPgliteMarker(dataDir)
-    console.log(
-      [
+    const terminal = yield* Terminal.Terminal
+    yield* terminal.display(
+      `${[
         `engine=${resolvePgliteEngineVersion() ?? "unknown"}`,
         `mira=${resolveMiraVersion()}`,
         `pgVersion=${readPglitePgVersion(dataDir) ?? "missing"}`,
         `marker=${marker.ok ? marker.marker.postgresVersion : marker.issue}`,
         `path=${pgliteMarkerPath(dataDir)}`
-      ].join(" ")
+      ].join(" ")}\n`
     )
   })
 
-const main = Effect.gen(function* () {
-  if (process.argv.length <= 2 || process.argv.includes("--help")) {
-    console.log(USAGE)
-    return
-  }
-  const parsed = parse(process.argv.slice(2))
-  if (parsed === undefined) {
-    fail(USAGE, 2)
-    return
-  }
-  for (const flag of [...parsed.flags, ...parsed.values.keys()]) {
-    if (knownFlags.has(flag)) continue
-    fail(`unknown flag: ${flag}`, 2)
-    return
-  }
-  if (parsed.command === "backup") return yield* runBackup(parsed)
-  if (parsed.command === "restore") return yield* runRestore(parsed)
-  if (parsed.command === "verify") return yield* runVerify(parsed)
-  if (parsed.command === "version") return yield* runVersion(parsed)
-  fail(`unknown command: ${parsed.command}`, 2)
-})
+const firstUnknownFlag = (parsed: Parsed) =>
+  [...parsed.flags, ...parsed.values.keys()].find((flag) => !knownFlags.has(flag))
 
-runCliProgram(main)
+const runCommand = (parsed: Parsed) =>
+  Match.value(parsed.command).pipe(
+    Match.when("backup", () => runBackup(parsed)),
+    Match.when("restore", () => runRestore(parsed)),
+    Match.when("verify", () => runVerify(parsed)),
+    Match.when("version", () => runVersion(parsed)),
+    Match.orElse(() => fail(`unknown command: ${parsed.command}`, 2))
+  )
+
+const runParsed = (parsed: Parsed) =>
+  Match.value(firstUnknownFlag(parsed)).pipe(
+    Match.when(undefined, () => runCommand(parsed)),
+    Match.orElse((flag) => fail(`unknown flag: ${flag}`, 2))
+  )
+
+const parseArguments = (argv: ReadonlyArray<string>) =>
+  Match.value(parse(argv)).pipe(
+    Match.when(undefined, () => fail(USAGE, 2)),
+    Match.orElse((parsed) => runParsed(parsed))
+  )
+
+const main = Match.value(process.argv).pipe(
+  Match.when(
+    (argv) => argv.length <= 2 || argv.includes("--help"),
+    () =>
+      Effect.gen(function* () {
+        const terminal = yield* Terminal.Terminal
+        yield* terminal.display(`${USAGE}\n`)
+      })
+  ),
+  Match.orElse((argv) => parseArguments(argv.slice(2)))
+)
+
+runCliProgram(
+  main.pipe(Effect.catchTag("PlatformError", (error) => fail(error.message, 1)))
+)

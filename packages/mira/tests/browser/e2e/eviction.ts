@@ -31,7 +31,7 @@ const MarkerSchema = Schema.Struct({
 const decodeMarkerOption = Schema.decodeUnknownOption(Schema.fromJsonString(MarkerSchema))
 const encodeMarker = Schema.encodeSync(Schema.fromJsonString(MarkerSchema))
 
-const check = (condition: boolean, message: string): void => {
+const check = (condition: boolean, message: string) => {
   if (!condition) throw new Error(message)
 }
 
@@ -50,7 +50,7 @@ const requireMarker = (raw: string | null) => {
 
 
 
-const waitText = async (page: Page, selector: string, expected: string): Promise<void> => {
+const waitText = async (page: Page, selector: string, expected: string) => {
   await page.waitForFunction(
     (args: { selector: string; expected: string }) => {
       const element = document.querySelector(args.selector)
@@ -63,7 +63,7 @@ const waitText = async (page: Page, selector: string, expected: string): Promise
 
 const waitStatus = (page: Page, expected: string) => waitText(page, "#status", expected)
 
-const click = async (page: Page, name: string): Promise<void> => {
+const click = async (page: Page, name: string) => {
   await page.getByRole("button", { name }).click()
 }
 
@@ -157,7 +157,7 @@ const setMarker = async (
     readonly filesWritten?: boolean | undefined
     readonly filesChangedAt?: number | undefined
   }
-): Promise<void> => {
+) => {
   const value = encodeMarker(marker)
   await page.evaluate(
     (args: { readonly key: string; readonly value: string }) => {
@@ -179,7 +179,7 @@ const createKeepMe = (page: Page) =>
     await writable.close()
   })
 
-const dispose = async (page: Page): Promise<void> => {
+const dispose = async (page: Page) => {
   await page.evaluate(async () => {
     await window.__miraDispose?.()
   })
@@ -189,7 +189,7 @@ const waitNoLock = async (
   page: Page,
   lockName = "mira-browser-db",
   timeout = 5_000
-): Promise<void> => {
+) => {
   await page.waitForFunction(
     async (name: string) => {
       const result = await navigator.locks.query()
@@ -206,7 +206,7 @@ const lockHeld = (page: Page, lockName = "mira-browser-db") =>
     return (result.held ?? []).some((lock) => lock.name === name)
   }, lockName)
 
-const waitResult = async (page: Page, expected: string): Promise<void> => {
+const waitResult = async (page: Page, expected: string) => {
   await page.waitForFunction(
     (value) => {
       const text = document.querySelector("#result")?.textContent ?? ""
@@ -219,14 +219,14 @@ const waitResult = async (page: Page, expected: string): Promise<void> => {
   check(text.includes(expected), `expected "${expected}", got "${text}"`)
 }
 
-const login = async (page: Page, account: string): Promise<void> => {
+const login = async (page: Page, account: string) => {
   await page.locator("#email").fill(account)
   await page.locator("#password").fill(PASSWORD)
   await click(page, "Log in")
   await waitText(page, "#session", "Signed in as")
 }
 
-const registerAndLogin = async (page: Page, account: string): Promise<void> => {
+const registerAndLogin = async (page: Page, account: string) => {
   await page.locator("#email").fill(account)
   await page.locator("#password").fill(PASSWORD)
   await click(page, "Register")
@@ -234,19 +234,19 @@ const registerAndLogin = async (page: Page, account: string): Promise<void> => {
   await login(page, account)
 }
 
-const createPost = async (page: Page, title: string): Promise<void> => {
+const createPost = async (page: Page, title: string) => {
   await page.locator("#post-title").fill(title)
   await click(page, "Create post with token")
   await waitText(page, "#result", "Created post")
 }
 
-const listPosts = async (page: Page): Promise<string> => {
+const listPosts = async (page: Page) => {
   await click(page, "List posts")
   await waitText(page, "#result", "Listed")
   return (await page.locator("#posts").textContent()) ?? ""
 }
 
-const uploadTextFile = async (page: Page, title: string, content: string): Promise<void> => {
+const uploadTextFile = async (page: Page, title: string, content: string) => {
   await page.locator("#post-title").fill(title)
   await page.locator("#file-input").setInputFiles({
     name: "eviction.txt",
@@ -257,14 +257,14 @@ const uploadTextFile = async (page: Page, title: string, content: string): Promi
   await waitText(page, "#file-status", "201")
 }
 
-const goMemoryAndRemoveOpfs = async (page: Page, serverUrl: string): Promise<void> => {
+const goMemoryAndRemoveOpfs = async (page: Page, serverUrl: string) => {
   await dispose(page)
   await page.goto(`${serverUrl}?mode=memory`, { waitUntil: "load" })
   await waitStatus(page, "Ready (memory)")
   await removeOpfsChildren(page)
 }
 
-const checkPageErrors = async (page: Page, label: string): Promise<void> => {
+const checkPageErrors = async (page: Page, label: string) => {
   const errors = await page.evaluate(() => ({
     count: Number(sessionStorage.getItem("__pageErrors") ?? "0"),
     last: sessionStorage.getItem("__lastPageError")
@@ -275,7 +275,7 @@ const checkPageErrors = async (page: Page, label: string): Promise<void> => {
   )
 }
 
-const addInitScript = async (context: BrowserContext): Promise<void> => {
+const addInitScript = async (context: BrowserContext) => {
   await context.addInitScript(() => {
     window.addEventListener("error", (event) => {
       const count = Number(sessionStorage.getItem("__pageErrors") ?? "0") + 1
@@ -342,7 +342,7 @@ const runGroups = async (
   active: Browser,
   groups: ReadonlyArray<Group>,
   limit = 4
-): Promise<void> => {
+) => {
   const pending = [...groups]
   const failures: Array<{ readonly label: string; readonly error: unknown }> = []
   const next = () => pending.shift()
@@ -361,7 +361,7 @@ const runGroups = async (
   throw new Error(`eviction groups failed: ${failures.map((failure) => failure.label).join(", ")}`)
 }
 
-const sqliteJourney = async (browser: Browser): Promise<void> => {
+const sqliteJourney = async (browser: Browser) => {
   // Ordered journey: first boot, no rewrite, adoption, healthy-DB read
   // failure, eviction, Reset, row-4 Reset.
   const context = await browser.newContext()
@@ -471,7 +471,7 @@ const sqliteJourney = async (browser: Browser): Promise<void> => {
   await context.close()
 }
 
-const markerFailures = async (browser: Browser): Promise<void> => {
+const markerFailures = async (browser: Browser) => {
   // Fresh context: unreadable marker with no database.
   const readContext = await browser.newContext()
   await addInitScript(readContext)
@@ -602,7 +602,7 @@ const markerFailures = async (browser: Browser): Promise<void> => {
   await reverseContext.close()
 }
 
-const pgliteJourney = async (browser: Browser): Promise<void> => {
+const pgliteJourney = async (browser: Browser) => {
   // PGlite: first boot, version tamper, IndexedDB eviction, OPFS split,
   // marker disagreement, and a cross-kind marker.
   const pgliteContext = await browser.newContext()
@@ -880,7 +880,7 @@ const pgliteJourney = async (browser: Browser): Promise<void> => {
   await pgliteContext.close()
 }
 
-const fileMutations = async (browser: Browser): Promise<void> => {
+const fileMutations = async (browser: Browser) => {
   // Deleting the last file-bearing record removes the file. The client records
   // filesWritten false after the successful DELETE, so the next boot does not
   // falsely warn that the files were evicted.
@@ -1004,7 +1004,7 @@ const fileMutations = async (browser: Browser): Promise<void> => {
   await patchContext.close()
 }
 
-const ambientFiles = async (browser: Browser): Promise<void> => {
+const ambientFiles = async (browser: Browser) => {
   // An ambient eviction while the page is open is not a request-caused file
   // change. A JSON text post must not lower filesWritten and hide the split.
   const liveContext = await browser.newContext()
@@ -1076,7 +1076,7 @@ const ambientFiles = async (browser: Browser): Promise<void> => {
   await adoptContext.close()
 }
 
-const tabsAndQuota = async (browser: Browser): Promise<void> => {
+const tabsAndQuota = async (browser: Browser) => {
   // Two tabs with the same idb:// name: the second cannot boot while the first
   // holds the Web Lock. After the first is disposed, the second boots and both
   // distinct writes survive.

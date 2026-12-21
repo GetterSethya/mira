@@ -136,19 +136,19 @@ const allCollections = [Users, Posts, Comments, PostsWithAuthors] as const
 let _passed = 0
 let _failed = 0
 
-function check(condition: boolean, msg: string): void {
+function check(condition: boolean, msg: string) {
   if (!condition) throw new Error(msg)
 }
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
-function formatError(e: unknown): string {
+function formatError(e: unknown) {
   if (e instanceof MiraError) return `MiraError(${e.status}): ${encodeJson(e.body)}`
   if (e instanceof Error) return e.message
   return String(e)
 }
 
-async function test(name: string, fn: () => Promise<void>): Promise<void> {
+async function test(name: string, fn: () => Promise<void>) {
   try {
     await fn()
     _passed++
@@ -160,7 +160,7 @@ async function test(name: string, fn: () => Promise<void>): Promise<void> {
   }
 }
 
-async function expectMiraError(status: number, fn: () => Promise<unknown>): Promise<void> {
+async function expectMiraError(status: number, fn: () => Promise<unknown>) {
   try {
     await fn()
   } catch (e) {
@@ -172,7 +172,7 @@ async function expectMiraError(status: number, fn: () => Promise<unknown>): Prom
 
 class ServerNotReadyError extends Data.TaggedError("ServerNotReadyError")<{ cause: unknown }> {}
 
-async function waitForServer(): Promise<void> {
+async function waitForServer() {
   await Effect.retry(
     Effect.tryPromise({
       try: async () => {
@@ -191,7 +191,7 @@ async function waitForServer(): Promise<void> {
 // Client mode: full test suite using createMiraClient
 // ---------------------------------------------------------------------------
 
-async function runTests(): Promise<void> {
+async function runTests() {
   const collectionMap = { users: Users, posts: Posts, comments: Comments, postsWithAuthors: PostsWithAuthors }
 
   // Three client instances: alice (auth), bob (auth), anon (no auth)
@@ -571,7 +571,7 @@ async function runTests(): Promise<void> {
 // Server mode: migrate, seed, serve
 // ---------------------------------------------------------------------------
 
-function runServerMode(): void {
+function runServerMode() {
   if (existsSync(DB_FILE)) unlinkSync(DB_FILE)
 
   const allSchemas = allCollections.map((c) => ({ name: c.name, schema: c.schema }))
@@ -666,7 +666,7 @@ function runServerMode(): void {
 // Orchestrator mode: spawn server child, run tests, report
 // ---------------------------------------------------------------------------
 
-async function runOrchestratorMode(): Promise<void> {
+async function runOrchestratorMode() {
   const scriptPath = process.argv[1]
 
   console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")

@@ -95,7 +95,7 @@ export function makeBrowserAuth(
    * re-read the stale `false` and bounce between `/login` and the protected route.
    */
   sessionMemoRef: MutableRef.MutableRef<Promise<boolean> | null> = MutableRef.make(null)
-): BrowserAuth {
+) {
   const checkSession = () =>
     execute<{ collection: string; record: Record<string, unknown> }>(HCR.get("/api/auth/me")).pipe(
       Effect.provide(FetchHttpClient.layer),
@@ -150,7 +150,7 @@ export function makeBrowserAuth(
 const JwtExpiryPayload = Schema.Struct({ exp: Schema.optional(Schema.Finite) })
 const decodeJwtExpiryPayload = Schema.decodeUnknownSync(Schema.fromJsonString(JwtExpiryPayload))
 
-function decodeJwtExp(token: string): number | null {
+function decodeJwtExp(token: string) {
   try {
     const parts = token.split(".")
     if (parts.length !== 3) return null
@@ -168,19 +168,19 @@ function decodeJwtExp(token: string): number | null {
 export function makeServerAuth(
   authTokenRef: MutableRef.MutableRef<string | null>,
   fileTokenCacheRef: MutableRef.MutableRef<Map<string, { token: string; expiresAt: number }>>
-): ServerAuth {
+) {
   return {
-    get token(): string | null {
+    get token() {
       return MutableRef.get(authTokenRef)
     },
-    setToken(token: string): void {
+    setToken(token: string) {
       MutableRef.set(authTokenRef, token)
     },
-    clear: (): void => {
+    clear: () => {
       MutableRef.set(authTokenRef, null)
       MutableRef.set(fileTokenCacheRef, new Map())
     },
-    isValid: (): boolean => {
+    isValid: () => {
       const token = MutableRef.get(authTokenRef)
       if (token === null) return false
       const exp = decodeJwtExp(token)

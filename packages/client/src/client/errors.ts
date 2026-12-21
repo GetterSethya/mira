@@ -51,4 +51,4 @@ export class MiraError extends Data.TaggedError("MiraError")<{
 }> {}
 
 /** True when the server asked the caller to slow down. */
-export const isRateLimited = (error: MiraError): boolean => error.status === 429
+export const isRateLimited = (error: MiraError) => error.status === 429

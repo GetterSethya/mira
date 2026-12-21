@@ -37,7 +37,7 @@ function encodeScalar(value: string) {
  * and absent values become the {@link ABSENT} marker); every other value is rendered
  * as its string form with the tag's structural characters escaped.
  */
-function encodeCtxValue(raw: unknown): string {
+function encodeCtxValue(raw: unknown) {
   const resolved = Array.isArray(raw) ? raw[0] : raw
   if (resolved === undefined || resolved === null) return ABSENT
   return encodeScalar(String(resolved))

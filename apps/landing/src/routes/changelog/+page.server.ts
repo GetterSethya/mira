@@ -23,7 +23,7 @@ export type ChangelogEntry = RawSection & {
   readonly html: string;
 };
 
-function parseChangelog(source: string): Array<RawSection> {
+function parseChangelog(source: string) {
   const sections: Array<RawSection> = [];
   let current: RawSection | undefined;
 

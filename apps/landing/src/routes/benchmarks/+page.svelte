@@ -70,7 +70,7 @@
     bunBar: number;
   };
 
-  const winnerOf = (nodeValue: number, bunValue: number, lowerIsBetter: boolean): Runtime => {
+  const winnerOf = (nodeValue: number, bunValue: number, lowerIsBetter: boolean) => {
     if (lowerIsBetter) return bunValue <= nodeValue ? 'bun' : 'node';
     return bunValue >= nodeValue ? 'bun' : 'node';
   };
@@ -110,7 +110,7 @@
     nodeRange: string;
     bunRange: string;
     deltaKind: 'ratio' | 'percent';
-  }): MetricRow => {
+  }) => {
     const winner = winnerOf(spec.node, spec.bun, spec.lowerIsBetter);
     const best = spec.lowerIsBetter
       ? Math.min(spec.node, spec.bun)

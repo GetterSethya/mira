@@ -32,7 +32,7 @@ const createRule = (name: string, filename = "/repo/packages/mira/src/sample.ts"
   return { visitors, reports, rule }
 }
 
-const importDeclaration = (source: string, names: ReadonlyArray<string>): NodeShape => ({
+const importDeclaration = (source: string, names: ReadonlyArray<string>) => ({
   type: "ImportDeclaration",
   source: { value: source },
   importKind: "value",
@@ -44,18 +44,18 @@ const importDeclaration = (source: string, names: ReadonlyArray<string>): NodeSh
   }))
 })
 
-const identifier = (name: string): NodeShape => ({ type: "Identifier", name })
+const identifier = (name: string) => ({ type: "Identifier", name })
 
-const member = (object: NodeShape, property: string, computed = false): NodeShape => ({
+const member = (object: NodeShape, property: string, computed = false) => ({
   type: "MemberExpression",
   object,
   computed,
   property: computed ? { type: "Literal", value: property } : identifier(property)
 })
 
-const call = (callee: NodeShape): NodeShape => ({ type: "CallExpression", callee })
+const call = (callee: NodeShape) => ({ type: "CallExpression", callee })
 
-const program = (body: ReadonlyArray<NodeShape>): NodeShape => ({ type: "Program", body })
+const program = (body: ReadonlyArray<NodeShape>) => ({ type: "Program", body })
 
 void test("no-promise-chaining rejects Promise members but permits Effect namespaces", () => {
   const { visitors, reports } = createRule("no-promise-chaining")
@@ -209,7 +209,7 @@ void test("no-direct-run-promise allows only boundary modules and catches import
 
 void test("no-empty-try-catch rejects empty try, catch, and finally blocks", () => {
   const { visitors, reports } = createRule("no-empty-try-catch")
-  const block = (body: ReadonlyArray<NodeShape>): NodeShape => ({
+  const block = (body: ReadonlyArray<NodeShape>) => ({
     type: "BlockStatement",
     body
   })
@@ -246,12 +246,12 @@ void test("no-empty-try-catch rejects empty try, catch, and finally blocks", () 
 void test("no-run-promise-wrapper rejects runner calls around pipe chains", () => {
   const { visitors, reports } = createRule("no-run-promise-wrapper")
   visitors.Program(program([importDeclaration("effect", ["Effect"])]))
-  const callWithArgs = (callee: NodeShape, args: ReadonlyArray<NodeShape>): NodeShape => ({
+  const callWithArgs = (callee: NodeShape, args: ReadonlyArray<NodeShape>) => ({
     type: "CallExpression",
     callee,
     arguments: args
   })
-  const pipeCall = (): NodeShape => call(member(identifier("program"), "pipe"))
+  const pipeCall = () => call(member(identifier("program"), "pipe"))
 
   visitors.CallExpression(callWithArgs(member(identifier("Effect"), "runPromise"), [pipeCall()]))
   assert.equal(reports.length, 1)

@@ -19,7 +19,7 @@ import {
   type PgliteLockPayload
 } from "@/databases/pglite-lock.js"
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined
@@ -40,6 +40,7 @@ const nextDir = () => {
 
 const lockFor = (dir: string) => `${dir}.lock`
 
+// @explicit-return -- fixture must satisfy PgliteLockPayload exact optional properties
 const holder = (dataDir: string, overrides: Partial<PgliteLockPayload> = {}): PgliteLockPayload => ({
   v: 1,
   pid: 2_147_483_646,
@@ -51,6 +52,7 @@ const holder = (dataDir: string, overrides: Partial<PgliteLockPayload> = {}): Pg
   ...overrides
 })
 
+// @explicit-return -- fixture must satisfy PgliteLockAcquireOptions exact optional properties
 const options = (overrides: Partial<PgliteLockAcquireOptions> = {}): PgliteLockAcquireOptions => ({
   instanceId: "test-instance",
   filesystem: "local",

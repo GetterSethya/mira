@@ -42,7 +42,7 @@ type BunImageConstructor = new (input: Uint8Array) => BunImagePipeline
 
 const isBunImageConstructor = (value: unknown): value is BunImageConstructor => typeof value === "function"
 
-const bunImage = (): BunImageConstructor | undefined => {
+const bunImage = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return undefined
   const Image: unknown = Reflect.get(bun, "Image")
@@ -171,7 +171,7 @@ const request = (path: string, init?: RequestInit) =>
     catch: (error) => new SmokeFailure({ message: `fetch ${path} failed: ${String(error)}` })
   })
 
-const die = (message: string): Effect.Effect<never> => Effect.die(new Error(message))
+const die = (message: string) => Effect.die(new Error(message))
 
 const appLayer = app.buildLayer({ port, maxPortAttempts: 5 })
 

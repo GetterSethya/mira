@@ -20,7 +20,7 @@ export const constantTimeEqual = (a: string, b: string) => {
   return diff === 0
 }
 
-export const generateOtp = (): Effect.Effect<string, never, CryptoService> =>
+export const generateOtp = () =>
   Effect.gen(function* () {
     const crypto = yield* CryptoService
     const bytes = yield* crypto.randomBytes(4)
@@ -29,13 +29,13 @@ export const generateOtp = (): Effect.Effect<string, never, CryptoService> =>
     return String((value >>> 0) % 1_000_000).padStart(OTP_LENGTH, "0")
   })
 
-export const generateResetToken = (): Effect.Effect<string, never, CryptoService> =>
+export const generateResetToken = () =>
   Effect.gen(function* () {
     const crypto = yield* CryptoService
     return bytesToBase64Url(yield* crypto.randomBytes(32))
   })
 
-export const generateChallengeId = (): Effect.Effect<string, never, CryptoService> =>
+export const generateChallengeId = () =>
   Effect.gen(function* () {
     const crypto = yield* CryptoService
     return bytesToBase64Url(yield* crypto.randomBytes(18))

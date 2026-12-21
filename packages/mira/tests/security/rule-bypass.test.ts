@@ -29,13 +29,14 @@ const buildCtxCacheTag = (
 // ---------------------------------------------------------------------------
 
 /** Read a property off an `unknown` value safely. */
-function at(value: unknown, key: string): unknown {
+function at(value: unknown, key: string) {
   if (typeof value !== "object" || value === null) return undefined
   if (!(key in value)) return undefined
   return Reflect.get(value, key)
 }
 
 /** Render a decoded response body as a compact JSON-like string for evidence logs. */
+// @explicit-return -- Recursive value formatter needs the return type to break inference.
 function pretty(value: unknown): string {
   if (value === null) return "null"
   if (value === undefined) return "undefined"
@@ -49,26 +50,26 @@ function pretty(value: unknown): string {
 }
 
 /** Build a `filter=` query-string fragment from a plain object. */
-function filterQuery(url: string, node: unknown): string {
+function filterQuery(url: string, node: unknown) {
   const sep = url.includes("?") ? "&" : "?"
   return `${url}${sep}filter=${encodeURIComponent(toJsonText(node))}`
 }
 
 /** Find the item in a decoded list body whose `id` equals `id`. */
-function itemById(body: unknown, id: string): unknown {
+function itemById(body: unknown, id: string) {
   const items = at(body, "items")
   if (!Array.isArray(items)) return undefined
   return items.find((it) => at(it, "id") === id)
 }
 
 /** Number of items in a decoded list body, or -1 when the shape is wrong. */
-function itemCount(body: unknown): number {
+function itemCount(body: unknown) {
   const items = at(body, "items")
   return Array.isArray(items) ? items.length : -1
 }
 
 /** First item of a decoded list body, or undefined. */
-function firstItem(body: unknown): unknown {
+function firstItem(body: unknown) {
   const items = at(body, "items")
   return Array.isArray(items) ? items[0] : undefined
 }

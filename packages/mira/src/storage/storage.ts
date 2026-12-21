@@ -129,7 +129,7 @@ export function makeFileStorageLayer(_provider: string, config: Record<string, s
        * are fully resolved first so `.`, `..`, redundant separators and mixed
        * (`/` vs `\`) separators are normalised.
        */
-      const containedPath = (key: string): string | undefined => {
+      const containedPath = (key: string) => {
         const rootAbs = pathSvc.resolve(root)
         const target = pathSvc.resolve(pathSvc.join(root, key))
         const rel = pathSvc.relative(rootAbs, target)

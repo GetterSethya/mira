@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { Field } from "@/collection/field.js"
 import type { AnyCollectionDef, FieldsMap } from "@/collection/types.js"
 
-function mockCollection(name: string, fields: FieldsMap): AnyCollectionDef {
-  return {
+function mockCollection(name: string, fields: FieldsMap) {
+  const collection: AnyCollectionDef = {
     name,
     fields,
     schema: {
@@ -13,6 +13,7 @@ function mockCollection(name: string, fields: FieldsMap): AnyCollectionDef {
       properties: {}
     }
   }
+  return collection
 }
 
 describe("Field.text", () => {

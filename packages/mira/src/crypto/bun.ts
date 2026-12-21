@@ -2,20 +2,16 @@ import { Effect, Layer } from "effect"
 
 import { CryptoService } from "./crypto.js"
 
-type BunRuntimeApi = {
-  readonly randomUUIDv7?: () => string
-}
-
 const isUuid7Factory = (value: unknown): value is () => string => typeof value === "function"
 
-const bunRuntime = (): BunRuntimeApi => {
+const bunRuntime = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return {}
   const randomUUIDv7: unknown = Reflect.get(bun, "randomUUIDv7")
   return isUuid7Factory(randomUUIDv7) ? { randomUUIDv7 } : {}
 }
 
-const randomBytes = (size: number): Uint8Array => {
+const randomBytes = (size: number) => {
   const bytes = new Uint8Array(size)
   globalThis.crypto.getRandomValues(bytes)
   return bytes

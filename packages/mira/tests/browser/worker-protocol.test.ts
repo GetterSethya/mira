@@ -10,7 +10,7 @@ import {
 } from "@/browser/worker-protocol.js"
 import { deepestMessage, errorTag, isError } from "@/errors/cause.js"
 
-const some = <A>(option: Option.Option<A>): A =>
+const some = <A>(option: Option.Option<A>) =>
   Option.match(option, {
     onNone: () => {
       throw new Error("expected Some")

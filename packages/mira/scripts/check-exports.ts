@@ -17,7 +17,7 @@ const pkg = Schema.decodeSync(
 
 const missing: Array<string> = []
 
-const visit = (subpath: string, condition: string, value: unknown): void => {
+const visit = (subpath: string, condition: string, value: unknown) => {
   if (typeof value === "string") {
     if (!value.startsWith("./dist/")) return
     const abs = resolve(pkgDir, value)
@@ -82,7 +82,7 @@ const browserLeaks = runtimeEntries.flatMap((entry) => {
 // Scan import specifiers only, so prose in a doc comment cannot trip the guard.
 const browserSourceTokens = ["thumbnail/lazy", "@cf-wasm/photon", "files-sdk", "nodemailer", "node:"]
 
-const collectSourceFiles = (dir: string): ReadonlyArray<string> => {
+const collectSourceFiles = (dir: string) => {
   if (!existsSync(dir)) return []
   const entries = readdirSync(dir, { withFileTypes: true })
   const files: Array<string> = []

@@ -80,13 +80,14 @@ const CACHED_COLLECTIONS = [...ALL_COLLECTIONS, BodyRule, QueryRule]
 // ---------------------------------------------------------------------------
 
 /** Read a property off an `unknown` value safely. */
-function at(value: unknown, key: string): unknown {
+function at(value: unknown, key: string) {
   if (typeof value !== "object" || value === null) return undefined
   if (!(key in value)) return undefined
   return Reflect.get(value, key)
 }
 
 /** Render a decoded response body as a compact JSON-like string for evidence logs. */
+// @explicit-return -- Recursive value formatter needs the return type to break inference.
 function pretty(value: unknown): string {
   if (value === null) return "null"
   if (value === undefined) return "undefined"
@@ -100,7 +101,7 @@ function pretty(value: unknown): string {
 }
 
 /** Number of items in a decoded list body, or -1 when the shape is wrong. */
-function itemCount(body: unknown): number {
+function itemCount(body: unknown) {
   const items = at(body, "items")
   return Array.isArray(items) ? items.length : -1
 }
@@ -200,7 +201,7 @@ const setupExtraTables = Effect.gen(function* () {
   yield* sql`DELETE FROM ${sql("query_rules")}`
 })
 
-function seedRow(table: string, data: Record<string, unknown>): Effect.Effect<void, never, Repository> {
+function seedRow(table: string, data: Record<string, unknown>) {
   return Effect.gen(function* () {
     const repo = yield* Repository
     yield* repo.create(table, data).pipe(Effect.orDie)

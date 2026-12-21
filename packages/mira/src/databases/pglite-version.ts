@@ -76,7 +76,7 @@ export type PgliteMarkerCheck =
 
 export const pgliteMarkerPath = (dataDir: string) => join(dataDir, PGLITE_MARKER_FILE)
 
-const versionParts = (value: string): ReadonlyArray<number> | undefined => {
+const versionParts = (value: string) => {
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(value.trim())
   if (match === null) return undefined
   return [Number(match[1]), Number(match[2] ?? "0"), Number(match[3] ?? "0")]
@@ -89,7 +89,7 @@ const minorFamily = (value: string) => {
 
 const major = (value: string) => versionParts(value)?.[0]
 
-const compareVersions = (left: string, right: string): number | undefined => {
+const compareVersions = (left: string, right: string) => {
   const a = versionParts(left)
   const b = versionParts(right)
   if (a === undefined || b === undefined) return undefined
@@ -163,7 +163,7 @@ export const readPglitePgVersion = (dataDir: string): string | undefined => {
   }
 }
 
-const packageVersion = (entry: string): string | undefined => {
+const packageVersion = (entry: string) => {
   let current = dirname(entry)
   for (let depth = 0; depth < 6; depth += 1) {
     const candidate = join(current, "package.json")
@@ -235,7 +235,7 @@ export const checkPgliteMarker = (
   return { ok: true, marker }
 }
 
-const errorCode = (error: unknown): string | undefined => {
+const errorCode = (error: unknown) => {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined
   const code = error.code
   return typeof code === "string" ? code : undefined

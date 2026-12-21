@@ -328,7 +328,7 @@ const acquireDatabaseLock = (name: string, unavailableMessage?: string) => {
 const makeWorkers = (input: {
   readonly plan: BrowserDatabasePlan | undefined
   readonly requestWorkerUrl: string | URL
-}): ClientWorkers => {
+}) => {
   const databaseWorker =
     input.plan?.workerUrl === undefined
       ? undefined

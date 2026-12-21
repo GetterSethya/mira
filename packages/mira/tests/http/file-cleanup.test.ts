@@ -246,7 +246,7 @@ const seedRecord = (
   collection: string,
   title: string,
   fileKey: string
-): Effect.Effect<string, never, Repository> =>
+) =>
   Effect.gen(function* () {
     const repo = yield* Repository
     const raw = yield* repo

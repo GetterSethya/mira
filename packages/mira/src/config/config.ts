@@ -162,7 +162,7 @@ export const AppConfigLive = Layer.effect(
   })
 )
 
-function replaceUrlPort(url: string, port: number): string {
+function replaceUrlPort(url: string, port: number) {
   if (!URL.canParse(url)) return url
   const parsed = new URL(url)
   parsed.port = String(port)

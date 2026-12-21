@@ -35,19 +35,14 @@ const telemetryCount = async (page: Page) => {
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 
-const field = (value: unknown, key: string): unknown => {
+const field = (value: unknown, key: string) => {
   if (typeof value !== "object" || value === null) throw new Error(`expected an object for ${key}`)
   return Reflect.get(value, key)
 }
 
-interface ApiReply {
-  readonly status: number
-  readonly body: string
-}
-
 const apiRequest = (page: Page, method: string, path: string, body?: string) =>
   page.evaluate(
-    async (args: { readonly method: string; readonly path: string; readonly body: string | undefined }): Promise<ApiReply> => {
+    async (args: { readonly method: string; readonly path: string; readonly body: string | undefined }) => {
       const hook: unknown = Reflect.get(globalThis, "__miraPreset")
       if (typeof hook !== "object" || hook === null) throw new Error("preset hook missing")
       const request: unknown = Reflect.get(hook, "request")

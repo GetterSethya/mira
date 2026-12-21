@@ -10,6 +10,7 @@ import { type TelemetryLogEntry, type TelemetrySpanEntry, TelemetryStore } from 
 import type { DatabaseHarness } from "./database.js"
 
 // Local copy of the SQLite test fixture; test helpers are not exported.
+// @explicit-return -- fixture must satisfy CollectionSchema exact optional properties
 const log = (id: string, message = id, created = new Date().toISOString()): TelemetryLogEntry => ({
   id,
   level: "INFO",
@@ -20,6 +21,7 @@ const log = (id: string, message = id, created = new Date().toISOString()): Tele
   spanId: null
 })
 
+// @explicit-return -- fixture must satisfy TelemetrySpanEntry literal union types
 const span = (id: string, traceId: string, created = new Date().toISOString()): TelemetrySpanEntry => ({
   id,
   name: id,

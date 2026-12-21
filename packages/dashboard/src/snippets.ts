@@ -34,24 +34,7 @@ export type SnippetOptions = {
   readonly packageManager?: PackageManager
 }
 
-type FieldInfo = {
-  readonly name: string
-  readonly field: ApiFieldSchema
-}
-
 type BodyEntry = readonly [name: string, value: unknown]
-
-type SnippetKind =
-  | "text"
-  | "literalText"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "email"
-  | "date"
-  | "json"
-  | "relation"
-  | "file"
 
 const ERROR_LINE = "if (!res.ok) throw new Error(`Mira ${res.status}: ${await res.text()}`)"
 
@@ -546,16 +529,17 @@ export function curlSections(options: SnippetOptions): ReadonlyArray<SnippetSect
   return sections
 }
 
-function installBlock(manager: PackageManager): SnippetBlock {
-  return {
+function installBlock(manager: PackageManager) {
+  const block: SnippetBlock = {
     id: "install",
     label: "install",
     language: "bash",
     code: installCommand(manager, ["@gettersethya/mira-client"])
   }
+  return block
 }
 
-function sdkListCode(schema: ApiCollectionSchema): string {
+function sdkListCode(schema: ApiCollectionSchema) {
   const access = accessor(schema.name)
   const filter = filterField(schema)
   const lines = [`const { items, nextCursor } = await ${access}.getList({`]
@@ -631,7 +615,7 @@ function fetchDeleteCode(collectionUrl: string) {
   ].join("\n")
 }
 
-function fetchUploadCode(schema: ApiCollectionSchema, collectionUrl: string): string {
+function fetchUploadCode(schema: ApiCollectionSchema, collectionUrl: string) {
   const file = firstFileField(schema)
   const fieldName = file === undefined ? "file" : file.name
 
@@ -687,7 +671,7 @@ function curlJson(method: "POST" | "PATCH", url: string, body: ReadonlyArray<Bod
   return curlRequest(url, [`-X ${method}`, '-H "content-type: application/json"', `-d '${jsonBody(body)}'`], auth)
 }
 
-function curlRequest(url: string, options: ReadonlyArray<string>, auth: boolean): string {
+function curlRequest(url: string, options: ReadonlyArray<string>, auth: boolean) {
   const parts = [`curl "${url}"`, ...options]
   if (auth) parts.push('-H "authorization: Bearer <token>"')
   if (parts.length > 1) return parts.join(" \\\n  ")
@@ -697,7 +681,7 @@ function curlRequest(url: string, options: ReadonlyArray<string>, auth: boolean)
 function listParams(
   schema: ApiCollectionSchema,
   allSchemas: ReadonlyArray<ApiCollectionSchema>
-): ReadonlyArray<readonly [string, string]> {
+) {
   const params: Array<readonly [string, string]> = [["limit", "25"]]
   const sort = filterField(schema)
 
@@ -719,11 +703,7 @@ function queryString(params: ReadonlyArray<readonly [string, string]>) {
   return params.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join("&")
 }
 
-function buildFilterNode(schema: ApiCollectionSchema): {
-  readonly op: "eq"
-  readonly field: string
-  readonly value: unknown
-} {
+function buildFilterNode(schema: ApiCollectionSchema) {
   const filter = filterField(schema)
   if (filter === undefined) {
     return { op: "eq", field: "id", value: "record-id" }
@@ -735,7 +715,7 @@ function buildFilterNode(schema: ApiCollectionSchema): {
   }
 }
 
-function filterField(schema: ApiCollectionSchema): FieldInfo | undefined {
+function filterField(schema: ApiCollectionSchema) {
   for (const [name, field] of Object.entries(schema.fields)) {
     if (field["x-system"] === true) continue
     if (field["x-hidden"] === true) continue
@@ -758,7 +738,7 @@ function filterField(schema: ApiCollectionSchema): FieldInfo | undefined {
   return undefined
 }
 
-function selectFieldNames(schema: ApiCollectionSchema): ReadonlyArray<string> {
+function selectFieldNames(schema: ApiCollectionSchema) {
   const names: Array<string> = []
 
   for (const [name, field] of Object.entries(schema.fields)) {
@@ -777,7 +757,7 @@ function selectFieldNames(schema: ApiCollectionSchema): ReadonlyArray<string> {
 function relationFieldNames(
   schema: ApiCollectionSchema,
   allSchemas: ReadonlyArray<ApiCollectionSchema>
-): ReadonlyArray<string> {
+) {
   const known = new Set<string>()
   for (const candidate of allSchemas) known.add(candidate.name)
 
@@ -794,14 +774,14 @@ function relationFieldNames(
   return names
 }
 
-function firstFileField(schema: ApiCollectionSchema): FieldInfo | undefined {
+function firstFileField(schema: ApiCollectionSchema) {
   for (const [name, field] of Object.entries(schema.fields)) {
     if (fieldKind(field) === "file") return { name, field }
   }
   return undefined
 }
 
-function createBody(schema: ApiCollectionSchema): ReadonlyArray<BodyEntry> {
+function createBody(schema: ApiCollectionSchema) {
   const body: Array<BodyEntry> = []
   const required = new Set(schema.required ?? [])
   const included = new Set<string>()
@@ -839,17 +819,19 @@ function createBody(schema: ApiCollectionSchema): ReadonlyArray<BodyEntry> {
   return body
 }
 
-function updateBody(schema: ApiCollectionSchema): ReadonlyArray<BodyEntry> {
+function updateBody(schema: ApiCollectionSchema) {
+  const body: Array<BodyEntry> = []
   for (const [name, field] of Object.entries(schema.fields)) {
     if (field["x-system"] === true) continue
     if (field["x-hidden"] === true) continue
     if (fieldKind(field) === "file") continue
-    return [[name, sampleValue(name, field)]]
+    body.push([name, sampleValue(name, field)])
+    break
   }
-  return []
+  return body
 }
 
-function sampleValue(name: string, field: ApiFieldSchema): unknown {
+function sampleValue(name: string, field: ApiFieldSchema) {
   const kind = fieldKind(field)
 
   if (kind === "text") return `<${name}>`
@@ -871,7 +853,7 @@ function sampleValue(name: string, field: ApiFieldSchema): unknown {
   return name
 }
 
-function fieldKind(field: ApiFieldSchema): SnippetKind {
+function fieldKind(field: ApiFieldSchema) {
   const xKind = field["x-kind"]
 
   if (xKind === "literalText") return "literalText"
@@ -890,20 +872,20 @@ function fieldKind(field: ApiFieldSchema): SnippetKind {
   return "text"
 }
 
-function accessor(collectionName: string): string {
+function accessor(collectionName: string) {
   if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(collectionName)) {
     return `mira.${collectionName}`
   }
   return `mira[${encodeJsonString(collectionName)}]`
 }
 
-function joinUrl(baseUrl: string, path: string): string {
+function joinUrl(baseUrl: string, path: string) {
   const base = baseUrl.replace(/\/+$/, "")
   const suffix = path.startsWith("/") ? path : `/${path}`
   return `${base}${suffix}`
 }
 
-function tsObject(entries: ReadonlyArray<BodyEntry>, closingIndent: number): string {
+function tsObject(entries: ReadonlyArray<BodyEntry>, closingIndent: number) {
   if (entries.length === 0) return "{}"
 
   const indent = " ".repeat(closingIndent)
@@ -912,7 +894,7 @@ function tsObject(entries: ReadonlyArray<BodyEntry>, closingIndent: number): str
   return `{\n${fields}\n${indent}}`
 }
 
-function tsValue(value: unknown): string {
+function tsValue(value: unknown) {
   if (typeof value === "string") return encodeJsonString(value)
   if (typeof value === "number" || typeof value === "boolean") return String(value)
   if (value === null) return "null"
@@ -920,7 +902,7 @@ function tsValue(value: unknown): string {
   return encodeJson(value)
 }
 
-function jsonBody(entries: ReadonlyArray<BodyEntry>): string {
+function jsonBody(entries: ReadonlyArray<BodyEntry>) {
   const body: Record<string, unknown> = {}
   for (const [name, value] of entries) body[name] = value
   return encodeJson(body)
@@ -930,7 +912,7 @@ function formatKey(name: string) {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : encodeJsonString(name)
 }
 
-function camelCase(name: string): string {
+function camelCase(name: string) {
   const value = pascalCase(name)
   return value.charAt(0).toLowerCase() + value.slice(1)
 }

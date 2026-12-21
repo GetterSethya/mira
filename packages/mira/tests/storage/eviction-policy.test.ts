@@ -11,8 +11,7 @@ import {
   shouldWriteMarker,
   writeEvictionMarker,
   type EvictionMarker,
-  type OpfsBootDecision,
-  type StorageLike
+  type OpfsBootDecision
 } from "@/storage/eviction-policy.js"
 import { evictionMarkerKey } from "@/storage/paths.js"
 
@@ -21,6 +20,7 @@ interface StorageBehavior {
   readonly setThrows?: boolean
 }
 
+// @explicit-return -- `version` must stay the literal 1 for EvictionMarker
 const marker = (
   databaseName: string,
   kind = "sqlite-wasm-opfs",
@@ -35,16 +35,16 @@ const marker = (
 const makeStorage = (
   values: Record<string, string> = {},
   behavior: StorageBehavior = {}
-): StorageLike => ({
-  getItem: (key) => {
+) => ({
+  getItem: (key: string) => {
     if (behavior.getThrows === true) throw new Error("get failed")
     return values[key] ?? null
   },
-  setItem: (key, value) => {
+  setItem: (key: string, value: string) => {
     if (behavior.setThrows === true) throw new Error("set failed")
     values[key] = value
   },
-  removeItem: (key) => {
+  removeItem: (key: string) => {
     delete values[key]
   }
 })

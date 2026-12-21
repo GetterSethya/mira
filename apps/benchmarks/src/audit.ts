@@ -551,6 +551,7 @@ const runCase = (testCase: AuditCase) =>
     return yield* runCaseWithServer(testCase, dir).pipe(Effect.ensuring(removeTempDir(dir)))
   })
 
+// @explicit-return -- Preserves literal scenario fields as AuditCase.
 const profileCases = (platform: PlatformName): ReadonlyArray<AuditCase> => [
   { name: "startup", platform, scenario: "startup", rows: 0, concurrency: 1, requests: 0, profile: true },
   { name: "ping", platform, scenario: "ping", rows: 0, concurrency: 50, requests: 30_000, profile: true },
@@ -613,7 +614,7 @@ const profileCases = (platform: PlatformName): ReadonlyArray<AuditCase> => [
   { name: "create", platform, scenario: "create", rows: 0, concurrency: 50, requests: 4_000, profile: true }
 ]
 
-const loadCases = (platform: PlatformName): ReadonlyArray<AuditCase> => {
+const loadCases = (platform: PlatformName) => {
   const cases: Array<AuditCase> = []
   for (const rows of [550, 50_000]) {
     for (const concurrency of [1, 10, 50, 100]) {

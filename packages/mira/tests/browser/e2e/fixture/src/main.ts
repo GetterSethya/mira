@@ -137,7 +137,7 @@ const safeDbParam = dbParam !== null && DB_NAME_PATTERN.test(dbParam) ? dbParam 
 const safeSchema =
   schemaParam === "v1" || schemaParam === "v2" || schemaParam === "broken" ? schemaParam : "manual"
 
-const positiveInteger = (raw: string | null): number | undefined => {
+const positiveInteger = (raw: string | null) => {
   if (raw === null) return undefined
   const value = Number(raw)
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
@@ -406,7 +406,7 @@ const renderPosts = (items: ReadonlyArray<Post>) => {
   }
 }
 
-const listPosts = async (quiet: boolean): Promise<ReadonlyArray<Post> | undefined> => {
+const listPosts = async (quiet: boolean) => {
   const response = await apiFetch("/api/collections/posts?limit=50")
   const text = await response.text()
   if (response.status !== 200) {
@@ -637,7 +637,7 @@ const renderAttachment = async (response: Response, contentType: string, filenam
   fileContentElement.append(link)
 }
 
-const mintFileToken = async (): Promise<string> => {
+const mintFileToken = async () => {
   const response = await apiFetch("/api/files/token", {
     method: "POST",
     body: encodeJson({ collection: "posts" })

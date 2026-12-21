@@ -170,16 +170,16 @@ const isValidBigint = (value: unknown) => {
   return parsed >= INT64_MIN && parsed <= INT64_MAX
 }
 
-const fieldIssue = (field: string, allowHidden: boolean): string | null => {
+const fieldIssue = (field: string, allowHidden: boolean) => {
   if (!Object.hasOwn(FIELD_TYPES, field)) return `Unknown field in filter: "${field}"`
   if (field === "hid" && !allowHidden) return `Hidden field cannot be filtered: "${field}"`
   return null
 }
 
-const scalarIssue = (field: string, value: unknown): string | null =>
+const scalarIssue = (field: string, value: unknown) =>
   isScalar(value) ? null : `Filter value for "${field}" must be a string, number, boolean, bigint, or null`
 
-const typedIssue = (field: string, value: unknown): string | null => {
+const typedIssue = (field: string, value: unknown) => {
   // Production returns before any type check when the value is null, so null is
   // accepted on every field type.
   if (value === null) return null
@@ -199,6 +199,7 @@ const typedIssue = (field: string, value: unknown): string | null => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const validationIssue = (node: FilterNode, allowHidden: boolean): string | null => {
   switch (node.op) {
     case "and":
@@ -250,6 +251,7 @@ const paramCount = (node: FilterNode): number => {
   }
 }
 
+// @explicit-return -- Recursive tree walk needs the return type to break inference.
 const paramValues = (node: FilterNode): ReadonlyArray<unknown> => {
   switch (node.op) {
     case "and":
@@ -296,6 +298,7 @@ const castCount = (node: FilterNode): number => {
   }
 }
 
+// @explicit-return -- Recursive tree walk needs the return type to break inference.
 const castTypes = (node: FilterNode): ReadonlyArray<FilterValueType> => {
   switch (node.op) {
     case "and":
@@ -323,6 +326,7 @@ const castTypes = (node: FilterNode): ReadonlyArray<FilterValueType> => {
   }
 }
 
+// @explicit-return -- Recursive tree walk needs the return type to break inference.
 const castValues = (node: FilterNode): ReadonlyArray<string> => {
   switch (node.op) {
     case "and":
@@ -369,6 +373,7 @@ const encodeCount = (node: FilterNode): number => {
   }
 }
 
+// @explicit-return -- Recursive tree walk needs the return type to break inference.
 const encodeValues = (node: FilterNode): ReadonlyArray<unknown> => {
   switch (node.op) {
     case "and":
@@ -437,7 +442,7 @@ const matchesLike = (value: unknown, pattern: string) => {
   return null
 }
 
-const fieldValueOf = (row: RowValues, field: string): string | number | boolean | null => {
+const fieldValueOf = (row: RowValues, field: string) => {
   switch (field) {
     case "n":
       return row.n
@@ -462,6 +467,7 @@ const fieldValueOf = (row: RowValues, field: string): string | number | boolean 
   }
 }
 
+// @explicit-return -- Recursive tree evaluation needs the return type to break inference.
 const evalNode = (node: FilterNode, row: RowValues): boolean | null => {
   switch (node.op) {
     case "and": {
@@ -544,6 +550,7 @@ const SQL_TYPE: Record<FilterValueType, string> = {
   bigint: "INTEGER"
 }
 
+// @explicit-return -- Recursive tree walk needs the return type to break inference.
 const buildNode = (node: FilterNode): FilterNode => {
   switch (node.op) {
     case "and":
@@ -727,6 +734,7 @@ const isErrorOutcome = (value: unknown): value is ErrorOutcome => {
   return "kind" in value && value.kind === "error"
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasEmptyIn = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -741,6 +749,7 @@ const hasEmptyIn = (node: FilterNode): boolean => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasField = (node: FilterNode, field: string): boolean => {
   switch (node.op) {
     case "and":
@@ -758,6 +767,7 @@ const hasField = (node: FilterNode, field: string): boolean => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasQuotedField = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -775,6 +785,7 @@ const hasQuotedField = (node: FilterNode): boolean => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasLike = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -868,7 +879,7 @@ const unknownValue: fc.Arbitrary<unknown> = fc.oneof(
   fc.constant({ obj: 1 })
 )
 
-const valueFor = (field: string): fc.Arbitrary<unknown> => {
+const valueFor = (field: string) => {
   switch (field) {
     case "n":
     case "seq":
@@ -891,7 +902,7 @@ const valueFor = (field: string): fc.Arbitrary<unknown> => {
 
 const LIKE_FIELD_SET = new Set<string>(["s", "n", "r", "j", "we?ird", 'we"ird', "hid"])
 
-const leafFor = (field: string): fc.Arbitrary<FilterNode> => {
+const leafFor = (field: string) => {
   const value = valueFor(field)
   const comparison = fc.record({
     op: fc.constantFrom(...COMPARISONS),
@@ -920,6 +931,7 @@ const leafFor = (field: string): fc.Arbitrary<FilterNode> => {
   return fc.oneof(...leaves)
 }
 
+// @explicit-return -- Recursive arbitrary builder needs the return type to break inference.
 const nodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   const leaf = fc.oneof(...FIELD_NAMES.map(leafFor))
   if (depth <= 0) return leaf
@@ -939,6 +951,7 @@ const nodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   )
 }
 
+// @explicit-return -- Branches return different arbitrary specializations; widen to a single arbitrary.
 const validationValueFor = (field: string): fc.Arbitrary<unknown> => {
   switch (field) {
     case "n":
@@ -1011,7 +1024,7 @@ const validationValueFor = (field: string): fc.Arbitrary<unknown> => {
   }
 }
 
-const validationLeafFor = (field: string): fc.Arbitrary<FilterNode> => {
+const validationLeafFor = (field: string) => {
   const value = validationValueFor(field)
   const comparison = fc.record({
     op: fc.constantFrom(...COMPARISONS),
@@ -1040,6 +1053,7 @@ const validationLeafFor = (field: string): fc.Arbitrary<FilterNode> => {
   return fc.oneof(...leaves)
 }
 
+// @explicit-return -- Recursive arbitrary builder needs the return type to break inference.
 const validationNodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   const leaf = fc.oneof(...FIELD_NAMES.map(validationLeafFor))
   if (depth <= 0) return leaf
@@ -1184,7 +1198,7 @@ oracleProperty({
       {
         name: "compiled",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: eqOne, allowHidden: false })
+        build: () => ({ rows: [], node: eqOne, allowHidden: false })
       }
     ]
   },
@@ -1241,17 +1255,17 @@ oracleProperty({
       {
         name: "compiled",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: eqOne, allowHidden: false })
+        build: () => ({ rows: [], node: eqOne, allowHidden: false })
       },
       {
         name: "rows",
         enters: ["rows"],
-        build: (): History => ({ rows: [rowOne], node: eqOne, allowHidden: false })
+        build: () => ({ rows: [rowOne], node: eqOne, allowHidden: false })
       },
       {
         name: "lte",
         enters: ["rows"],
-        build: (): History => ({
+        build: () => ({
           rows: [rowOne],
           node: { op: "lte", field: "n", value: 5 },
           allowHidden: false
@@ -1260,7 +1274,7 @@ oracleProperty({
       {
         name: "like",
         enters: ["rows"],
-        build: (): History => ({ rows: [rowOne], node: likeS, allowHidden: false })
+        build: () => ({ rows: [rowOne], node: likeS, allowHidden: false })
       }
     ]
   },
@@ -1313,12 +1327,12 @@ oracleProperty({
       {
         name: "rejected",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: hiddenEq, allowHidden: false })
+        build: () => ({ rows: [], node: hiddenEq, allowHidden: false })
       },
       {
         name: "coercible",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "n", value: "+5" },
           allowHidden: false
@@ -1327,7 +1341,7 @@ oracleProperty({
       {
         name: "bigint-range",
         enters: ["rejected"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: "9223372036854775808" },
           allowHidden: false
@@ -1336,7 +1350,7 @@ oracleProperty({
       {
         name: "bigint-value",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: 5n },
           allowHidden: false
@@ -1345,7 +1359,7 @@ oracleProperty({
       {
         name: "bigint-min",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: -9223372036854775808n },
           allowHidden: false
@@ -1354,7 +1368,7 @@ oracleProperty({
       {
         name: "bigint-max",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: 9223372036854775807n },
           allowHidden: false
@@ -1363,7 +1377,7 @@ oracleProperty({
       {
         name: "bigint-over",
         enters: ["rejected"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: 9223372036854775808n },
           allowHidden: false
@@ -1372,57 +1386,57 @@ oracleProperty({
       {
         name: "hidden",
         enters: ["hidden"],
-        build: (): History => ({ rows: [], node: hiddenEq, allowHidden: true })
+        build: () => ({ rows: [], node: hiddenEq, allowHidden: true })
       },
       {
         name: "unknown-field",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "nope", value: 1 }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "nope", value: 1 }, allowHidden: false })
       },
       {
         name: "non-scalar",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "n", value: 5n }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "n", value: 5n }, allowHidden: false })
       },
       {
         name: "typed-null",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "n", value: null }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "n", value: null }, allowHidden: false })
       },
       {
         name: "number-empty-string",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "r", value: "" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "r", value: "" }, allowHidden: false })
       },
       {
         name: "number-exponent",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "r", value: "1e3" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "r", value: "1e3" }, allowHidden: false })
       },
       {
         name: "number-overflow",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "r", value: "1e400" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "r", value: "1e400" }, allowHidden: false })
       },
       {
         name: "number-boolean",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "r", value: true }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "r", value: true }, allowHidden: false })
       },
       {
         name: "boolean-word",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "b", value: "yes" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "b", value: "yes" }, allowHidden: false })
       },
       {
         name: "boolean-case",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "b", value: "TRUE" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "b", value: "TRUE" }, allowHidden: false })
       },
       {
         name: "bigint-min-literal",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: "-9223372036854775808" },
           allowHidden: false
@@ -1431,7 +1445,7 @@ oracleProperty({
       {
         name: "bigint-max-literal",
         enters: ["compiled"],
-        build: (): History => ({
+        build: () => ({
           rows: [],
           node: { op: "eq", field: "seq", value: "9223372036854775807" },
           allowHidden: false
@@ -1440,17 +1454,17 @@ oracleProperty({
       {
         name: "bigint-number-string",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "seq", value: "5" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "seq", value: "5" }, allowHidden: false })
       },
       {
         name: "bigint-non-integer",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "seq", value: "1.5" }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "seq", value: "1.5" }, allowHidden: false })
       },
       {
         name: "bigint-boolean",
         enters: ["rejected"],
-        build: (): History => ({ rows: [], node: { op: "eq", field: "seq", value: true }, allowHidden: false })
+        build: () => ({ rows: [], node: { op: "eq", field: "seq", value: true }, allowHidden: false })
       }
     ]
   },
@@ -1511,12 +1525,12 @@ oracleProperty({
       {
         name: "compiled",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: eqOne, allowHidden: false })
+        build: () => ({ rows: [], node: eqOne, allowHidden: false })
       },
       {
         name: "like",
         enters: ["like"],
-        build: (): History => ({ rows: [], node: likeS, allowHidden: false })
+        build: () => ({ rows: [], node: likeS, allowHidden: false })
       }
     ]
   },

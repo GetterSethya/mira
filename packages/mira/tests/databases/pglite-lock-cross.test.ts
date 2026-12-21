@@ -31,6 +31,7 @@ const nextDir = () => {
   return join(root, `case-${sequence}`)
 }
 
+// @explicit-return -- fixture must satisfy PgliteLockPayload exact optional properties
 const payload = (dataDir: string, overrides: Partial<PgliteLockPayload> = {}): PgliteLockPayload => ({
   v: 1,
   pid: 2_147_483_646,

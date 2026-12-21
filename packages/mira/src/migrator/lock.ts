@@ -14,7 +14,7 @@ const FNV_PRIME = 0x100000001b3n
 const FNV_MASK = 0xffffffffffffffffn
 
 /** FNV-1a 64-bit over the UTF-8 bytes, rendered as 16 lowercase hex characters. */
-function fnv1a64(value: string): string {
+function fnv1a64(value: string) {
   let hash = FNV_OFFSET_BASIS
   for (const byte of new TextEncoder().encode(value)) {
     hash ^= BigInt(byte)
@@ -87,7 +87,7 @@ export function classifyAcquire(value: unknown): LockAcquireResult {
 }
 
 /** True when `IS_USED_LOCK(name) = CONNECTION_ID()` returned a truthy value. */
-export function isHeldByThisSession(value: unknown): boolean {
+export function isHeldByThisSession(value: unknown) {
   return isOne(value)
 }
 
@@ -107,7 +107,7 @@ const SESSION_LOSS_MARKERS: ReadonlyArray<string> = [
   "socket hang up"
 ]
 
-function errorText(error: unknown): string {
+function errorText(error: unknown) {
   if (typeof error === "string") return error
   if (isError(error)) return `${error.name}: ${error.message}`
   if (typeof error === "object" && error !== null) {

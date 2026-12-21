@@ -8,7 +8,7 @@ import { PostgresConfigError, PostgresDatabase } from "@/databases/postgres.js"
 const url = Redacted.make("postgres://mira:secret@127.0.0.1:5432/mira")
 const badUrl = Redacted.make("postgres://mira:secret@127.0.0.1:not-a-port/mira")
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined

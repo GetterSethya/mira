@@ -53,7 +53,7 @@ export function buildFileUrl(
 function toExecuteEffect<T>(
   reqEffect: Effect.Effect<HttpClientRequest.HttpClientRequest, HttpBodyError, never>,
   execute: ExecuteFn
-): Effect.Effect<T, MiraError, HttpClient.HttpClient> {
+) {
   return reqEffect.pipe(
     Effect.flatMap((req) => execute<T>(req)),
     Effect.catchTag("HttpBodyError", (e) =>
@@ -71,7 +71,7 @@ function toExecuteEffect<T>(
 export function makeGetFileToken(
   execute: ExecuteFn,
   cacheRef: MutableRef.MutableRef<Map<string, { token: string; expiresAt: number }>>
-): (collection: string) => Effect.Effect<string, MiraError, HttpClient.HttpClient> {
+) {
   return (collection: string) =>
     Effect.gen(function* () {
       const cache = MutableRef.get(cacheRef)

@@ -5,7 +5,6 @@ import { AuthCollection } from "@gettersethya/mira-client"
 import { BaseCollection } from "@gettersethya/mira-client"
 import { Field } from "@gettersethya/mira-client"
 import { Effect, Layer, Option, Redacted, Schema } from "effect"
-import type { HttpClientError } from "effect/http"
 import { Cookies, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
 
@@ -15,7 +14,6 @@ import { AppConfig } from "@/config/index.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
-import type { AuthService } from "@/http/auth.js"
 import { hashPassword } from "@/http/auth.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { makeCollectionRouter } from "@/http/router.js"
@@ -136,7 +134,7 @@ const setupTables = Effect.gen(function* () {
   yield* sql`DELETE FROM ${sql("docs")}`
 })
 
-function seedUser(email: string, plain: string): Effect.Effect<string, never, Repository | AuthService> {
+function seedUser(email: string, plain: string) {
   return Effect.gen(function* () {
     const repo = yield* Repository
     const hash = yield* hashPassword(plain)
@@ -149,7 +147,7 @@ function seedUser(email: string, plain: string): Effect.Effect<string, never, Re
 function login(
   email: string,
   password: string
-): Effect.Effect<string, HttpClientError.HttpClientError, HttpClient.HttpClient> {
+) {
   return Effect.gen(function* () {
     const res = yield* HttpClient.execute(
       HttpClientRequest.post("/api/collections/users/auth-with-password").pipe(

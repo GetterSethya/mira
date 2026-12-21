@@ -218,13 +218,13 @@ const decodePayloadJson = Schema.decodeUnknownOption(PayloadJson)
 
 const randomHex = (bytes: number) => randomBytes(bytes).toString("hex")
 
-const errorCode = (error: unknown): string | undefined => {
+const errorCode = (error: unknown) => {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined
   const code = error.code
   return typeof code === "string" ? code : undefined
 }
 
-const toHolder = (payload: PgliteLockPayload): PgliteLockHolder => ({
+const toHolder = (payload: PgliteLockPayload) => ({
   pid: payload.pid,
   host: payload.host,
   instanceId: payload.instanceId,
@@ -234,6 +234,7 @@ const toHolder = (payload: PgliteLockPayload): PgliteLockHolder => ({
   ...(payload.pidns === undefined ? {} : { pidns: payload.pidns })
 })
 
+// @explicit-return -- keeps the literal lock version and optional identity fields
 const decodePayload = (raw: string): PgliteLockPayload | undefined => {
   const decoded = decodePayloadJson(raw)
   if (Option.isNone(decoded)) return undefined
@@ -264,7 +265,7 @@ const encodePayload = (payload: PgliteLockPayload) => Schema.encodeSync(PayloadJ
 export const writePgliteLockPayload = (lockPath: string, payload: PgliteLockPayload) =>
   writeLock(lockPath, payload)
 
-const readProc = (path: string): string | undefined => {
+const readProc = (path: string) => {
   try {
     return readFileSync(path, "utf8").trim()
   } catch {
@@ -344,12 +345,12 @@ export const parseWindowsDriveType = (output: string): FilesystemKind => {
   return "unknown"
 }
 
-const windowsDrive = (path: string): string | undefined => {
+const windowsDrive = (path: string) => {
   const match = /^([A-Za-z]:)[\\/]/.exec(path)
   return match?.[1]
 }
 
-const windowsDriveKind = (path: string): FilesystemKind => {
+const windowsDriveKind = (path: string) => {
   const drive = windowsDrive(path)
   if (drive === undefined) return "unknown"
   const command = `(Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='${drive}'").DriveType`
@@ -457,7 +458,7 @@ const trimTrailingSeparators = (value: string) => {
   return current
 }
 
-const resolveFileDataDir = (input: string, create: boolean): ResolvedPgliteDataDir => {
+const resolveFileDataDir = (input: string, create: boolean) => {
   const candidate = trimTrailingSeparators(input)
   if (candidate === parsePath(candidate).root) {
     throw PgliteConfigError.new(
@@ -625,6 +626,7 @@ const writeLock = (lockPath: string, holder: PgliteLockPayload) => {
   }
 }
 
+// @explicit-return -- keeps the literal lock version
 const holderFor = (instanceId: string, lockKey: string): PgliteLockPayload => {
   const identity = identitySnapshot(instanceId)
   return {
@@ -646,7 +648,7 @@ const staleVerdict = (
   self: PgliteLockIdentity,
   recoverStaleLock: "never" | "same-instance",
   filesystem: FilesystemKind
-): PgliteLockReason | "stale" => {
+) => {
   const optIn = recoverStaleLock === "same-instance" && filesystem === "local"
   if (
     observed.pid === process.pid &&
@@ -694,7 +696,7 @@ const classify = (
   recoverStaleLock: "never" | "same-instance",
   filesystem: FilesystemKind,
   lockKey: string
-): PgliteLockReason | "stale" => {
+) => {
   if (observed.dataDir !== lockKey) return "data-dir-mismatch"
   return staleVerdict(observed, self, recoverStaleLock, filesystem)
 }
@@ -702,7 +704,7 @@ const classify = (
 const quarantinePath = (lockPath: string, token: string) =>
   `${lockPath}.stale.${token}.${Date.now()}.${randomHex(16)}`
 
-const restoreQuarantine = (quarantine: string, lockPath: string): boolean => {
+const restoreQuarantine = (quarantine: string, lockPath: string) => {
   try {
     copyFileSync(quarantine, lockPath, constants.COPYFILE_EXCL)
     unlinkSync(quarantine)
@@ -712,7 +714,7 @@ const restoreQuarantine = (quarantine: string, lockPath: string): boolean => {
   }
 }
 
-const readQuarantine = (quarantine: string): PgliteLockPayload | undefined => {
+const readQuarantine = (quarantine: string) => {
   try {
     return decodePayload(readFileSync(quarantine, "utf8"))
   } catch {
@@ -724,7 +726,7 @@ type ClaimOutcome<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly reason: "claim-busy" }
 
-const claimOwner = (claimPath: string): string | undefined => {
+const claimOwner = (claimPath: string) => {
   try {
     return readFileSync(join(claimPath, "owner"), "utf8")
   } catch {
@@ -732,6 +734,7 @@ const claimOwner = (claimPath: string): string | undefined => {
   }
 }
 
+// @explicit-return -- preserves the discriminated ClaimOutcome union for callers
 const withClaim = <A>(
   lockPath: string,
   now: () => number,
@@ -787,6 +790,7 @@ const withClaim = <A>(
   }
 }
 
+// @explicit-return -- return branches must narrow to the PgliteLockAttempt union
 const takeOwnership = (
   lockPath: string,
   newHolder: PgliteLockPayload,
@@ -970,7 +974,7 @@ const pruneQuarantines = (lockPath: string) => {
   }
 }
 
-const moveAside = (lockPath: string, token: string): string => {
+const moveAside = (lockPath: string, token: string) => {
   const movedTo = quarantinePath(lockPath, token)
   renameSync(lockPath, movedTo)
   return movedTo

@@ -26,7 +26,7 @@ export const PBKDF2_CAP = 2_000_000
 
 const encoder = new TextEncoder()
 
-const fromBase64Url = (value: string): Uint8Array<ArrayBuffer> | undefined => {
+const fromBase64Url = (value: string) => {
   if (!/^[A-Za-z0-9_-]*$/.test(value)) return undefined
   const padded = value.replace(/-/g, "+").replace(/_/g, "/")
   const withPadding = padded.padEnd(Math.ceil(padded.length / 4) * 4, "=")
@@ -46,7 +46,7 @@ const derive = (
   password: string,
   salt: Uint8Array<ArrayBuffer>,
   iterations: number
-): Effect.Effect<Uint8Array> =>
+) =>
   Effect.gen(function* () {
     const key = yield* Effect.promise(() =>
       crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"])
@@ -61,7 +61,7 @@ const derive = (
     return new Uint8Array(bits)
   })
 
-const constantTimeEqual = (left: Uint8Array, right: Uint8Array): boolean => {
+const constantTimeEqual = (left: Uint8Array, right: Uint8Array) => {
   if (left.length !== right.length) return false
   let difference = 0
   for (let index = 0; index < left.length; index += 1) {
@@ -70,13 +70,7 @@ const constantTimeEqual = (left: Uint8Array, right: Uint8Array): boolean => {
   return difference === 0
 }
 
-interface ParsedHash {
-  readonly iterations: number
-  readonly salt: Uint8Array<ArrayBuffer>
-  readonly hash: Uint8Array<ArrayBuffer>
-}
-
-const parseHash = (stored: string): ParsedHash | undefined => {
+const parseHash = (stored: string) => {
   const parts = stored.split("$")
   if (parts.length !== 5) return undefined
   const [scheme, version, iterationsText, saltText, hashText] = parts
@@ -91,7 +85,7 @@ const parseHash = (stored: string): ParsedHash | undefined => {
   return { iterations, salt, hash }
 }
 
-const assertPasswordSize = (password: string): void => {
+const assertPasswordSize = (password: string) => {
   if (encoder.encode(password).length > MAX_PASSWORD_BYTES) {
     throw new RangeError(`Password exceeds the ${MAX_PASSWORD_BYTES}-byte browser limit`)
   }

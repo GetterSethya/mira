@@ -4,6 +4,7 @@ import { expect } from "vitest"
 import { classifyStatus } from "@/migrator/migrator.js"
 import type { ColumnDef, MigrationStep } from "@/migrator/types.js"
 
+// @explicit-return -- fixture must satisfy ColumnDef exact optional properties
 const column = (
   name: string,
   maxLength: number | undefined
@@ -14,6 +15,7 @@ const column = (
   ...(maxLength === undefined ? {} : { maxLength })
 })
 
+// @explicit-return -- fixture must satisfy MigrationStep literal union
 const alter = (from: ColumnDef, to: ColumnDef): MigrationStep => ({
   kind: "alterColumn",
   table: "t",

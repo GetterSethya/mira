@@ -29,7 +29,7 @@ const Posts = BaseCollection.define("posts", { title: Field.text() })
  * assertion is needed at the boundary.
  */
 function mockResponse(value: unknown): never
-function mockResponse(value: unknown): unknown {
+function mockResponse(value: unknown) {
   return value
 }
 

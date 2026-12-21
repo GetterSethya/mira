@@ -19,7 +19,7 @@ function clamp01(value: number) {
   return value < 0 ? 0 : value > 1 ? 1 : value
 }
 
-function hash(x: number, y: number, seed: number): number {
+function hash(x: number, y: number, seed: number) {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1442695041)
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
@@ -29,7 +29,7 @@ function smooth(t: number) {
   return t * t * (3 - 2 * t)
 }
 
-function noise(x: number, y: number, seed: number): number {
+function noise(x: number, y: number, seed: number) {
   const xi = Math.floor(x)
   const yi = Math.floor(y)
   const u = smooth(x - xi)
@@ -46,7 +46,7 @@ function noise(x: number, y: number, seed: number): number {
   return top + (bottom - top) * v
 }
 
-function fbm(x: number, y: number, seed: number): number {
+function fbm(x: number, y: number, seed: number) {
   let value = 0
   let amplitude = 0.5
   let frequency = 1
@@ -62,7 +62,7 @@ function fbm(x: number, y: number, seed: number): number {
   return value / total
 }
 
-function field(u: number, v: number, time: number): number {
+function field(u: number, v: number, time: number) {
   const t = time * 0.16
 
   const wx = fbm(u * 1.5 + 0.7 + t * 0.4, v * 1.5 - 1.3 - t * 0.3, 17)

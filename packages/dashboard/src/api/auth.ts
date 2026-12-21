@@ -4,7 +4,7 @@ import { authenticateSession } from "@gettersethya/mira"
 
 export class DashboardUnauthorizedError extends Data.TaggedError("DashboardUnauthorizedError")<{}> {}
 
-function extractToken(req: HttpServerRequest.HttpServerRequest): string | null {
+function extractToken(req: HttpServerRequest.HttpServerRequest) {
   const auth = req.headers["authorization"]
   if (typeof auth === "string") {
     const m = auth.match(/^Bearer\s+(.+)$/i)

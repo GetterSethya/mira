@@ -84,7 +84,7 @@ const quality = (part: string) => {
 }
 
 /** Choose the highest-quality supported encoding; ties go to brotli. */
-const selectEncoding = (acceptEncoding: string | undefined): ContentEncoding => {
+const selectEncoding = (acceptEncoding: string | undefined) => {
   if (acceptEncoding === undefined) return "identity"
   const entries = acceptEncoding.split(",").map(quality)
   const supports = (name: string) =>
@@ -106,13 +106,18 @@ interface ServedBody {
  * The build writes a `.br` and a `.gz` sibling for every compressible file
  * above 1 KiB. A missing sibling falls back to the raw file rather than a 404.
  */
-const readServedBody = async (filePath: string, encoding: ContentEncoding): Promise<ServedBody> => {
-  if (encoding === "identity") return { body: await readFile(filePath), encoding }
+const readServedBody = async (filePath: string, encoding: ContentEncoding) => {
+  if (encoding === "identity") {
+    const result: ServedBody = { body: await readFile(filePath), encoding }
+    return result
+  }
   try {
     const body = await readFile(`${filePath}${ENCODING_SUFFIX[encoding]}`)
-    return { body, encoding }
+    const result: ServedBody = { body, encoding }
+    return result
   } catch {
-    return { body: await readFile(filePath), encoding: "identity" }
+    const result: ServedBody = { body: await readFile(filePath), encoding: "identity" }
+    return result
   }
 }
 

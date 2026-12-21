@@ -104,7 +104,7 @@ const isFileTreeMissing = (value: unknown): value is FileTreeMissingError =>
 const isFileTreeWrite = (value: unknown): value is FileTreeWriteError =>
   isRecordValue(value) && Reflect.get(value, "_tag") === "FileTreeWriteError"
 
-const causeText = (cause: unknown): string => {
+const causeText = (cause: unknown) => {
   if (typeof cause === "string") return cause
   if (isRecordValue(cause)) {
     const message = Reflect.get(cause, "message")
@@ -172,7 +172,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
   const maxStoreBytes = options.maxStoreBytes ?? DEFAULT_BROWSER_MAX_STORE_BYTES
   let revision = 0
 
-  const resolveAppDirectory = (create: boolean): Effect.Effect<DirectoryNode, FileTreeFailure> =>
+  const resolveAppDirectory = (create: boolean) =>
     Effect.gen(function* () {
       const root = yield* tree.root()
       const files = yield* root.directory(FILE_NAMESPACE_ROOT, create)
@@ -183,7 +183,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     directory: DirectoryNode,
     segments: ReadonlyArray<string>,
     create: boolean
-  ): Effect.Effect<FileNode, FileTreeFailure> =>
+  ) =>
     Effect.gen(function* () {
       const last = segments.length - 1
       let current = directory
@@ -204,7 +204,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     directory: DirectoryNode,
     segments: ReadonlyArray<string>,
     create: boolean
-  ): Effect.Effect<DirectoryNode, FileTreeFailure> =>
+  ) =>
     Effect.gen(function* () {
       let current = directory
       for (const name of segments) {
@@ -214,6 +214,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
     })
 
   /** Walk every file under `directory`, keys relative to that directory. */
+  // @explicit-return -- recursive helper needs concrete Effect type
   const walkFiles = (
     directory: DirectoryNode,
     base: string
@@ -237,16 +238,16 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
 
   const appDirectoryOrMissing = (
     create: boolean
-  ): Effect.Effect<DirectoryNode | undefined, FileTreeIOError> =>
+  ) =>
     resolveAppDirectory(create).pipe(
-      Effect.map((directory): DirectoryNode | undefined => directory),
+      Effect.map((directory) => directory),
       Effect.catchTag("FileTreeMissingError", () => Effect.undefined)
     )
 
   const nodeSize = (
     directory: DirectoryNode,
     key: string
-  ): Effect.Effect<number | undefined, FileTreeFailure> =>
+  ) =>
     Effect.gen(function* () {
       const outcome = yield* Effect.result(resolveFile(directory, key.split("/"), false))
       if (Result.isFailure(outcome)) {
@@ -256,7 +257,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
       return yield* outcome.success.size()
     })
 
-  const quotaOf = (): Effect.Effect<number | undefined> =>
+  const quotaOf = () =>
     Effect.gen(function* () {
       if (tree.quota === undefined) return undefined
       const outcome = yield* Effect.result(tree.quota())
@@ -406,6 +407,7 @@ export const makeBrowserFileStore = (options: BrowserFileStoreOptions): BrowserF
       return files.map((file) => file.key).sort()
     })
 
+  // @explicit-return -- recursive helper needs concrete Effect type
   const clearDirectory = (
     directory: DirectoryNode,
     base: string

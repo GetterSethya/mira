@@ -2,7 +2,6 @@ import { Effect, Schema } from "effect"
 
 import { RateLimitUnavailableError } from "./errors.js"
 import type {
-  RateLimitBatchResult,
   RateLimitDecision,
   RateLimitEntry,
   RateLimitRequest,
@@ -17,7 +16,7 @@ const encodeBucketKey = Schema.encodeSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String, Schema.Finite]))
 )
 
-const scopeForPolicy = (policy: string): "request" | "send" | "cooldown" => {
+const scopeForPolicy = (policy: string) => {
   if (policy.includes("cooldown")) return "cooldown"
   if (policy.includes(":send:")) return "send"
   return "request"
@@ -33,7 +32,7 @@ const decisionFor = (
   now: number,
   allowed: boolean,
   degraded: boolean
-): RateLimitDecision => ({
+) => ({
   allowed,
   policy,
   used,
@@ -59,7 +58,7 @@ const logThreshold = (decision: RateLimitDecision) => {
 export const makeRateLimiter = (store: RateLimitStoreShape): RateLimiterShape => {
   const consumeMany = (
     requests: ReadonlyArray<RateLimitRequest>
-  ): Effect.Effect<RateLimitBatchResult, RateLimitUnavailableError> =>
+  ) =>
     Effect.gen(function* () {
       if (requests.length === 0) return { decisions: [], blocked: null }
 

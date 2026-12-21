@@ -142,21 +142,21 @@ const decisionTable: Readonly<Record<string, OpfsBootDecision>> = {
   "false,false,false": "first-boot"
 }
 
-const decisionModel = (input: DecisionHistory): OpfsBootDecision => {
+const decisionModel = (input: DecisionHistory) => {
   const key = `${input.markerPresent},${input.databasePresent},${input.filesPresent}`
   const expected = decisionTable[key]
   if (expected === undefined) throw new Error(`decision table has no row ${key}`)
   return expected
 }
 
-const writeModel = (input: DecisionHistory, decision: OpfsBootDecision): boolean => {
+const writeModel = (input: DecisionHistory, decision: OpfsBootDecision) => {
   if (decision === "first-boot" || decision === "adopt") return true
   if (decision === "evicted" || !input.markerPresent) return false
   if (input.markerKind === "unknown") return true
   return input.adapterKind === "pglite-idb" && !input.markerVersion
 }
 
-const reachState = (input: DecisionHistory): string => {
+const reachState = (input: DecisionHistory) => {
   if (input.markerPresent) {
     if (!input.databasePresent) return "evicted-marker"
     if (input.markerKind === "unknown") return "upgrade-kind"
@@ -167,6 +167,7 @@ const reachState = (input: DecisionHistory): string => {
   return input.filesPresent ? "evicted-files" : "first-boot"
 }
 
+// @explicit-return -- `version` must stay the literal 1 for EvictionMarker
 const markerValue = (input: DecisionHistory): EvictionMarker | null =>
   input.markerPresent
     ? {
@@ -180,7 +181,7 @@ const markerValue = (input: DecisionHistory): EvictionMarker | null =>
 const bindingKey = (appId: string) => `${MARKER_PREFIX}${appId}`
 
 /** A same-length name that differs in the first character. */
-const otherDatabaseName = (databaseName: string): string => {
+const otherDatabaseName = (databaseName: string) => {
   const first = databaseName[0] ?? "a"
   return `${first === "a" ? "b" : "a"}${databaseName.slice(1)}`
 }
@@ -195,7 +196,7 @@ const planModel = (appId: string): ReadonlyArray<ResetStep> => [
 const observedAt = (
   trace: ReadonlyArray<{ checkpoint: string; value: unknown }>,
   name: string
-): unknown => trace.find((entry) => entry.checkpoint === name)?.value
+) => trace.find((entry) => entry.checkpoint === name)?.value
 
 const checkAll = (
   law: string,
@@ -245,7 +246,7 @@ oracleProperty({
       {
         name: "existing",
         enters: ["existing"],
-        build: (base: DecisionHistory): DecisionHistory => ({
+        build: (base: DecisionHistory) => ({
           ...base,
           markerPresent: true,
           databasePresent: true,
@@ -258,7 +259,7 @@ oracleProperty({
       {
         name: "existing-pglite",
         enters: ["existing"],
-        build: (base: DecisionHistory): DecisionHistory => ({
+        build: (base: DecisionHistory) => ({
           ...base,
           markerPresent: true,
           databasePresent: true,
@@ -271,7 +272,7 @@ oracleProperty({
       {
         name: "upgrade-kind",
         enters: ["upgrade-kind"],
-        build: (base: DecisionHistory): DecisionHistory => ({
+        build: (base: DecisionHistory) => ({
           ...base,
           markerPresent: true,
           databasePresent: true,
@@ -284,7 +285,7 @@ oracleProperty({
       {
         name: "upgrade-version",
         enters: ["upgrade-version"],
-        build: (base: DecisionHistory): DecisionHistory => ({
+        build: (base: DecisionHistory) => ({
           ...base,
           markerPresent: true,
           databasePresent: true,
@@ -297,22 +298,22 @@ oracleProperty({
       {
         name: "evicted-marker",
         enters: ["evicted-marker"],
-        build: (base: DecisionHistory): DecisionHistory => ({ ...base, markerPresent: true, databasePresent: false, filesPresent: false })
+        build: (base: DecisionHistory) => ({ ...base, markerPresent: true, databasePresent: false, filesPresent: false })
       },
       {
         name: "adopt",
         enters: ["adopt"],
-        build: (base: DecisionHistory): DecisionHistory => ({ ...base, markerPresent: false, databasePresent: true, filesPresent: false })
+        build: (base: DecisionHistory) => ({ ...base, markerPresent: false, databasePresent: true, filesPresent: false })
       },
       {
         name: "evicted-files",
         enters: ["evicted-files"],
-        build: (base: DecisionHistory): DecisionHistory => ({ ...base, markerPresent: false, databasePresent: false, filesPresent: true })
+        build: (base: DecisionHistory) => ({ ...base, markerPresent: false, databasePresent: false, filesPresent: true })
       },
       {
         name: "first-boot",
         enters: ["first-boot"],
-        build: (base: DecisionHistory): DecisionHistory => ({ ...base, markerPresent: false, databasePresent: false, filesPresent: false })
+        build: (base: DecisionHistory) => ({ ...base, markerPresent: false, databasePresent: false, filesPresent: false })
       }
     ]
   },
@@ -416,12 +417,12 @@ oracleProperty({
       {
         name: "distinct",
         enters: ["distinct"],
-        build: (base: BindingHistory): BindingHistory => ({ ...base, appId: "ab-a", databaseName: "a.b" })
+        build: (base: BindingHistory) => ({ ...base, appId: "ab-a", databaseName: "a.b" })
       },
       {
         name: "boundary",
         enters: ["boundary"],
-        build: (base: BindingHistory): BindingHistory => ({
+        build: (base: BindingHistory) => ({
           ...base,
           appId: "a".repeat(32),
           databaseName: "a".repeat(64)
@@ -499,12 +500,12 @@ oracleProperty({
       {
         name: "plan",
         enters: ["plan"],
-        build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "ab-a" })
+        build: (base: PlanHistory) => ({ ...base, appId: "ab-a" })
       },
       {
         name: "boundary",
         enters: ["boundary"],
-        build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "a".repeat(32) })
+        build: (base: PlanHistory) => ({ ...base, appId: "a".repeat(32) })
       }
     ]
   },
@@ -570,7 +571,7 @@ const foreignArb: fc.Arbitrary<ForeignHistory> = fc.record({
   bothForeign: fc.boolean()
 })
 
-const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
+const foreignKeys = (input: ForeignHistory) => [
   "unrelated-key",
   `${MARKER_PREFIX}A`,
   `${MARKER_PREFIX}${input.appId}`,
@@ -579,7 +580,7 @@ const foreignKeys = (input: ForeignHistory): ReadonlyArray<string> => [
     : [])
 ]
 
-const foreignModel = (input: ForeignHistory): string | undefined => {
+const foreignModel = (input: ForeignHistory) => {
   if (input.bothForeign && input.appId !== "ac-b") return "ac-b"
   if (input.storageKind === "bare") return "unknown"
   if (!input.includeOther) return undefined
@@ -621,7 +622,7 @@ oracleProperty({
       {
         name: "foreign",
         enters: ["foreign"],
-        build: (base: ForeignHistory): ForeignHistory => ({
+        build: (base: ForeignHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -633,7 +634,7 @@ oracleProperty({
       {
         name: "own-only",
         enters: ["own-only"],
-        build: (base: ForeignHistory): ForeignHistory => ({
+        build: (base: ForeignHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -645,7 +646,7 @@ oracleProperty({
       {
         name: "foreign-indexed",
         enters: ["foreign"],
-        build: (base: ForeignHistory): ForeignHistory => ({
+        build: (base: ForeignHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -657,7 +658,7 @@ oracleProperty({
       {
         name: "bare-foreign",
         enters: ["foreign"],
-        build: (base: ForeignHistory): ForeignHistory => ({
+        build: (base: ForeignHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -669,7 +670,7 @@ oracleProperty({
       {
         name: "both-foreign",
         enters: ["foreign"],
-        build: (base: ForeignHistory): ForeignHistory => ({
+        build: (base: ForeignHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-c",
@@ -808,7 +809,7 @@ const foreignDatabaseArb: fc.Arbitrary<ForeignDatabaseHistory> = fc.record({
   legacyOther: fc.boolean()
 })
 
-const foreignDatabaseModel = (input: ForeignDatabaseHistory): string | undefined => {
+const foreignDatabaseModel = (input: ForeignDatabaseHistory) => {
   if (input.storageKind === "bare") return "unknown"
   if (input.storageKind === "corrupt" || input.storageKind === "vanished") {
     return input.includeOther ? "unknown" : undefined
@@ -821,7 +822,7 @@ const foreignDatabaseModel = (input: ForeignDatabaseHistory): string | undefined
     : undefined
 }
 
-const foreignDatabaseReach = (input: ForeignDatabaseHistory): string => {
+const foreignDatabaseReach = (input: ForeignDatabaseHistory) => {
   const expected = foreignDatabaseModel(input)
   if (expected === undefined) return "different-database"
   return expected === "unknown" ? "blocked-unknown" : "same-database"
@@ -853,7 +854,7 @@ oracleProperty({
       {
         name: "same-database",
         enters: ["same-database"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -867,7 +868,7 @@ oracleProperty({
       {
         name: "different-database",
         enters: ["different-database"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -881,7 +882,7 @@ oracleProperty({
       {
         name: "different-family",
         enters: ["different-database"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -895,7 +896,7 @@ oracleProperty({
       {
         name: "bare-blocked",
         enters: ["blocked-unknown"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -909,7 +910,7 @@ oracleProperty({
       {
         name: "legacy-other",
         enters: ["same-database"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -923,7 +924,7 @@ oracleProperty({
       {
         name: "corrupt-other",
         enters: ["blocked-unknown"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",
@@ -937,7 +938,7 @@ oracleProperty({
       {
         name: "vanished-other",
         enters: ["blocked-unknown"],
-        build: (base: ForeignDatabaseHistory): ForeignDatabaseHistory => ({
+        build: (base: ForeignDatabaseHistory) => ({
           ...base,
           appId: "ab-a",
           otherAppId: "ac-b",

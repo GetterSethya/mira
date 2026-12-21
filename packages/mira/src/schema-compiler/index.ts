@@ -38,7 +38,7 @@ function astFor(root: Schema.Constraint, operation: SchemaCompilerOperation) {
   }
 }
 
-function compile(entry: JitEntry): void {
+function compile(entry: JitEntry) {
   for (const operation of entry.operations) {
     SchemaJITCompiler.enable(astFor(entry.schema, operation))
   }
@@ -78,6 +78,6 @@ export function enableSchemaJit(): void {
 }
 
 /** Whether JIT compilation has been enabled in this process. */
-export function isSchemaJitEnabled(): boolean {
+export function isSchemaJitEnabled() {
   return enabled
 }

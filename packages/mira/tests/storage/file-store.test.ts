@@ -32,6 +32,7 @@ interface RecordingTree {
  * Wrap the memory tree so a test can see `create: true` directory calls and
  * inject one adapter failure at a time.
  */
+// @explicit-return -- Returning RecordingTree contextually types the wrapped tree methods.
 const makeRecordingTree = (): RecordingTree => {
   const inner = makeMemoryFileTree()
   const created: Array<string> = []
@@ -43,6 +44,7 @@ const makeRecordingTree = (): RecordingTree => {
   const injected = (operation: FailOperation, cause: unknown) =>
     Effect.fail(new FileTreeIOError({ operation, cause }))
 
+  // @explicit-return -- FileNode contextually types the wrapped file methods.
   const wrapFile = (node: FileNode): FileNode => ({
     size: () => (fail === "size" ? injected("size", ioError()) : node.size()),
     read: () => (fail === "read" ? injected("read", ioError()) : node.read()),
@@ -59,6 +61,7 @@ const makeRecordingTree = (): RecordingTree => {
     delete: () => (fail === "delete" ? injected("delete", ioError()) : node.delete())
   })
 
+  // @explicit-return -- DirectoryNode contextually types the tree methods and breaks recursive inference.
   const wrapDirectory = (node: DirectoryNode, path: string): DirectoryNode => ({
     directory: (name, create) => {
       if (fail === "directory") return injected("directory", ioError())
@@ -104,7 +107,7 @@ const failureTag = (result: Result.Result<unknown, unknown>) => {
   return tagOf(result.failure) ?? "unknown"
 }
 
-const failureQuota = (result: Result.Result<unknown, unknown>): boolean => {
+const failureQuota = (result: Result.Result<unknown, unknown>) => {
   if (Result.isFailure(result) && typeof result.failure === "object" && result.failure !== null) {
     return Reflect.get(result.failure, "quota") === true
   }

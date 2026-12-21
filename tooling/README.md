@@ -8,10 +8,15 @@ pass it explicitly so each workspace package resolves the same rules.
 
 `tooling/oxlint-plugin-mira.ts` adds two project rules:
 
-- `mira/no-unnecessary-return-type` flags primitive and `Promise` return
-  annotations on non-exported functions when the body already makes the type
-  obvious. Public exports are exempt because their annotation is the API
-  contract.
+- `mira/no-unnecessary-return-type` flags every explicit return annotation on
+  private functions, including arrow functions, and flags primitive and
+  `Promise` annotations on exported functions when the body already makes the
+  type obvious. It also flags every return annotation on functions marked
+  `@internal` and their nested functions. Type predicates are always allowed
+  because TypeScript requires the predicate syntax. Public exports with complex
+  or named return types stay allowed because the annotation is the API
+  contract. Use `// @explicit-return` with a short reason when a private
+  function needs its annotation for inference, recursion, or widening.
 - `mira/no-unnecessary-comment` flags comments that only restate code, comment
   out code, or carry no information. Comments that explain intent, trade-offs,
   or non-obvious constraints are allowed.

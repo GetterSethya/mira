@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect"
 
 import { RateLimiter } from "./types.js"
-import type { RateLimitIncrementResult, RateLimitStoreShape } from "./types.js"
+import type { RateLimitStoreShape } from "./types.js"
 import { makeRateLimiter, PRUNE_INTERVAL_MS, PRUNE_RETENTION_MS } from "./limiter.js"
 
 export const makeInMemoryRateLimitStore = (): RateLimitStoreShape => {
@@ -16,7 +16,7 @@ export const makeInMemoryRateLimitStore = (): RateLimitStoreShape => {
     })
 
   return {
-    increment: (entries): Effect.Effect<RateLimitIncrementResult> =>
+    increment: (entries) =>
       Effect.sync(() => {
         const now = Date.now()
         if (now - lastPrune > PRUNE_INTERVAL_MS) {

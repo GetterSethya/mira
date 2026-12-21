@@ -1,6 +1,6 @@
 import type { CollectionSchema, ExprNode } from "@gettersethya/mira-client"
 
-import type { FieldValueType, RuleSqlDialect } from "@/dialect/dialect.js"
+import type { RuleSqlDialect } from "@/dialect/dialect.js"
 import { transformSqlCode } from "@/sql-text.js"
 
 import type { CompileCtx, FieldRefMode } from "./compiler.js"
@@ -51,7 +51,7 @@ export function enforceRule(
   return { sql, params }
 }
 
-const fieldTypeOf = (schema: CollectionSchema) => (field: string): FieldValueType | undefined => {
+const fieldTypeOf = (schema: CollectionSchema) => (field: string) => {
   const prop = schema.properties[field]
   if (prop === undefined) return undefined
   if (prop["x-kind"] === "seqId") return "bigint"
@@ -82,7 +82,7 @@ function compileForAction(
   action: RuleAction,
   dialect: RuleSqlDialect,
   mode: FieldRefMode
-): EnforceResult | null {
+) {
   const rules = collection["x-rules"]
   if (rules === undefined) return null
   const rule = rules[action]
@@ -98,7 +98,7 @@ function cachedForAction(
   action: RuleAction,
   dialect: RuleSqlDialect,
   mode: FieldRefMode
-): EnforceResult | null {
+) {
   let byDialect = compiledRuleCache.get(collection)
   if (byDialect === undefined) {
     byDialect = new WeakMap()

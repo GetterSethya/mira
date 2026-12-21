@@ -23,7 +23,7 @@ export type PersistedCronState = typeof PersistedCronStateSchema.Type
 
 const ConfigRowSchema = Schema.Struct({ value: Schema.String })
 
-const stringifyUnknown = (value: unknown): string => {
+const stringifyUnknown = (value: unknown) => {
   if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)

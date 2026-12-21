@@ -21,7 +21,7 @@ const isQuote = (char: string) =>
  * The opening quote is at `statement[start]`. A doubled delimiter is treated as
  * an escaped character inside the same region.
  */
-function skipQuoted(statement: string, start: number): number {
+function skipQuoted(statement: string, start: number) {
   const quote = statement.charAt(start)
   let index = start + 1
 

@@ -1,3 +1,5 @@
+import { Match } from "effect"
+
 import type { IndexBuilder, IndexEntry } from "./index-builder.js"
 import { Index } from "./index-builder.js"
 import { toJSONSchema } from "./serialize.js"
@@ -55,40 +57,43 @@ const AUTH_SYSTEM_FIELD_DEFS: AuthPublicFieldDefs = {
 
 const AUTH_SYSTEM_INDEXES: Array<IndexDef> = [{ fields: ["email"], unique: true }]
 
-const normalizeEmailOptions = (
-  options: AuthCollectionOptions | undefined
-): AuthCollectionEmailOptions | undefined => {
-  if (options?.email === undefined) return undefined
-  const email: AuthCollectionEmailOptions = {
-    verification: options.email.verification ?? false,
-    loginAlerts: options.email.loginAlerts ?? false,
-    loginOtp: options.email.loginOtp ?? "off",
-    passwordless: options.email.passwordless ?? false,
-    emailChange: options.email.emailChange ?? false
-  }
-  if (
-    email.verification === false &&
-    email.loginAlerts === false &&
-    email.loginOtp === "off" &&
-    email.passwordless === false &&
-    email.emailChange === false
-  ) {
-    return undefined
-  }
-  return email
-}
+const normalizeEmailOptions = (options: AuthCollectionOptions | undefined) =>
+  Match.value(options?.email).pipe(
+    Match.when(undefined, () => undefined),
+    Match.orElse((emailOptions) => {
+      const email: AuthCollectionEmailOptions = {
+        verification: emailOptions.verification ?? false,
+        loginAlerts: emailOptions.loginAlerts ?? false,
+        loginOtp: emailOptions.loginOtp ?? "off",
+        passwordless: emailOptions.passwordless ?? false,
+        emailChange: emailOptions.emailChange ?? false
+      }
+      return Match.value(email).pipe(
+        Match.when(
+          (value) =>
+            value.verification === false &&
+            value.loginAlerts === false &&
+            value.loginOtp === "off" &&
+            value.passwordless === false &&
+            value.emailChange === false,
+          () => undefined
+        ),
+        Match.orElse(() => email)
+      )
+    })
+  )
 
 function makeAuthBuilder<F extends FieldsMap>(
   name: string,
   extraFields: F,
   authOptions?: AuthCollectionOptions,
   indexesCb?: IndexCb<F>
-): AuthCollectionBuilder<F> {
+) {
   let _schema: (CollectionSchema & { "x-collection-kind": "auth" }) | undefined
-  return {
+  const builder: AuthCollectionBuilder<F> = {
     name,
     fields: Object.assign({}, AUTH_SYSTEM_FIELD_DEFS, extraFields),
-    get schema(): CollectionSchema & { "x-collection-kind": "auth" } {
+    get schema() {
       if (_schema === undefined) {
         const indexes = indexesCb?.(Index satisfies IndexBuilder<(keyof F & string) | AuthRuleField>)
         const email = normalizeEmailOptions(authOptions)
@@ -102,6 +107,7 @@ function makeAuthBuilder<F extends FieldsMap>(
     },
     indexes: (cb) => makeAuthBuilder(name, extraFields, authOptions, cb)
   }
+  return builder
 }
 
 /**
@@ -120,7 +126,7 @@ export const AuthCollection = {
     name: string,
     extraFields: F,
     options?: AuthCollectionOptions
-  ): AuthCollectionBuilder<F> {
+  ) {
     return makeAuthBuilder(name, extraFields, options)
   }
 }

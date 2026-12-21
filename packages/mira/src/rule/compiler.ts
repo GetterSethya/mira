@@ -36,7 +36,7 @@ type OperandInfo = {
   isString: boolean
 }
 
-const literalType = (value: unknown): FieldValueType | undefined => {
+const literalType = (value: unknown) => {
   if (typeof value === "boolean") return "boolean"
   if (typeof value === "bigint") return "bigint"
   if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number"
@@ -44,7 +44,7 @@ const literalType = (value: unknown): FieldValueType | undefined => {
   return undefined
 }
 
-const encodeFieldToken = (field: string): string => {
+const encodeFieldToken = (field: string) => {
   const bytes = new TextEncoder().encode(field)
   let binary = ""
   for (const byte of bytes) binary += String.fromCharCode(byte)
@@ -77,37 +77,51 @@ const hintForComparison = (left: OperandInfo, right: OperandInfo) => {
   return undefined
 }
 
-function operandInfo(node: OperandNode, ctx: CompileCtx): OperandInfo {
+function operandInfo(node: OperandNode, ctx: CompileCtx) {
   switch (node.kind) {
-    case "field":
-      return {
+    case "field": {
+      const info: OperandInfo = {
         type: ctx.fieldType?.(node.field),
         isLiteral: false,
         isColumn: ctx.fieldRefMode !== "param",
         isField: true,
         isString: false
       }
-    case "literal":
-      return {
+      return info
+    }
+    case "literal": {
+      const info: OperandInfo = {
         type: literalType(node.value),
         isLiteral: true,
         isColumn: false,
         isField: false,
         isString: typeof node.value === "string"
       }
-    case "auth":
-      return { type: undefined, isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
+    case "auth": {
+      const info: OperandInfo = { type: undefined, isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
     case "authId":
     case "authCollection":
-    case "request":
-      return { type: "text", isLiteral: false, isColumn: false, isField: false, isString: false }
+    case "request": {
+      const info: OperandInfo = { type: "text", isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
     case "now":
-    case "dateAdd":
-      return { type: "text", isLiteral: false, isColumn: false, isField: false, isString: false }
-    case "dateDiff":
-      return { type: "number", isLiteral: false, isColumn: false, isField: false, isString: false }
-    case "subquery":
-      return { type: undefined, isLiteral: false, isColumn: false, isField: false, isString: false }
+    case "dateAdd": {
+      const info: OperandInfo = { type: "text", isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
+    case "dateDiff": {
+      const info: OperandInfo = { type: "number", isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
+    case "subquery": {
+      const info: OperandInfo = { type: undefined, isLiteral: false, isColumn: false, isField: false, isString: false }
+      return info
+    }
   }
 }
 
@@ -198,7 +212,7 @@ function accessHint(
   left: OperandNode,
   right: OperandInfo,
   ctx: CompileCtx
-): FieldValueType | undefined {
+) {
   return hintForComparison(operandInfo(left, ctx), right)
 }
 

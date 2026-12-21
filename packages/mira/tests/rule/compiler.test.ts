@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { postgresRuleSql } from "@/dialect/dialect-postgres.js"
-import type { FieldValueType, RuleSqlDialect } from "@/dialect/dialect.js"
+import type { RuleSqlDialect } from "@/dialect/dialect.js"
 import type { CompileCtx } from "@/rule/compiler.js"
 import { compile as compileRaw, compileOperand as compileOperandRaw } from "@/rule/compiler.js"
 
@@ -29,7 +29,7 @@ const Users: AnyCollectionDef = {
   }
 }
 
-function makeCtx(overrides?: Partial<CompileCtx>): CompileCtx {
+function makeCtx(overrides?: Partial<CompileCtx>) {
   let i = 0
   const ctx: CompileCtx = {
     tableAlias: "t",
@@ -380,7 +380,7 @@ describe("compiler dialect rendering", () => {
 })
 
 describe("typed string literal comparisons", () => {
-  const fieldType = (field: string): FieldValueType | undefined => {
+  const fieldType = (field: string) => {
     switch (field) {
       case "age":
         return "integer"

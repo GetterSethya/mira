@@ -31,12 +31,12 @@ function makeBaseBuilder<F extends FieldsMap>(
   name: string,
   fields: F,
   indexesCb?: IndexCb<F>
-): BaseCollectionBuilder<F> {
+) {
   let _schema: (CollectionSchema & { "x-collection-kind": "base" }) | undefined
-  return {
+  const builder: BaseCollectionBuilder<F> = {
     name,
     fields,
-    get schema(): CollectionSchema & { "x-collection-kind": "base" } {
+    get schema() {
       if (_schema === undefined) {
         const indexes = indexesCb?.(Index)
         _schema = toJSONSchema(
@@ -50,6 +50,7 @@ function makeBaseBuilder<F extends FieldsMap>(
     },
     indexes: (cb) => makeBaseBuilder(name, fields, cb)
   }
+  return builder
 }
 
 /**

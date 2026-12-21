@@ -121,7 +121,7 @@ const seedPost = Effect.gen(function* () {
   return postId
 })
 
-function sortedKeys(record: Record<string, unknown>): Array<string> {
+function sortedKeys(record: Record<string, unknown>) {
   return Object.keys(record).sort()
 }
 

@@ -17,14 +17,14 @@ type OptionalFieldInput = {
   readonly nullable: boolean
 }
 
-function filterAnnotations(kind: ConstraintKind, fieldDef: FieldDef | undefined): { message: string } | undefined {
+function filterAnnotations(kind: ConstraintKind, fieldDef: FieldDef | undefined) {
   if (fieldDef === undefined) return undefined
   const msg = fieldDef.error?.(kind)
   if (msg === undefined) return undefined
   return { message: msg }
 }
 
-function propertyToSchema(prop: JsonSchemaProperty, fieldDef: FieldDef | undefined): Schema.Codec<unknown, unknown> {
+function propertyToSchema(prop: JsonSchemaProperty, fieldDef: FieldDef | undefined) {
   if (prop["x-kind"] === "literalText") {
     const typeMsg = fieldDef?.error?.("type")
     const base = typeMsg !== undefined ? Schema.String.annotate({ message: typeMsg }) : Schema.String
@@ -151,7 +151,7 @@ export function buildInputSchemas(colDef: AnyCollectionDef): InputSchemas {
 }
 
 export function parseErrToValidationError(collection: string) {
-  return (err: Schema.SchemaError): ValidationError => {
+  return (err: Schema.SchemaError) => {
     const issues = SchemaIssue.makeFormatterStandardSchemaV1()(err.issue).issues.map((i) => {
       const path = (i.path ?? []).map((segment) =>
         typeof segment === "object" && segment !== null ? String(segment.key) : String(segment)

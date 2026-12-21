@@ -123,7 +123,7 @@ export const runBatchSuite = (harness: DatabaseHarness) => {
    * the exit succeeded. The pg driver derives `UniqueViolation` from SQLSTATE
    * 23505.
    */
-  const reasonTagOf = (exit: Exit.Exit<unknown, CollectionError>): string | undefined => {
+  const reasonTagOf = (exit: Exit.Exit<unknown, CollectionError>) => {
     if (Exit.isSuccess(exit)) return undefined
     return Cause.findFail(exit.cause).pipe(
       Result.match({

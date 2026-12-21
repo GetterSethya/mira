@@ -6,16 +6,19 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { AuthChallengeStoreLive } from "@/auth/index.js"
 import { makeCachedCollectionServiceLayer } from "@/cache/index.js"
 import { makeCollectionServiceLayer } from "@/collection-service/collection-service.js"
+import type { CollectionService } from "@/collection-service/collection-service.js"
 import {
   makeBatchedCollectionServiceLayer,
   makeBatchMutationStatsLayer,
   resolveBatchMutationConfig
 } from "@/collection-service/index.js"
+import type { BatchMutationStats } from "@/collection-service/index.js"
 import { AppConfig, AppConfigLive } from "@/config/index.js"
 import { makeHookedEmailServiceLayer } from "@/email/index.js"
 import { EmailTemplates, makeEmailTemplates } from "@/email/index.js"
 import type { EmailTemplatesConfig } from "@/email/index.js"
 import { makeCronServiceLayer } from "@/cron/cron-service.js"
+import type { CronService } from "@/cron/cron-service.js"
 import type { CronDef } from "@/cron/types.js"
 import { makeHookCollectionServiceLayer } from "@/hooks/hook-collection.js"
 import { makeHookServiceLayer } from "@/hooks/hook-service.js"
@@ -55,6 +58,11 @@ import type {
   PluginRuntimeServices
 } from "./plugin.js"
 
+type PluginLayerServices<PlatformR, StorageR, Telemetry> = Exclude<
+  PluginRuntimeServices<PlatformR, StorageR, Telemetry>,
+  CollectionService | BatchMutationStats | CronService
+>
+
 type AnyCronDef<Telemetry> = CronDef<PluginCronServices<Telemetry>>
 type AnyRoute<PlatformR, StorageR, Telemetry> = HttpRouter.Route<
   never,
@@ -62,7 +70,8 @@ type AnyRoute<PlatformR, StorageR, Telemetry> = HttpRouter.Route<
 >
 type AnyMiraPlugin<PlatformR, StorageR, Telemetry> = MiraPlugin<
   PluginRuntimeServices<PlatformR, StorageR, Telemetry>,
-  PluginCronServices<Telemetry>
+  PluginCronServices<Telemetry>,
+  PluginLayerServices<PlatformR, StorageR, Telemetry>
 >
 
 function assertUniqueCronNames<R>(defs: ReadonlyArray<CronDef<R>>) {
@@ -87,7 +96,7 @@ export function applyRulesToCollections<C extends AnyCollectionDef>(
 ): Array<C> {
   runStartupCheck(unknownRuleCollectionError(collections, rules))
   const ruleMap = new Map<string, RuleMap>(rules.map((r) => [r.collectionName, r.ruleMap]))
-  return collections.map((c): C => {
+  return collections.map((c) => {
     const rm = ruleMap.get(c.name)
     if (rm) {
       return { ...c, schema: { ...c.schema, "x-rules": rm } }
@@ -576,7 +585,7 @@ export class MiraApp<
    * app.serve({ port: 8080 })         // explicit port, auto-increment if busy
    * app.serve({ port: 8080, maxPortAttempts: 1 }) // fail instead of incrementing
    */
-  serve(options?: ServeOptions): void {
+  serve(options?: ServeOptions) {
     const allPlugins = this.#getAllPlugins()
     const hookServiceLayer = makeHookServiceLayer(allPlugins)
     const fullLayer = this.buildLayer(options)

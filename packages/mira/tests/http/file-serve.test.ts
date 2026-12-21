@@ -14,7 +14,6 @@ import { AppConfig } from "@/config/index.js"
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
-import type { AuthService} from "@/http/auth.js";
 import {hashPassword, signFileToken } from "@/http/auth.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { makeCollectionRouter } from "@/http/router.js"
@@ -212,7 +211,7 @@ const setupTables = Effect.gen(function* () {
 
 const IdSchema = Schema.Struct({ id: Schema.String })
 
-function seedUser(email: string, plain: string): Effect.Effect<string, never, Repository | AuthService> {
+function seedUser(email: string, plain: string) {
   return Effect.gen(function* () {
     const repo = yield* Repository
     const hash = yield* hashPassword(plain)
@@ -226,7 +225,7 @@ function seedRecord(
   collection: string,
   title: string,
   fileKey: string
-): Effect.Effect<string, never, Repository> {
+) {
   return Effect.gen(function* () {
     const repo = yield* Repository
     const raw = yield* repo.create(collection, { title, attachment: fileKey }).pipe(Effect.orDie)
@@ -239,7 +238,7 @@ function seedMixedRecord(
   title: string,
   publicKey: string,
   secretKey: string
-): Effect.Effect<string, never, Repository> {
+) {
   return Effect.gen(function* () {
     const repo = yield* Repository
     const raw = yield* repo

@@ -77,7 +77,7 @@ const buildId = server.buildId
 const runPass = async (
   session: Session,
   options: { readonly cacheDisabled: boolean; readonly throttle: boolean }
-): Promise<Pass> => {
+) => {
   await session.cdp.send("Network.setCacheDisabled", { cacheDisabled: options.cacheDisabled })
   await session.cdp.send("Network.emulateNetworkConditions", {
     offline: false,

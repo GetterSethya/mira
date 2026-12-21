@@ -65,7 +65,7 @@ const crossSegmentRules = defineRule(crossSegmentDef, (R) => ({
 }))
 const CrossSegment = applyRulesToCollections([crossSegmentDef], [crossSegmentRules])[0]
 
-const queryCtx = (query: RequestCtx["query"]): RequestCtx => ({ headers: {}, query })
+const queryCtx = (query: RequestCtx["query"]) => ({ headers: {}, query })
 
 describe("ctx cache tag — injective value encoding", () => {
   it("a value containing a comma cannot impersonate a repeated (element-[0]) value", () => {

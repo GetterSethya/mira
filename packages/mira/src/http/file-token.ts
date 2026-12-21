@@ -17,7 +17,7 @@ registerSchemaJitRoot(TokenRequestSchema)
 
 function extractToken(
   req: HttpServerRequest.HttpServerRequest
-): string | null {
+) {
   const auth = req.headers["authorization"]
   if (typeof auth === "string") {
     const m = auth.match(/^Bearer\s+(.+)$/i)
@@ -47,7 +47,7 @@ export function makeFileTokenRoute(
 function issueToken(
   req: HttpServerRequest.HttpServerRequest,
   collectionMap: Map<string, AnyCollectionDef>
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, Repository | AppConfig | Dialect> {
+) {
   return Effect.gen(function* () {
     const config = yield* AppConfig
     const jwtSecret = Redacted.value(config.jwtSecret)

@@ -63,7 +63,7 @@ const matchesSignature = (bytes: Uint8Array, offset: number, signature: Readonly
   return true
 }
 
-const ascii = (bytes: Uint8Array, offset: number, length: number): string => {
+const ascii = (bytes: Uint8Array, offset: number, length: number) => {
   let value = ""
   for (let index = 0; index < length; index++) {
     value += String.fromCharCode(bytes[offset + index] ?? 0)
@@ -71,6 +71,7 @@ const ascii = (bytes: Uint8Array, offset: number, length: number): string => {
   return value
 }
 
+// @explicit-return -- preserves literal format unions in the dimension object
 const readPng = (view: DataView, bytes: Uint8Array): ImageDimensions | null => {
   if (bytes.length < 24) return null
   if (!matchesSignature(bytes, 0, PNG_SIGNATURE)) return null
@@ -85,6 +86,7 @@ const JPEG_SOF_MARKERS: ReadonlySet<number> = new Set([
   0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf
 ])
 
+// @explicit-return -- preserves literal format unions in the dimension object
 const readJpeg = (view: DataView, bytes: Uint8Array): ImageDimensions | null => {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null
   let offset = 2
@@ -117,6 +119,7 @@ const readJpeg = (view: DataView, bytes: Uint8Array): ImageDimensions | null => 
   return null
 }
 
+// @explicit-return -- preserves literal format unions in the dimension object
 const readWebp = (view: DataView, bytes: Uint8Array): ImageDimensions | null => {
   if (bytes.length < 20) return null
   if (ascii(bytes, 0, 4) !== "RIFF" || ascii(bytes, 8, 4) !== "WEBP") return null

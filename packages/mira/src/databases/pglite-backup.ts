@@ -158,32 +158,38 @@ export type RestoreOutcome =
   | { readonly _tag: "refused"; readonly reason: RestoreRefusal; readonly message: string }
   | { readonly _tag: "failed"; readonly reason: RestoreFailure; readonly message: string }
 
+// @explicit-return -- preserves the tagged RestoreOutcome union
 const refusedRestore = (reason: RestoreRefusal, message: string): RestoreOutcome => ({
   _tag: "refused",
   reason,
   message
 })
 
+// @explicit-return -- preserves the tagged RestoreOutcome union
 const failedRestore = (reason: RestoreFailure, message: string): RestoreOutcome => ({
   _tag: "failed",
   reason,
   message
 })
 
+// @explicit-return -- preserves the tagged RestoreOutcome union
 const okRestore = (result: RestorePgliteResult): RestoreOutcome => ({ _tag: "ok", result })
 
+// @explicit-return -- preserves the tagged BackupOutcome union
 const refusedBackup = (reason: BackupRefusal, message: string): BackupOutcome => ({
   _tag: "refused",
   reason,
   message
 })
 
+// @explicit-return -- preserves the tagged BackupOutcome union
 const failedBackup = (reason: BackupFailure, message: string): BackupOutcome => ({
   _tag: "failed",
   reason,
   message
 })
 
+// @explicit-return -- preserves the tagged BackupOutcome union
 const okBackup = (result: BackupPgliteResult): BackupOutcome => ({ _tag: "ok", result })
 
 const SidecarSchema = Schema.Struct({
@@ -243,7 +249,7 @@ const token = () => randomBytes(8).toString("hex")
 const sidecarPath = (dump: string) => `${dump}${SIDECAR_SUFFIX}`
 const journalPath = (target: string) => `${target}${JOURNAL_SUFFIX}`
 
-const errorMessage = (error: unknown): string => {
+const errorMessage = (error: unknown) => {
   if (isError(error)) return error.message
   return String(error)
 }
@@ -256,7 +262,7 @@ const canonical = (path: string) => {
   return join(parent, basename(path))
 }
 
-const realpathParent = (path: string): string => {
+const realpathParent = (path: string) => {
   const absolute = resolve(path)
   const existing = existsSync(absolute) ? absolute : dirname(absolute)
   try {
@@ -284,13 +290,14 @@ const isInside = (child: string, parent: string) => {
 const hasLiveClusterMarker = (dir: string) =>
   existsSync(join(dir, "postmaster.pid")) || existsSync(join(dir, "standby.signal"))
 
-const checkFilesystem = (dir: string, allowUnsafe: boolean | undefined): FilesystemKind | undefined => {
+const checkFilesystem = (dir: string, allowUnsafe: boolean | undefined) => {
   const probe = existsSync(dir) ? dir : dirname(dir)
   const kind = filesystemKind(probe)
   if (kind !== "local" && allowUnsafe !== true) return undefined
   return kind
 }
 
+// @explicit-return -- discriminants narrow the lock acquisition union
 const acquireLock = (
   resolved: { readonly lockPath: string; readonly lockKey: string },
   options: { readonly recoverStale: boolean; readonly instanceId: string | undefined; readonly filesystem: FilesystemKind },
@@ -340,7 +347,7 @@ const writeFileAtomic = (path: string, bytes: Uint8Array) => {
   renameSync(temp, path)
 }
 
-const planBackupPaths = (source: string, output: string, sidecar: string): string | undefined => {
+const planBackupPaths = (source: string, output: string, sidecar: string) => {
   const lock = `${source}.lock`
   if (samePath(output, source) || isInside(output, source)) return "backup output must be outside the data directory"
   if (samePath(sidecar, source) || isInside(sidecar, source)) return "backup sidecar must be outside the data directory"
@@ -360,7 +367,7 @@ const preservePreviousPair = (output: string) => {
   if (existsSync(sidecar)) renameSync(sidecar, `${next}${SIDECAR_SUFFIX}`)
 }
 
-const readSidecar = (dump: string): Sidecar | undefined => {
+const readSidecar = (dump: string) => {
   try {
     const decoded = decodeSidecar(readFileSync(sidecarPath(dump), "utf8"))
     return Option.isSome(decoded) ? decoded.value : undefined
@@ -371,7 +378,7 @@ const readSidecar = (dump: string): Sidecar | undefined => {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-const readJournal = (target: string): Journal | undefined => {
+const readJournal = (target: string) => {
   try {
     const decoded = decodeJournal(readFileSync(journalPath(target), "utf8"))
     return Option.isSome(decoded) ? decoded.value : undefined
@@ -388,7 +395,7 @@ const writeRestoreToken = (staging: string, value: string) => {
   writeFileAtomic(join(staging, RESTORE_TOKEN_FILE), new TextEncoder().encode(value))
 }
 
-const hasRestoreToken = (target: string, value: string): boolean => {
+const hasRestoreToken = (target: string, value: string) => {
   try {
     return readFileSync(join(target, RESTORE_TOKEN_FILE), "utf8").trim() === value
   } catch {
@@ -396,7 +403,7 @@ const hasRestoreToken = (target: string, value: string): boolean => {
   }
 }
 
-const verifyRestoredTarget = (target: string, tokenValue: string): boolean => {
+const verifyRestoredTarget = (target: string, tokenValue: string) => {
   if (!hasRestoreToken(target, tokenValue)) return false
   if (readPglitePgVersion(target) === undefined) return false
   return readPgliteMarker(target).ok
@@ -562,7 +569,7 @@ export const backupPglite = (input: BackupPgliteInput): Effect.Effect<BackupOutc
     )
   })
 
-const classifyTarget = (target: string): RestoreRefusal | undefined => {
+const classifyTarget = (target: string) => {
   if (!existsSync(target)) return undefined
   if (hasLiveClusterMarker(target)) return "target-unrelated"
   const entries = readdirSync(target)
@@ -712,13 +719,13 @@ interface ResumeLockedInput {
   readonly options: ResumePgliteOptions | undefined
 }
 
-const resumeLocked = (input: ResumeLockedInput): RestoreOutcome => {
+const resumeLocked = (input: ResumeLockedInput) => {
   const target = input.target
   const journal = input.journal
   const options = input.options
   const staging = journal.staging
   const previous = journal.previous
-  const finish = (marker: PgliteMarker): RestoreOutcome =>
+  const finish = (marker: PgliteMarker) =>
     okRestore({
       dataDir: target,
       previousDir: existsSync(previous) ? previous : undefined,

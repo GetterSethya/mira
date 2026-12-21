@@ -126,7 +126,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function sortedKeys(record: Record<string, unknown>): Array<string> {
+function sortedKeys(record: Record<string, unknown>) {
   return Object.keys(record).sort()
 }
 

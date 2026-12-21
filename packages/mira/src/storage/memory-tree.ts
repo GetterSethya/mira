@@ -12,7 +12,6 @@ import {
   FileTreeIOError,
   FileTreeMissingError,
   type DirectoryNode,
-  type FileNode,
   type FileTree,
   type FileWriter
 } from "@/storage/file-store.js"
@@ -26,7 +25,7 @@ const prefixOf = (base: string) => (base === "" ? "" : `${base}/`)
 const collectEntries = (
   nodes: ReadonlyMap<string, Uint8Array | null>,
   path: string
-): ReadonlyArray<TreeEntry> => {
+) => {
   const base = prefixOf(path)
   const kinds = new Map<string, "file" | "directory">()
   for (const candidate of nodes.keys()) {
@@ -54,7 +53,7 @@ export const makeMemoryFileTree = (): FileTree => {
   const nodes = new Map<string, Uint8Array | null>()
   nodes.set("", null)
 
-  const requireFile = (path: string): Effect.Effect<Uint8Array, FileTreeMissingError> =>
+  const requireFile = (path: string) =>
     Effect.gen(function* () {
       const value = nodes.get(path)
       if (value === undefined || value === null) return yield* new FileTreeMissingError({ path })
@@ -64,7 +63,7 @@ export const makeMemoryFileTree = (): FileTree => {
   const removeTree = (
     path: string,
     recursive: boolean
-  ): Effect.Effect<void, FileTreeMissingError | FileTreeIOError> =>
+  ) =>
     Effect.gen(function* () {
       const value = nodes.get(path)
       if (value === undefined) return yield* new FileTreeMissingError({ path })
@@ -87,7 +86,7 @@ export const makeMemoryFileTree = (): FileTree => {
       }
     })
 
-  const fileNode = (path: string): FileNode => ({
+  const fileNode = (path: string) => ({
     size: () => requireFile(path).pipe(Effect.map((bytes) => bytes.byteLength)),
     read: () =>
       requireFile(path).pipe(
@@ -135,6 +134,7 @@ export const makeMemoryFileTree = (): FileTree => {
       })
   })
 
+  // @explicit-return -- contextual parameter types for DirectoryNode methods
   const directoryNode = (path: string): DirectoryNode => ({
     directory: (name, create) =>
       Effect.gen(function* () {

@@ -39,6 +39,7 @@ type EngineConfig = {
 
 const quoteName = (name: string) => `\`${name.replaceAll("`", "``")}\``
 
+// @explicit-return -- fixture must satisfy CollectionSchema property types
 const baseProperties = (): CollectionSchema["properties"] => ({
   seqId: { type: "integer", "x-kind": "seqId", "x-system": true },
   id: { type: "string", "x-system": true },
@@ -46,6 +47,7 @@ const baseProperties = (): CollectionSchema["properties"] => ({
   updated: { type: "string", "x-system": true }
 })
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosV1 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties(),
@@ -64,6 +66,7 @@ const todosV1 = (): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todosV2 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties(),
@@ -83,7 +86,7 @@ const todosV2 = (): CollectionSchema => {
   }
 }
 
-const todosV2WithTitleIndex = (maxLength?: number): CollectionSchema => {
+const todosV2WithTitleIndex = (maxLength?: number) => {
   const schema = todosV2()
   const title = maxLength === undefined ? { type: "string" as const } : { type: "string" as const, maxLength }
   return {
@@ -93,6 +96,7 @@ const todosV2WithTitleIndex = (maxLength?: number): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const requiredV1 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties(),
@@ -106,6 +110,7 @@ const requiredV1 = (): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const requiredV2 = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties(),
@@ -120,6 +125,7 @@ const requiredV2 = (): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const textTableSchema = (maxLength: number): CollectionSchema => ({
   "x-collection-kind": "base",
   type: "object",
@@ -132,6 +138,7 @@ const textTableSchema = (maxLength: number): CollectionSchema => ({
   "x-indexes": [{ fields: ["name"], unique: true }]
 })
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const simpleTable = (): CollectionSchema => {
   const properties: CollectionSchema["properties"] = {
     ...baseProperties(),
@@ -145,6 +152,7 @@ const simpleTable = (): CollectionSchema => {
   }
 }
 
+// @explicit-return -- fixture must satisfy CollectionSchema literal union types
 const todoView = (query: string, properties: ReadonlyArray<string>): CollectionSchema => {
   const definitions: CollectionSchema["properties"] = {
     id: { type: "string", "x-system": true, "x-view-only": true },
@@ -171,7 +179,7 @@ const todoView = (query: string, properties: ReadonlyArray<string>): CollectionS
   }
 }
 
-const withoutProperty = (schema: CollectionSchema, name: string): CollectionSchema => {
+const withoutProperty = (schema: CollectionSchema, name: string) => {
   const properties = { ...schema.properties }
   delete properties[name]
   return { ...schema, properties }
@@ -487,7 +495,7 @@ const defineSuite = (config: EngineConfig) => {
     readonly heartbeatIntervalSeconds?: number
     readonly lockWaitTimeoutSeconds?: number
     readonly failHeartbeatAfter?: number
-  }): MigrationDialect => {
+  }) => {
     const baseModel = mysqlMigrationDialect.migrationModel
     const targetUrl = settings?.urlOverride ?? url
     const baseLock = baseModel.lock
@@ -577,6 +585,7 @@ const defineSuite = (config: EngineConfig) => {
     }
   }
 
+  // @explicit-return -- contextually types translatePlan parameters
   const slowPlanDialect = (base: MigrationDialect): MigrationDialect => ({
     ...base,
     translatePlan: (steps, ctx) =>
@@ -586,6 +595,7 @@ const defineSuite = (config: EngineConfig) => {
       })
   })
 
+  // @explicit-return -- contextually types releaseStatement parameter
   const releaseZeroDialect = (): MigrationDialect => {
     const baseModel = mysqlMigrationDialect.migrationModel
     const baseLock = baseModel.lock
@@ -606,7 +616,7 @@ const defineSuite = (config: EngineConfig) => {
     }
   }
 
-  const failingMetadataDialect = (targetTable: string): MigrationDialect => {
+  const failingMetadataDialect = (targetTable: string) => {
     let seen = 0
     return {
       ...mysqlMigrationDialect,
@@ -622,7 +632,7 @@ const defineSuite = (config: EngineConfig) => {
     }
   }
 
-  const interruptedAddDialect = (table: string, column: string): MigrationDialect => {
+  const interruptedAddDialect = (table: string, column: string) => {
     let intercepted = false
     return {
       ...mysqlMigrationDialect,

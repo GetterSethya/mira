@@ -34,7 +34,7 @@ import { AppConfig } from "@/config/index.js"
 import type { CryptoService } from "@/crypto/crypto.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { EmailNotConfiguredError, EmailService, EmailTemplates } from "@/email/index.js"
-import type { EmailMessage, EmailSendError, EmailSendOptions, EmailServiceShape } from "@/email/index.js"
+import type { EmailMessage, EmailSendError, EmailSendOptions } from "@/email/index.js"
 import {
   EmailRateLimitConfig,
   normalizeIpForRateLimit,
@@ -82,6 +82,7 @@ export const clientIp = (req: HttpServerRequest.HttpServerRequest): string | nul
 
 export const userAgent = (req: HttpServerRequest.HttpServerRequest) => req.headers["user-agent"] ?? "unknown"
 
+// @explicit-return -- keeps the internal auth-flow literal in RequestCtx
 const internalCtx = (): RequestCtx => ({ headers: {}, query: {}, internal: "auth-flow" })
 
 const nowMs = () => Date.now()
@@ -110,7 +111,7 @@ const challengeTtl = (purpose: ChallengePurpose) => {
   }
 }
 
-const requireTransport = (): Effect.Effect<EmailServiceShape, EmailNotConfiguredError> =>
+const requireTransport = () =>
   Effect.gen(function* () {
     const email = yield* EmailService
     if (!email.enabled) {

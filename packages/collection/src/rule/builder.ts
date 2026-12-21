@@ -110,18 +110,18 @@ export const Rule: RuleBase & {
   ) => { where: (expr: ExprNode<string> | ((R: RuleBuilder<C["fields"]>) => ExprNode<string>)) => OperandNode<string, string> }
 } = {
   /** Reference a record field by name. Returns a chainable operand. Value type is unknown; use via RuleBuilder for typed comparisons. */
-  field: <const K extends string>(name: K): FieldOperand<K, unknown> =>
+  field: <const K extends string>(name: K) =>
     toChainable<K, unknown>({ kind: "field", field: name }),
 
   /** Reference a value from the incoming request (header, query param, or body field). */
-  request: (source: "header" | "query" | "body", key: string): FieldOperand<string, string> =>
+  request: (source: "header" | "query" | "body", key: string) =>
     toChainable<string, string>({ kind: "request", source, key }),
 
   /** Reference a field from the authenticated user's record. */
   auth: <C extends AnyCollectionDef, K extends keyof (C["fields"] & AuthRuleFields) & string>(
     _collection: C,
     field: K
-  ): FieldOperand<string, InferFieldValue<(C["fields"] & AuthRuleFields)[K]>> =>
+  ) =>
     toChainable<string, InferFieldValue<(C["fields"] & AuthRuleFields)[K]>>({
       kind: "auth",
       collection: _collection.name,
@@ -129,15 +129,15 @@ export const Rule: RuleBase & {
     }),
 
   /** Reference the ID of the currently authenticated user. */
-  authId: <C extends AnyCollectionDef>(_collection: C): FieldOperand<string, string> =>
+  authId: <C extends AnyCollectionDef>(_collection: C) =>
     toChainable<string, string>({ kind: "authId", collection: _collection.name }),
 
   /** Reference the collection name of the currently authenticated user. */
-  authCollection: (): FieldOperand<string, string> =>
+  authCollection: () =>
     toChainable<string, string>({ kind: "authCollection" }),
 
   /** A literal value for comparison. The value type `V` is inferred from the argument. */
-  literal: <V>(value: V): OperandNode<string, V> => ({
+  literal: <V>(value: V) => ({
     kind: "literal",
     value
   }),
@@ -160,7 +160,7 @@ export const Rule: RuleBase & {
   subquery: <C extends AnyCollectionDef, K extends keyof C["fields"] & string>(
     _collection: C,
     field: K
-  ): { where: (expr: ExprNode<string> | ((R: RuleBuilder<C["fields"]>) => ExprNode<string>)) => OperandNode<string, string> } => ({
+  ) => ({
     where: (expr) => ({
       kind: "subquery",
       collection: _collection.name,
@@ -170,10 +170,10 @@ export const Rule: RuleBase & {
   }),
 
   /** Current timestamp operand. Compiles to `datetime('now')` in SQLite. */
-  now: (): OperandNode<string, string> => ({ kind: "now" }),
+  now: () => ({ kind: "now" }),
 
   /** Add a duration to a date operand for date arithmetic. */
-  dateAdd: (operand: OperandNode<string>, amount: number, unit: "day" | "hour" | "minute"): OperandNode<string, string> => ({
+  dateAdd: (operand: OperandNode<string>, amount: number, unit: "day" | "hour" | "minute") => ({
     kind: "dateAdd",
     operand,
     amount,
@@ -181,7 +181,7 @@ export const Rule: RuleBase & {
   }),
 
   /** Compute the difference between two date operands. */
-  dateDiff: (left: OperandNode<string>, right: OperandNode<string>, unit: "day" | "hour" | "minute"): OperandNode<string, number> => ({
+  dateDiff: (left: OperandNode<string>, right: OperandNode<string>, unit: "day" | "hour" | "minute") => ({
     kind: "dateDiff",
     left,
     right,
@@ -189,7 +189,7 @@ export const Rule: RuleBase & {
   }),
 
   /** Logical AND of expressions. */
-  and: <K extends string = string>(...exprs: Array<ExprNode<K>>): ExprNode<K> => {
+  and: <K extends string = string>(...exprs: Array<ExprNode<K>>) => {
     const [first, ...rest] = exprs
     if (!first) return { op: "public" }
     if (rest.length === 0) return first
@@ -197,7 +197,7 @@ export const Rule: RuleBase & {
   },
 
   /** Logical OR of expressions. */
-  or: <K extends string = string>(...exprs: Array<ExprNode<K>>): ExprNode<K> => {
+  or: <K extends string = string>(...exprs: Array<ExprNode<K>>) => {
     const [first, ...rest] = exprs
     if (!first) return { op: "public" }
     if (rest.length === 0) return first
@@ -205,7 +205,7 @@ export const Rule: RuleBase & {
   },
 
   /** Logical negation of a sub-expression. */
-  not: <K extends string = string>(expr: ExprNode<K>): ExprNode<K> => ({ op: "not", expr }),
+  not: <K extends string = string>(expr: ExprNode<K>) => ({ op: "not", expr }),
 
   /** Always-true rule that allows all access. */
   public: <K extends string = string>(): ExprNode<K> => ({ op: "public" })
@@ -217,7 +217,7 @@ export const Rule: RuleBase & {
  * Used internally by collection definers and subquery typed callbacks.
  */
 export function makeRuleBuilder<F extends FieldsMap>(): RuleBuilder<F> {
-  function field<K extends keyof F & string>(name: K): FieldOperand<K, InferFieldValue<F[K]>> {
+  function field<K extends keyof F & string>(name: K) {
     return toChainable<K, InferFieldValue<F[K]>>({ kind: "field", field: name })
   }
   const builder: RuleBuilder<F> = { ...Rule, field }

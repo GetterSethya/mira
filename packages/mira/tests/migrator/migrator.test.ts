@@ -376,6 +376,7 @@ type StubHandlers = {
   ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError.SqlError>
 }
 
+// @explicit-return -- fixture must satisfy MigrationExecutor interface
 const stubExecutor = (handlers: StubHandlers): MigrationExecutor => ({
   run: () => Effect.void,
   runParameterized: () => Effect.void,

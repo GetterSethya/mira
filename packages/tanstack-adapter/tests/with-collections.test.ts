@@ -20,7 +20,7 @@ const transport = HttpClient.make((request: HttpClientRequest.HttpClientRequest)
   Effect.succeed(HttpClientResponse.fromWeb(request, respond(request)))
 )
 
-function respond(request: HttpClientRequest.HttpClientRequest): Response {
+function respond(request: HttpClientRequest.HttpClientRequest) {
   const url = request.url
   if (url.includes("auth-with-password")) {
     return Response.json({ token: "tok", record: { id: "1", name: "User" } })

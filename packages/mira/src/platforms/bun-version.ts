@@ -1,7 +1,7 @@
 /** First Bun release with the native `Bun.Image` pipeline. */
 export const MINIMUM_BUN_VERSION = "1.3.14"
 
-const parsePart = (value: string | undefined): number => {
+const parsePart = (value: string | undefined) => {
   if (value === undefined) return 0
   const parsed = Number.parseInt(value, 10)
   return Number.isFinite(parsed) ? parsed : 0

@@ -9,7 +9,7 @@
  */
 import { Cause, Data, Effect, Result } from "effect"
 
-import type { DirectoryNode, FileTree, FileTreeFailure } from "@/storage/file-store.js"
+import type { DirectoryNode, FileTree } from "@/storage/file-store.js"
 import {
   decideOpfsBoot,
   foreignDatabaseAppId,
@@ -77,7 +77,7 @@ class MarkerRemovalError extends Data.TaggedError("MarkerRemovalError")<{
   readonly cause: unknown
 }> {}
 
-const errorMessage = (error: unknown): string => {
+const errorMessage = (error: unknown) => {
   if (typeof error === "object" && error !== null) {
     const message: unknown = Reflect.get(error, "message")
     if (typeof message === "string" && message.length > 0) return message
@@ -87,15 +87,12 @@ const errorMessage = (error: unknown): string => {
   return String(error)
 }
 
-const openDirectory = (
-  parent: DirectoryNode,
-  name: string
-): Effect.Effect<DirectoryNode | undefined, FileTreeFailure> =>
+const openDirectory = (parent: DirectoryNode, name: string) =>
   parent.directory(name, false).pipe(
     Effect.catchTag("FileTreeMissingError", () => Effect.undefined)
   )
 
-const hasEntries = (directory: DirectoryNode): Effect.Effect<boolean, FileTreeFailure> =>
+const hasEntries = (directory: DirectoryNode) =>
   directory.entries().pipe(Effect.map((entries) => entries.length > 0))
 
 export interface OpfsPresence {
@@ -106,7 +103,7 @@ export interface OpfsPresence {
   readonly foreignAppId?: string
 }
 
-const probeFilesAt = (root: DirectoryNode, appId: string): Effect.Effect<boolean, FileTreeFailure> =>
+const probeFilesAt = (root: DirectoryNode, appId: string) =>
   Effect.gen(function* () {
     const filesRoot = yield* openDirectory(root, FILE_NAMESPACE_ROOT)
     if (filesRoot === undefined) return false
@@ -211,21 +208,14 @@ export interface ResetPgliteStorageOptions extends ResetBrowserStorageOptions {
   readonly port: PgliteIdbPort
 }
 
-const resetError = (
-  step: BrowserStorageResetStep,
-  message: string,
-  cause: unknown
-): BrowserStorageResetError =>
+const resetError = (step: BrowserStorageResetStep, message: string, cause: unknown) =>
   new BrowserStorageResetError({
     step,
     message,
     cause
   })
 
-const removeDatabaseDirectory = (
-  root: DirectoryNode,
-  path: string
-): Effect.Effect<void, BrowserStorageResetError> =>
+const removeDatabaseDirectory = (root: DirectoryNode, path: string) =>
   root.remove(path, true).pipe(
     Effect.catchTag("FileTreeMissingError", () => Effect.void),
     Effect.mapError((error) =>
@@ -236,7 +226,7 @@ const removeDatabaseDirectory = (
 const removeIndexedDbStore = (
   name: string,
   deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined
-): Effect.Effect<void, BrowserStorageResetError> => {
+) => {
   if (deleteIndexedDb === undefined) {
     return Effect.fail(
       resetError("indexeddb", `No IndexedDB port was supplied for "${name}".`, undefined)
@@ -253,10 +243,7 @@ const removeIndexedDbStore = (
   )
 }
 
-const removeAppFiles = (
-  root: DirectoryNode,
-  appId: string
-): Effect.Effect<void, BrowserStorageResetError> =>
+const removeAppFiles = (root: DirectoryNode, appId: string) =>
   Effect.gen(function* () {
     const files = yield* openDirectory(root, FILE_NAMESPACE_ROOT)
     if (files !== undefined) yield* files.remove(appId, true)
@@ -267,19 +254,13 @@ const removeAppFiles = (
     )
   )
 
-const removeMarker = (
-  storage: StorageLike,
-  key: string
-): Effect.Effect<void, MarkerRemovalError> =>
+const removeMarker = (storage: StorageLike, key: string) =>
   Effect.try({
     try: () => storage.removeItem(key),
     catch: (cause) => new MarkerRemovalError({ cause })
   })
 
-const removeMarkers = (
-  key: string,
-  storages: ReadonlyArray<StorageLike>
-): Effect.Effect<void, BrowserStorageResetError> =>
+const removeMarkers = (key: string, storages: ReadonlyArray<StorageLike>) =>
   Effect.gen(function* () {
     let failure: unknown
     for (const storage of storages) {
@@ -300,7 +281,7 @@ const executeStep = (
   root: DirectoryNode,
   options: ResetBrowserStorageOptions,
   deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined
-): Effect.Effect<void, BrowserStorageResetError> => {
+) => {
   if (step.kind === "database") return removeDatabaseDirectory(root, step.path)
   if (step.kind === "indexeddb") return removeIndexedDbStore(step.name, deleteIndexedDb)
   if (step.kind === "files") return removeAppFiles(root, options.appId)
@@ -353,7 +334,7 @@ export const authorizeReset = (
   return undefined
 }
 
-const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undefined): string => {
+const resetRefusalMessage = (refusal: ResetRefusal, foreignAppId: string | undefined) => {
   if (refusal === "foreign-app") {
     return foreignAppId === "unknown" || foreignAppId === undefined
       ? "Another app may use this database store on this origin, or its marker could not be read; " +
@@ -376,7 +357,7 @@ const resetUnderLock = (
   steps: ReadonlyArray<ResetStep>,
   deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined,
   storeKind: string
-): Effect.Effect<void, BrowserStorageResetError> =>
+) =>
   Effect.gen(function* () {
     const presence = yield* probe().pipe(
       Effect.mapError((error) =>
@@ -428,7 +409,7 @@ const runReset = (
   steps: ReadonlyArray<ResetStep>,
   deleteIndexedDb: ((name: string) => Effect.Effect<void, PgliteIdbError>) | undefined,
   storeKind: string
-): Effect.Effect<void, BrowserStorageResetError> =>
+) =>
   Effect.gen(function* () {
     const release = yield* options.lock().pipe(
       Effect.mapError((error) =>

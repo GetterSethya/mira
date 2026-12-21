@@ -284,7 +284,7 @@ const toInit = (value: {
   readonly port?: unknown
   readonly maxUploadBytes?: number | undefined
   readonly maxStoreBytes?: number | undefined
-}): BrowserWorkerInit => {
+}) => {
   const port = readPort(value.port)
   return {
     appId: value.appId,

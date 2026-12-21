@@ -289,7 +289,7 @@ export const sanitizeEmailSubject = (subject: string) =>
   subject.replace(/[\r\n]+/g, " ").trim()
 
 /** Build an `EmailMessage` without its `to` field. */
-const withoutRecipient = (message: EmailMessage): EmailTemplateContent => ({
+const withoutRecipient = (message: EmailMessage) => ({
   subject: message.subject,
   text: message.text,
   ...(message.html === undefined ? {} : { html: message.html }),
@@ -332,13 +332,14 @@ const overrideFor = <K extends EmailTemplateId>(
   config: EmailTemplatesConfig,
   collection: string,
   id: K
-): ((input: EmailTemplateInputs[K]) => EmailTemplateContent) | undefined => {
+) => {
   const perCollection = config.collections?.[collection]
   const fromCollection = perCollection?.[id]
   if (fromCollection !== undefined) return fromCollection
   return config.defaults?.[id]
 }
 
+// @explicit-return -- preserves the literal EmailTemplateSource union
 const sourceFor = <K extends EmailTemplateId>(
   config: EmailTemplatesConfig,
   collection: string,
@@ -367,7 +368,7 @@ export const makeEmailTemplates = (config: EmailTemplatesConfig = {}): EmailTemp
     collection: string,
     id: K,
     input: EmailTemplateInputs[K]
-  ): EmailTemplateContent => {
+  ) => {
     const override = overrideFor(config, collection, id)
     const content = override === undefined ? BUILTIN_TEMPLATES[id](input) : override(input)
     return { ...content, subject: sanitizeEmailSubject(content.subject) }
@@ -380,7 +381,7 @@ export const makeEmailTemplates = (config: EmailTemplatesConfig = {}): EmailTemp
     collection: string,
     appName: string,
     input: EmailTemplateInputs[K]
-  ): EmailTemplatePreview => {
+  ) => {
     const content = render(collection, id, input)
     return {
       id,
@@ -392,7 +393,7 @@ export const makeEmailTemplates = (config: EmailTemplatesConfig = {}): EmailTemp
     }
   }
 
-  const preview = (collection: string, appName: string): ReadonlyArray<EmailTemplatePreview> => [
+  const preview = (collection: string, appName: string) => [
     previewOf("verification", collection, appName, {
       appName,
       email: PREVIEW_EMAIL,

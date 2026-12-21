@@ -94,7 +94,7 @@ export const browserStorage: ((
 ) => MiraStorage<never>) & {
   fromWorker(init: BrowserWorkerInit): MiraStorage<never>
 } = Object.assign(
-  (options: BrowserStoragePresetOptions): MiraStorage<never> =>
+  (options: BrowserStoragePresetOptions) =>
     BrowserStorage({
       appId: options.appId,
       tree: options.durable ? makeOpfsFileTree() : makeMemoryFileTree(),
@@ -102,7 +102,7 @@ export const browserStorage: ((
       ...(options.maxStoreBytes === undefined ? {} : { maxStoreBytes: options.maxStoreBytes })
     }),
   {
-    fromWorker: (init: BrowserWorkerInit): MiraStorage<never> =>
+    fromWorker: (init: BrowserWorkerInit) =>
       browserStorage({
         appId: init.appId,
         durable: isDurableBrowserKind(init.databaseKind),

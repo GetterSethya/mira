@@ -9,6 +9,7 @@ import {
 } from "@/rate-limit/index.js"
 import type { RateLimitPolicy, RateLimitStoreShape } from "@/rate-limit/index.js"
 
+// @explicit-return -- Preserves the literal onStoreError union in RateLimitPolicy.
 const policy = (overrides: Partial<RateLimitPolicy> = {}): RateLimitPolicy => ({
   name: "test:policy",
   limit: 2,

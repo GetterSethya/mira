@@ -31,14 +31,6 @@ type PlatformRun = {
   readonly listCached: LoadResult
 }
 
-type PlatformSummary = {
-  readonly startupMs: number
-  readonly create: LoadResult
-  readonly list: LoadResult
-  readonly listCached: LoadResult
-  readonly runs: ReadonlyArray<PlatformRun>
-}
-
 type RequestFactory = (index: number) => Effect.Effect<Response, BenchmarkError>
 
 const packageRoot = process.cwd()
@@ -409,7 +401,7 @@ const runOnce = (platform: PlatformName) =>
     )
   })
 
-const summarize = (runs: ReadonlyArray<PlatformRun>): PlatformSummary => ({
+const summarize = (runs: ReadonlyArray<PlatformRun>) => ({
   startupMs: median(runs.map((run) => run.startupMs)),
   create: {
     throughput: median(runs.map((run) => run.create.throughput)),

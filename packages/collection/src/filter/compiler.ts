@@ -48,7 +48,7 @@ const INT64_MAX = 9223372036854775807n
 function fieldValueType(
   schema: CollectionSchema,
   field: string
-): FilterValueType | undefined {
+) {
   const prop = schema.properties[field] ?? {}
   if (prop["x-kind"] === "seqId") return "bigint"
   switch (prop.type) {
@@ -98,7 +98,7 @@ function typedValueIssue(
   field: string,
   value: unknown,
   type: FilterValueType | undefined
-): string | undefined {
+) {
   switch (type) {
     case "integer":
       return isValidInteger(value)
@@ -211,6 +211,7 @@ function isScalar(value: unknown) {
   )
 }
 
+// @explicit-return -- Recursive compiler walker needs the return type to break inference.
 function compileNode(
   node: FilterNode,
   schema: CollectionSchema,
@@ -250,7 +251,7 @@ function validateField(
   collection: string,
   schema: CollectionSchema,
   options: FilterCompileOptions
-): Effect.Effect<void, ValidationError> {
+) {
   // `Object.hasOwn` (not `schema.properties[field]`) so keys inherited from
   // `Object.prototype` (`constructor`, `__proto__`, `toString`, …) are treated
   // as unknown fields rather than slipping through to the SQL layer.
@@ -277,7 +278,7 @@ function validateScalar(
   collection: string,
   field: string,
   value: unknown
-): Effect.Effect<void, ValidationError> {
+) {
   if (isScalar(value)) return Effect.void
   return Effect.fail(
     new ValidationError({
@@ -292,7 +293,7 @@ function validateTypedValue(
   field: string,
   value: unknown,
   type: FilterValueType | undefined
-): Effect.Effect<void, ValidationError> {
+) {
   if (value === null) return Effect.void
   const issue = typedValueIssue(field, value, type)
   if (issue === undefined) return Effect.void
@@ -304,7 +305,7 @@ function compileComparison(
   collection: string,
   schema: CollectionSchema,
   options: FilterCompileOptions
-): Effect.Effect<WhereClause, ValidationError> {
+) {
   const opMap: Record<string, string> = {
     eq: "=",
     neq: "!=",
@@ -331,7 +332,7 @@ function compileIn(
   collection: string,
   schema: CollectionSchema,
   options: FilterCompileOptions
-): Effect.Effect<WhereClause, ValidationError> {
+) {
   return Effect.gen(function* () {
     yield* validateField(node.field, collection, schema, options)
     if (node.values.length === 0) return { sql: "1 = 0", params: [] }
@@ -355,7 +356,7 @@ function compileLike(
   collection: string,
   schema: CollectionSchema,
   options: FilterCompileOptions
-): Effect.Effect<WhereClause, ValidationError> {
+) {
   return Effect.gen(function* () {
     yield* validateField(node.field, collection, schema, options)
     const renderPattern = options.caseInsensitivePattern
@@ -377,7 +378,7 @@ function compileNull(
   collection: string,
   schema: CollectionSchema,
   options: FilterCompileOptions
-): Effect.Effect<WhereClause, ValidationError> {
+) {
   return Effect.gen(function* () {
     yield* validateField(node.field, collection, schema, options)
     if (node.op === "null") {
@@ -387,6 +388,7 @@ function compileNull(
   })
 }
 
+// @explicit-return -- Mutually recursive with compileNode.
 function compileLogical(
   node: FilterNode & { op: "and" | "or"; left: FilterNode; right: FilterNode },
   schema: CollectionSchema,
@@ -401,6 +403,7 @@ function compileLogical(
   })
 }
 
+// @explicit-return -- Mutually recursive with compileNode.
 function compileNot(
   node: FilterNode & { op: "not"; node: FilterNode },
   schema: CollectionSchema,

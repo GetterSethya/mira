@@ -162,6 +162,7 @@ type KindAuthAdapters<F extends FieldsMap> = {
  * @see enrichMutation
  */
 export function createCollectionAdapter() {
+  // @explicit-return -- Returned adapter contract keeps exact optional shapes.
   return function adaptCollectionClient<F extends FieldsMap, K extends CollectionKind = "base">(
     client: CollectionClient<F, K>,
     name: string,

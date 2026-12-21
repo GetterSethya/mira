@@ -120,7 +120,7 @@ const presetArb: fc.Arbitrary<PresetHistory> = fc.record({
 const observedAt = (
   trace: ReadonlyArray<{ checkpoint: string; value: unknown }>,
   name: string
-): unknown => trace.find((entry) => entry.checkpoint === name)?.value
+) => trace.find((entry) => entry.checkpoint === name)?.value
 
 const descriptorReach = (input: DescriptorHistory) =>
   input.useWorker
@@ -162,7 +162,7 @@ oracleProperty({
       {
         name: "worker-eviction",
         enters: ["worker-eviction"],
-        build: (base: DescriptorHistory): DescriptorHistory => ({
+        build: (base: DescriptorHistory) => ({
           ...base,
           kind: "sqlite-wasm-opfs",
           useWorker: true,
@@ -173,7 +173,7 @@ oracleProperty({
       {
         name: "in-process",
         enters: ["in-process"],
-        build: (base: DescriptorHistory): DescriptorHistory => ({
+        build: (base: DescriptorHistory) => ({
           ...base,
           kind: "pglite-idb",
           useWorker: false,
@@ -184,7 +184,7 @@ oracleProperty({
       {
         name: "worker-no-eviction",
         enters: ["worker-no-eviction"],
-        build: (base: DescriptorHistory): DescriptorHistory => ({
+        build: (base: DescriptorHistory) => ({
           ...base,
           kind: "sqlite-wasm-opfs",
           useWorker: true,
@@ -263,12 +263,12 @@ oracleProperty({
       {
         name: "memory",
         enters: ["memory"],
-        build: (base: DataDirHistory): DataDirHistory => ({ ...base, mode: "memory" })
+        build: (base: DataDirHistory) => ({ ...base, mode: "memory" })
       },
       {
         name: "idb",
         enters: ["idb"],
-        build: (base: DataDirHistory): DataDirHistory => ({ ...base, mode: "idb", name: "a.b" })
+        build: (base: DataDirHistory) => ({ ...base, mode: "idb", name: "a.b" })
       }
     ]
   },
@@ -364,12 +364,12 @@ oracleProperty({
       {
         name: "pglite-memory",
         enters: ["pglite-memory"],
-        build: (base: PresetHistory): PresetHistory => ({ ...base, preset: "pglite-memory" })
+        build: (base: PresetHistory) => ({ ...base, preset: "pglite-memory" })
       },
       {
         name: "pglite-idb",
         enters: ["pglite-idb"],
-        build: (base: PresetHistory): PresetHistory => ({ ...base, preset: "pglite-idb" })
+        build: (base: PresetHistory) => ({ ...base, preset: "pglite-idb" })
       }
     ]
   },
@@ -468,7 +468,7 @@ oracleProperty({
       {
         name: "kind-mismatch",
         enters: ["kind-mismatch"],
-        build: (base: BindingHistory): BindingHistory => ({
+        build: (base: BindingHistory) => ({
           ...base,
           presetKind: "pglite-idb",
           presetName: "a",
@@ -479,7 +479,7 @@ oracleProperty({
       {
         name: "name-mismatch",
         enters: ["name-mismatch"],
-        build: (base: BindingHistory): BindingHistory => ({
+        build: (base: BindingHistory) => ({
           ...base,
           presetKind: "pglite-idb",
           presetName: "a",
@@ -490,7 +490,7 @@ oracleProperty({
       {
         name: "match",
         enters: ["match"],
-        build: (base: BindingHistory): BindingHistory => ({
+        build: (base: BindingHistory) => ({
           ...base,
           presetKind: "pglite-idb",
           presetName: "a",
@@ -617,7 +617,7 @@ oracleProperty({
       {
         name: "explicit",
         enters: ["explicit"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "pglite-idb",
           explicitLock: true,
@@ -628,7 +628,7 @@ oracleProperty({
       {
         name: "derived-pglite",
         enters: ["derived-pglite"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "pglite-idb",
           explicitLock: false,
@@ -639,7 +639,7 @@ oracleProperty({
       {
         name: "long-name",
         enters: ["derived-pglite"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "pglite-idb",
           explicitLock: false,
@@ -650,7 +650,7 @@ oracleProperty({
       {
         name: "no-name",
         enters: ["origin-default"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "pglite-idb",
           explicitLock: false,
@@ -661,7 +661,7 @@ oracleProperty({
       {
         name: "custom-kind",
         enters: ["origin-default"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "pglite-custom",
           explicitLock: false,
@@ -672,7 +672,7 @@ oracleProperty({
       {
         name: "origin-default",
         enters: ["origin-default"],
-        build: (base: LockHistory): LockHistory => ({
+        build: (base: LockHistory) => ({
           ...base,
           kind: "sqlite-wasm-opfs",
           explicitLock: false,
@@ -860,32 +860,32 @@ oracleProperty({
       {
         name: "pglite-idb",
         enters: ["pglite-idb"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-idb" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "pglite-idb" })
       },
       {
         name: "pglite-memory",
         enters: ["pglite-memory"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-memory" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "pglite-memory" })
       },
       {
         name: "sqlite-opfs",
         enters: ["sqlite-opfs"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "sqlite-wasm-opfs" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "sqlite-wasm-opfs" })
       },
       {
         name: "sqlite-memory",
         enters: ["sqlite-memory"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "sqlite-wasm-memory" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "sqlite-wasm-memory" })
       },
       {
         name: "custom",
         enters: ["custom"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "custom-kind" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "custom-kind" })
       },
       {
         name: "custom-pglite-prefix",
         enters: ["custom-pglite-prefix"],
-        build: (base: BudgetHistory): BudgetHistory => ({ ...base, kind: "pglite-custom" })
+        build: (base: BudgetHistory) => ({ ...base, kind: "pglite-custom" })
       }
     ]
   },
@@ -1052,7 +1052,7 @@ oracleProperty({
       {
         name: "plan-present",
         enters: ["plan-present"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "present",
           planReady: 60_000,
@@ -1064,7 +1064,7 @@ oracleProperty({
       {
         name: "no-plan",
         enters: ["no-plan"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "none",
           planReady: 60_000,
@@ -1076,7 +1076,7 @@ oracleProperty({
       {
         name: "override-ready",
         enters: ["override"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "present",
           planReady: 60_000,
@@ -1088,7 +1088,7 @@ oracleProperty({
       {
         name: "override-dispose",
         enters: ["override"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "present",
           planReady: 60_000,
@@ -1100,7 +1100,7 @@ oracleProperty({
       {
         name: "override-zero",
         enters: ["override"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "present",
           planReady: 60_000,
@@ -1112,7 +1112,7 @@ oracleProperty({
       {
         name: "no-plan-override",
         enters: ["override"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "none",
           planReady: 60_000,
@@ -1124,7 +1124,7 @@ oracleProperty({
       {
         name: "override-both",
         enters: ["override"],
-        build: (base: ResolutionHistory): ResolutionHistory => ({
+        build: (base: ResolutionHistory) => ({
           ...base,
           plan: "present",
           planReady: 60_000,
@@ -1283,7 +1283,7 @@ oracleProperty({
       {
         name: "sqlite-opfs",
         enters: ["durable"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({
+        build: (base: DurabilityHistory) => ({
           ...base,
           kind: "sqlite-wasm-opfs"
         })
@@ -1291,12 +1291,12 @@ oracleProperty({
       {
         name: "pglite-idb",
         enters: ["durable"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "pglite-idb" })
+        build: (base: DurabilityHistory) => ({ ...base, kind: "pglite-idb" })
       },
       {
         name: "sqlite-memory",
         enters: ["ephemeral"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({
+        build: (base: DurabilityHistory) => ({
           ...base,
           kind: "sqlite-wasm-memory"
         })
@@ -1304,7 +1304,7 @@ oracleProperty({
       {
         name: "pglite-memory",
         enters: ["ephemeral"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({
+        build: (base: DurabilityHistory) => ({
           ...base,
           kind: "pglite-memory"
         })
@@ -1312,17 +1312,17 @@ oracleProperty({
       {
         name: "custom",
         enters: ["custom"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "custom-kind" })
+        build: (base: DurabilityHistory) => ({ ...base, kind: "custom-kind" })
       },
       {
         name: "pglite-custom",
         enters: ["ephemeral"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: "pglite-custom" })
+        build: (base: DurabilityHistory) => ({ ...base, kind: "pglite-custom" })
       },
       {
         name: "undefined-kind",
         enters: ["undefined"],
-        build: (base: DurabilityHistory): DurabilityHistory => ({ ...base, kind: undefined })
+        build: (base: DurabilityHistory) => ({ ...base, kind: undefined })
       }
     ]
   },

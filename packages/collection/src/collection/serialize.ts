@@ -128,7 +128,7 @@ const isRenderableDefault = (field: FieldDef) => {
 }
 
 /** Converts a single `FieldDef` to its JSON Schema property representation. */
-function fieldToProperty(field: FieldDef): JsonSchemaProperty {
+function fieldToProperty(field: FieldDef) {
   const base: JsonSchemaProperty = (() => {
     switch (field.kind) {
     case "text":

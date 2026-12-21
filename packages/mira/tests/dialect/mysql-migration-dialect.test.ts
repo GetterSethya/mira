@@ -7,7 +7,7 @@ import { mysqlMigrationDialect } from "@/dialect/dialect-mysql-migrations.js"
 import { UnsupportedMigrationStepError } from "@/migrator/errors.js"
 import type { ColumnDef, IndexShape, MigrationStep, TableShapes } from "@/migrator/types.js"
 
-const column = (name: string, type: ColumnDef["type"], overrides: Partial<ColumnDef> = {}): ColumnDef => ({
+const column = (name: string, type: ColumnDef["type"], overrides: Partial<ColumnDef> = {}) => ({
   name,
   type,
   nullable: false,
@@ -22,7 +22,7 @@ const seqId = column("seqId", "integer", {
 const id = column("id", "text", { unique: true, xSystem: true, maxLength: 255 })
 const title = column("title", "text")
 
-const tableShapes = (columns: Array<ColumnDef>, indexes: Array<IndexShape> = []): TableShapes => ({
+const tableShapes = (columns: Array<ColumnDef>, indexes: Array<IndexShape> = []) => ({
   stored: null,
   desired: { columns, indexes }
 })
@@ -81,7 +81,7 @@ type ContextOptions = {
  */
 const makeContext = (
   options: ContextOptions = {}
-): { readonly ctx: TranslatePlanContext; readonly queries: Array<string> } => {
+) => {
   const tableRows: Array<Record<string, unknown>> = []
   const columnRows: Array<Record<string, unknown>> = []
   const indexRows: Array<Record<string, unknown>> = []
@@ -168,7 +168,7 @@ const makeContext = (
     return Effect.succeed([])
   }
 
-  return {
+  const result: { readonly ctx: TranslatePlanContext; readonly queries: Array<string> } = {
     ctx: {
       tables: options.shapes ?? new Map<string, TableShapes>(),
       views: options.viewShapes ?? new Map<string, ViewShape>(),
@@ -176,6 +176,7 @@ const makeContext = (
     },
     queries
   }
+  return result
 }
 
 const plan = (steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext) =>

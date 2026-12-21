@@ -14,7 +14,6 @@ import {
   makeSqlTelemetryStoreLayer
 } from "@/telemetry/sql-store.js"
 import {
-  type TelemetryLogEntry,
   type TelemetrySpanEntry,
   type TelemetryStoreShape,
   TelemetryStore,
@@ -34,7 +33,7 @@ class RollbackError extends Data.TaggedError("RollbackError")<Record<string, nev
 
 class MissingTelemetryHooks extends Data.TaggedError("MissingTelemetryHooks")<Record<string, never>> {}
 
-const log = (id: string, message = id, created = new Date().toISOString()): TelemetryLogEntry => ({
+const log = (id: string, message = id, created = new Date().toISOString()) => ({
   id,
   level: "INFO",
   message,
@@ -44,6 +43,7 @@ const log = (id: string, message = id, created = new Date().toISOString()): Tele
   spanId: null
 })
 
+// @explicit-return -- Narrows literal fields to TelemetrySpanEntry.
 const span = (id: string, traceId: string, created = new Date().toISOString()): TelemetrySpanEntry => ({
   id,
   name: id,
@@ -73,7 +73,7 @@ const requireRead = (store: TelemetryStoreShape) => {
   return store.read
 }
 
-const chunk = <A>(items: ReadonlyArray<A>, size: number): Array<ReadonlyArray<A>> => {
+const chunk = <A>(items: ReadonlyArray<A>, size: number) => {
   const chunks: Array<ReadonlyArray<A>> = []
   for (let index = 0; index < items.length; index += size) {
     chunks.push(items.slice(index, index + size))

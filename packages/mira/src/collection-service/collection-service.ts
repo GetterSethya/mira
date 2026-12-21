@@ -29,7 +29,6 @@ import {
 } from "./mutation-batcher.js"
 import type {
   BatchMutationStats,
-  MutationBatchResult,
   PreparedCreate,
   ResolvedBatchMutationConfig
 } from "./mutation-batcher.js"
@@ -44,7 +43,7 @@ import {
 import type { CollectionError } from "./errors.js"
 import { ForbiddenError, NotFoundError, ReadOnlyError, ValidationError } from "./errors.js"
 import { buildInputSchemas, parseErrToValidationError } from "./input-schema.js"
-import type { BodyBinding, BodyBindingPlan, ResolveOptions } from "./where.js"
+import type { BodyBinding, ResolveOptions } from "./where.js"
 import {
   andWhere,
   cursorClause,
@@ -202,7 +201,7 @@ function resolveFields(
   schema: CollectionSchema,
   userSelect: ReadonlyArray<string> | null,
   admin = false
-): ReadonlyArray<string> {
+) {
   const properties = schema.properties
   const isVisible = (field: string) => admin || properties[field]["x-hidden"] !== true
 
@@ -294,7 +293,7 @@ function resolveExpand(
  * Unknown fields are ignored (falls back to the default `seqId` order),
  * matching prior behaviour.
  */
-function isNullableSortField(schema: CollectionSchema, field: string): boolean {
+function isNullableSortField(schema: CollectionSchema, field: string) {
   const prop = schema.properties[field]
   if (prop?.["x-system"] === true) return false
   return !(schema.required?.includes(field) ?? false)
@@ -321,7 +320,7 @@ function rejectSystemFields(
   data: RepoRecord,
   schema: CollectionSchema,
   collectionName: string
-): Effect.Effect<void, ValidationError> {
+) {
   const sysKeys = Object.keys(data).filter((k) => schema.properties[k]?.["x-generated"] === true)
   if (sysKeys.length === 0) return Effect.void
   return Effect.fail(
@@ -332,7 +331,7 @@ function rejectSystemFields(
   )
 }
 
-function extractFileKeys(record: RepoRecord, schema: CollectionSchema): ReadonlyArray<string> {
+function extractFileKeys(record: RepoRecord, schema: CollectionSchema) {
   return Object.entries(schema.properties)
     .filter(([, prop]) => prop["x-kind"] === "file")
     .map(([field]) => record[field])
@@ -343,7 +342,7 @@ function extractReplacedFileKeys(
   existing: RepoRecord,
   patch: RepoRecord,
   schema: CollectionSchema
-): ReadonlyArray<string> {
+) {
   return Object.entries(schema.properties)
     .filter(([, prop]) => prop["x-kind"] === "file")
     .flatMap(([field]) => {
@@ -429,7 +428,7 @@ export function makeBatchedCollectionServiceLayer(
 function makeCollectionServiceLayerWith(
   allCollections: ReadonlyArray<AnyCollectionDef>,
   batcherLayer: Layer.Layer<MutationBatcher, never, SqlClient.SqlClient | Dialect>
-): Layer.Layer<CollectionService, never, CollectionServiceDeps> {
+) {
   return Layer.effect(
     CollectionService,
     Effect.gen(function* () {
@@ -455,7 +454,7 @@ function makeCollectionServiceLayerWith(
       const mapRuleSqlError = <A>(
         collection: AnyCollectionDef,
         effect: Effect.Effect<A, CollectionError>
-      ): Effect.Effect<A, CollectionError> =>
+      ) =>
         effect.pipe(
           Effect.catchIf(
             (error) => isSqlError(error) && errorHasCode(error, ["22P02", "22003"]),
@@ -494,7 +493,7 @@ function makeCollectionServiceLayerWith(
         collection: AnyCollectionDef,
         data: RepoRecord,
         dropEmpty: boolean
-      ): Effect.Effect<RepoRecord> =>
+      ) =>
         Effect.gen(function* () {
           if (collection.schema["x-collection-kind"] !== "auth") return data
           if (!("password" in data)) return data
@@ -545,16 +544,16 @@ function makeCollectionServiceLayerWith(
       }
       const inputSchemaMap = new Map(allCollections.map((c) => [c.name, buildSchemas(c)]))
       const getInputSchemas = (col: AnyCollectionDef) => inputSchemaMap.get(col.name) ?? buildSchemas(col)
-      const decodeRow = (collection: AnyCollectionDef, record: RepoRecord): Effect.Effect<RepoRecord> =>
+      const decodeRow = (collection: AnyCollectionDef, record: RepoRecord) =>
         (decoderMap.get(collection.name) ?? Effect.succeed)(record)
-      const getListRowMapper = (collection: AnyCollectionDef): RowDecoderSync =>
+      const getListRowMapper = (collection: AnyCollectionDef) =>
         listRowMapperMap.get(collection.name) ??
         makeListRowMapper(collection.schema, dialect.storesBooleanAsInteger, dialect.normalizesBigintSeqId === true)
       const projectedListMapperCache = new WeakMap<ReadonlyArray<string>, RowDecoderSync>()
       const getProjectedListMapper = (
         collection: AnyCollectionDef,
         projection: ReadonlyArray<string>
-      ): RowDecoderSync => {
+      ) => {
         const cached = projectedListMapperCache.get(projection)
         if (cached !== undefined) return cached
         const mapper = makeProjectedListRowMapper(
@@ -566,16 +565,16 @@ function makeCollectionServiceLayerWith(
         projectedListMapperCache.set(projection, mapper)
         return mapper
       }
-      const getEncoder = (collection: AnyCollectionDef): RowEncoder => encoderMap.get(collection.name) ?? ((r) => r)
+      const getEncoder = (collection: AnyCollectionDef) => encoderMap.get(collection.name) ?? ((r) => r)
       const encodeFilterValue = (collection: AnyCollectionDef) => {
         const encoder = getEncoder(collection)
-        return (field: string, value: unknown): unknown => encoder({ [field]: value })[field]
+        return (field: string, value: unknown) => encoder({ [field]: value })[field]
       }
 
       // create/update return the stored row directly (no `resolveFields` pass), so
       // hidden fields (auth password, seqId) must be stripped here for non-admin
       // callers — matching the list/view response contract.
-      const stripHidden = (collection: AnyCollectionDef, record: RepoRecord, admin: boolean): RepoRecord => {
+      const stripHidden = (collection: AnyCollectionDef, record: RepoRecord, admin: boolean) => {
         if (admin) return record
         return stripHiddenFields(collection.schema, record)
       }
@@ -601,7 +600,7 @@ function makeCollectionServiceLayerWith(
         collection: AnyCollectionDef,
         ruleSql: string,
         cleaned: RepoRecord
-      ): BodyBindingPlan | null => {
+      ) => {
         const refs = extractCtxRefs(ruleSql)
         if (refs.bodyKeys.length === 0) return new Map()
         if (refs.hasSubquery) return null
@@ -931,7 +930,7 @@ function makeCollectionServiceLayerWith(
         collection: AnyCollectionDef,
         data: RepoRecord,
         ctx: RequestCtx
-      ): Effect.Effect<PreparedCreate, CollectionError> =>
+      ) =>
         Effect.gen(function* () {
           if (collection.schema["x-collection-kind"] === "view") {
             return yield* new ReadOnlyError({ collection: collection.name })
@@ -976,7 +975,7 @@ function makeCollectionServiceLayerWith(
        * returned row is paired with its request only through the entry's
        * `Deferred`.
        */
-      const insertPrepared = (prepared: PreparedCreate): Effect.Effect<MutationBatchResult, CollectionError> =>
+      const insertPrepared = (prepared: PreparedCreate) =>
         Effect.gen(function* () {
           const row = yield* repo.create(prepared.collection.name, prepared.row)
           const decoded = yield* decodeRow(prepared.collection, row)
@@ -1090,7 +1089,7 @@ function makeCollectionServiceLayerWith(
         id: string,
         data: RepoRecord,
         ctx: RequestCtx
-      ): Effect.Effect<PreparedUpdate, CollectionError> =>
+      ) =>
         Effect.gen(function* () {
           if (collection.schema["x-collection-kind"] === "view") {
             return yield* new ReadOnlyError({ collection: collection.name })
@@ -1153,7 +1152,7 @@ function makeCollectionServiceLayerWith(
       const executeUpdate = (
         prepared: PreparedUpdate,
         deferCleanup: boolean
-      ): Effect.Effect<MutationBatchResult, CollectionError> =>
+      ) =>
         Effect.gen(function* () {
           const collection = prepared.collection
           const viewWithAccess = repo.viewWithAccess
@@ -1400,7 +1399,7 @@ function makeCollectionServiceLayerWith(
         collection: AnyCollectionDef,
         id: string,
         ctx: RequestCtx
-      ): Effect.Effect<PreparedDelete, CollectionError> =>
+      ) =>
         Effect.gen(function* () {
           if (collection.schema["x-collection-kind"] === "view") {
             return yield* new ReadOnlyError({ collection: collection.name })
@@ -1420,7 +1419,7 @@ function makeCollectionServiceLayerWith(
       const executeDelete = (
         prepared: PreparedDelete,
         deferCleanup: boolean
-      ): Effect.Effect<MutationBatchResult, CollectionError> =>
+      ) =>
         Effect.gen(function* () {
           const viewWithAccess = repo.viewWithAccess
           const deleteExisting = repo.deleteExisting

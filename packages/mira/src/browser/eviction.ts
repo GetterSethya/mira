@@ -42,13 +42,11 @@ export type {
   StorageLike
 } from "@/storage/eviction-adapter-types.js"
 
-type ForeignProbe = () => Effect.Effect<boolean, BrowserEvictionCheckError>
-
 const foreignPgliteProbe = (
   port: PgliteIdbPort,
   appId: string,
   databaseName: string
-): ForeignProbe =>
+) =>
   () =>
     probeAnyPgliteStore(port).pipe(
       Effect.catchCause((cause) => {

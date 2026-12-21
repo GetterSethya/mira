@@ -21,7 +21,7 @@ const memoryStorageLayer = () =>
 
 const bytes = (...values: Array<number>) => new Uint8Array(values)
 
-const toStream = (data: Uint8Array): Stream.Stream<Uint8Array, never> => Stream.fromArray([data])
+const toStream = (data: Uint8Array) => Stream.fromArray([data])
 
 /** Local tagged error used to prove upstream stream failures survive upload. */
 class UpstreamError extends Data.TaggedError("UpstreamError")<{ readonly detail: string }> {}

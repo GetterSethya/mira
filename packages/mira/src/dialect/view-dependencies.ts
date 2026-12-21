@@ -35,7 +35,7 @@ const previousNonSpace = (sql: string, from: number) => {
  * dollar-quoted bodies, and comments so a keyword inside a literal cannot be
  * mistaken for a clause.
  */
-function tokenize(sql: string): Array<Token> {
+function tokenize(sql: string) {
   const tokens: Array<Token> = []
   let index = 0
 
@@ -149,7 +149,7 @@ function tokenize(sql: string): Array<Token> {
 }
 
 /** Lowercases an identifier for dependency lookups. */
-export function normalizeIdentifier(name: string): string {
+export function normalizeIdentifier(name: string) {
   return name.toLowerCase()
 }
 
@@ -162,14 +162,14 @@ const skipSpaces = (sql: string, from: number) => {
 const readWord = (
   sql: string,
   from: number
-): { readonly value: string; readonly next: number } | null => {
+) => {
   if (!isWordStart(sql[from] ?? "")) return null
   let index = from + 1
   while (index < sql.length && isWordPart(sql[index] ?? "")) index++
   return { value: sql.slice(from, index), next: index }
 }
 
-const readQuotedName = (sql: string, from: number): { readonly next: number } | null => {
+const readQuotedName = (sql: string, from: number) => {
   const open = sql[from] ?? ""
   if (open !== '"' && open !== "`" && open !== "[") return null
   const close = open === "[" ? "]" : open
@@ -189,7 +189,7 @@ const readQuotedName = (sql: string, from: number): { readonly next: number } | 
 }
 
 /** Consumes one view name: plain, double-quoted, backtick, or bracket form. */
-const readName = (sql: string, from: number): { readonly next: number } | null => {
+const readName = (sql: string, from: number) => {
   const word = readWord(sql, from)
   if (word !== null) return { next: word.next }
   return readQuotedName(sql, from)

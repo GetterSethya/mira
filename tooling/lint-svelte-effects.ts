@@ -84,7 +84,7 @@ const isPromiseChainMember = (node: ts.PropertyAccessExpression) => {
   return true
 }
 
-const findAsyncWork = (node: ts.Node): ts.Node | undefined => {
+const findAsyncWork = (node: ts.Node) => {
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) {
     if (hasAsyncModifier(node)) return node
   }
@@ -103,7 +103,7 @@ const collectFromSource = (
   file: string,
   source: string,
   lineOffset: number
-): ReadonlyArray<SvelteViolation> => {
+) => {
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const violations: Array<SvelteViolation> = []
 
@@ -118,7 +118,7 @@ const collectFromSource = (
     })
   }
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && isEffectCall(node)) {
       const callback = node.arguments[0]
       if (
@@ -187,7 +187,7 @@ export const collectSvelteViolationsInSource = (
   return violations
 }
 
-const collectSvelteFiles = (directory: string, files: Array<string>): void => {
+const collectSvelteFiles = (directory: string, files: Array<string>) => {
   let entries
   try {
     entries = readdirSync(directory, { withFileTypes: true })
@@ -209,7 +209,7 @@ const collectSvelteFiles = (directory: string, files: Array<string>): void => {
 const lineFor = (file: string, violation: SvelteViolation) =>
   `${file}:${violation.line}:${violation.column}: error svelte(${violation.rule}): ${violation.message}`
 
-const main = (): void => {
+const main = () => {
   const root = process.cwd()
   const files: Array<string> = []
   collectSvelteFiles(join(root, "packages"), files)

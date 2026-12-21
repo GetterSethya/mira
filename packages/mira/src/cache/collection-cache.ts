@@ -20,7 +20,7 @@ export class CollectionCache extends Context.Service<
 const get = <A>(
   ref: Ref.Ref<HashMap.HashMap<string, CacheEntry<A>>>,
   key: string
-): Effect.Effect<Option.Option<A>> =>
+) =>
   Ref.get(ref).pipe(
     Effect.map(HashMap.get(key)),
     Effect.map(Option.filter((e) => e.expiresAt > Date.now())),
@@ -33,7 +33,7 @@ const put = <A>(
   value: A,
   ttlMs: number,
   maxSize: number
-): Effect.Effect<void> => {
+) => {
   const now = Date.now()
   const entry: CacheEntry<A> = { value, insertedAt: now, expiresAt: now + ttlMs }
   return Ref.update(ref, (map) => {

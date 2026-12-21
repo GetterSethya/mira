@@ -7,7 +7,7 @@ import { Effect, Result } from "effect"
 import { ThumbnailService, ThumbnailServicePhotonLive } from "@/thumbnail/index.js"
 import { computeDimensions } from "@/thumbnail/photon.js"
 
-function crc32(buf: Uint8Array): number {
+function crc32(buf: Uint8Array) {
   let crc = 0xFFFFFFFF
   for (let i = 0; i < buf.length; i++) {
     crc ^= buf[i]
@@ -18,11 +18,11 @@ function crc32(buf: Uint8Array): number {
   return (crc ^ 0xFFFFFFFF) >>> 0
 }
 
-function toBytes(n: number): Uint8Array {
+function toBytes(n: number) {
   return new Uint8Array([(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF])
 }
 
-function makePng(width: number, height: number, fillR: number, fillG: number, fillB: number): Uint8Array {
+function makePng(width: number, height: number, fillR: number, fillG: number, fillB: number) {
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
 
   const ihdrData = new Uint8Array(13)
@@ -74,7 +74,7 @@ function makePng(width: number, height: number, fillR: number, fillG: number, fi
   return result
 }
 
-function makeJpeg(width: number, height: number): Uint8Array {
+function makeJpeg(width: number, height: number) {
   const png = makePng(width, height, 0, 128, 255)
   const img = PhotonImage.new_from_byteslice(png)
   const jpeg = img.get_bytes_jpeg(85)
@@ -82,7 +82,7 @@ function makeJpeg(width: number, height: number): Uint8Array {
   return jpeg
 }
 
-function makeWebp(width: number, height: number): Uint8Array {
+function makeWebp(width: number, height: number) {
   const png = makePng(width, height, 255, 0, 0)
   const img = PhotonImage.new_from_byteslice(png)
   const webp = img.get_bytes_webp()
@@ -96,7 +96,7 @@ function makeSplitPng(
   splitX: number,
   leftR: number, leftG: number, leftB: number,
   rightR: number, rightG: number, rightB: number
-): Uint8Array {
+) {
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
 
   const ihdrData = new Uint8Array(13)
@@ -154,7 +154,7 @@ function makeRowSplitPng(
   splitY: number,
   topR: number, topG: number, topB: number,
   bottomR: number, bottomG: number, bottomB: number
-): Uint8Array {
+) {
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
 
   const ihdrData = new Uint8Array(13)

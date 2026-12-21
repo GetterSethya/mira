@@ -11,7 +11,7 @@ import { pgliteParsers } from "@/databases/pglite-int8.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { postgresDialect } from "@/dialect/dialect-postgres.js"
 
-const makePgliteBrowserDatabase = (config: PgliteBrowserConfig): BrowserMiraDatabase => {
+const makePgliteBrowserDatabase = (config: PgliteBrowserConfig) => {
   const dataDir = pgliteDataDir(config)
   const layer = Pglite.PgliteClient.layer({
     dataDir,
@@ -45,7 +45,7 @@ export const PgliteBrowserDatabase: ((
 ) => BrowserMiraDatabase) & {
   fromWorker(init: BrowserWorkerInit): BrowserMiraDatabase
 } = Object.assign(makePgliteBrowserDatabase, {
-  fromWorker: (init: BrowserWorkerInit): BrowserMiraDatabase => {
+  fromWorker: (init: BrowserWorkerInit) => {
     const kind = init.databaseKind
     if (kind === undefined) {
       if (init.locked === true) {

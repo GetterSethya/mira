@@ -73,12 +73,12 @@ type AppendState<A extends Entry> = {
   readonly maxAttempts: number
 }
 
-const clampBatchSize = (value: number | undefined): number => {
+const clampBatchSize = (value: number | undefined) => {
   if (value === undefined || !Number.isFinite(value)) return 1
   return Math.max(1, Math.min(MAX_BATCH_SIZE, Math.trunc(value)))
 }
 
-const intervalMillis = (value: Duration.Input | undefined): number => {
+const intervalMillis = (value: Duration.Input | undefined) => {
   if (value === undefined) return 0
   const millis = Duration.toMillis(Duration.fromInputUnsafe(value))
   return Number.isFinite(millis) && millis > 0 ? millis : 0
@@ -89,7 +89,7 @@ const logLost = (label: string, count: number) =>
     if (count > 0) console.error(`[telemetry] lost ${count} ${label} row${count === 1 ? "" : "s"}`)
   })
 
-const describeError = (value: unknown, depth = 0): string => {
+const describeError = (value: unknown, depth = 0) => {
   if (depth > 4) return "..."
   if (typeof value === "string") return value
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
@@ -116,6 +116,7 @@ const describeError = (value: unknown, depth = 0): string => {
   return `{${parts.join(",")}}`
 }
 
+// @explicit-return -- generic retry helper's returned rows must stay typed
 const appendWithRetry = <A extends Entry>(
   rows: ReadonlyArray<A>,
   state: AppendState<A>
@@ -123,6 +124,7 @@ const appendWithRetry = <A extends Entry>(
   Effect.gen(function* () {
     const attempts = yield* Ref.make(0)
 
+    // @explicit-return -- recursive retry helper needs a concrete Effect type
     const run = (current: ReadonlyArray<A>, depth: number): Effect.Effect<ReadonlyArray<A>> =>
       Effect.gen(function* () {
         if (current.length === 0) return []
@@ -194,7 +196,7 @@ const makeLogEntry = (
   level: string,
   message: unknown,
   randomBytesSync: (size: number) => Uint8Array
-): TelemetryLogEntry => {
+) => {
   const created = date.toISOString()
   return {
     id: Base64Url.encode(randomBytesSync(16)),
@@ -222,7 +224,7 @@ const echoLog = (entry: TelemetryLogEntry, pretty: boolean) =>
 const toSpanEntry = (
   span: CompletedSpan,
   randomBytesSync: (size: number) => Uint8Array
-): TelemetrySpanEntry => {
+) => {
   const created = new Date().toISOString()
   const attributes: Record<string, string | number | boolean> = {}
   let usedChars = 0
@@ -307,7 +309,7 @@ const startConsumer = <A>(
     const flushBuffer = Effect.gen(function* () {
       const rows = yield* Ref.modify(
         buffer,
-        (current): readonly [ReadonlyArray<A>, ReadonlyArray<A>] => [current, []]
+        (current) => [current, []]
       )
       if (rows.length > 0) yield* safeProcess(rows)
     })

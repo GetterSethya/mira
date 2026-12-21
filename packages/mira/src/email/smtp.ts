@@ -156,6 +156,7 @@ export const SmtpEmail = (config: SmtpEmailConfig): MiraEmail => ({
         )
       }
 
+      // @explicit-return -- preserves the literal transport and enabled field types
       const describe = (): EmailDescription => ({
         enabled: true,
         transport: "smtp",

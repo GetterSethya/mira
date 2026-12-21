@@ -80,6 +80,7 @@ export const makePortRetryServerLayer = (
 
       type ServerContext = Context.Context<HttpServer.HttpServer | HttpPlatform.HttpPlatform | Etag.Generator>
 
+      // @explicit-return -- recursive retry helper needs a concrete Effect type
       const attempt = (
         candidate: number,
         remaining: number
@@ -88,7 +89,10 @@ export const makePortRetryServerLayer = (
           const scope = yield* Scope.make()
           return yield* Layer.buildWithScope(factory.makeLayer(candidate), scope).pipe(
             Effect.tap(() => Scope.addFinalizer(outerScope, Scope.close(scope, Exit.void))),
-            Effect.map((context): readonly [number, ServerContext] => [candidate, context]),
+            Effect.map(
+              // @explicit-return -- preserves the candidate/context tuple type
+              (context): readonly [number, ServerContext] => [candidate, context]
+            ),
             Effect.catchCause((cause) => {
               const error = serveErrorFromCause(cause)
               if (error === null) {

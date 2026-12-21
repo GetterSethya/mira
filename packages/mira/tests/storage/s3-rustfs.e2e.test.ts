@@ -117,7 +117,7 @@ const serveRouter = Effect.flatMap(
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
-function requireString(value: unknown, field: string): string {
+function requireString(value: unknown, field: string) {
   if (!isRecord(value)) throw new Error(`expected an object response, got ${typeof value}`)
   const candidate = value[field]
   if (typeof candidate !== "string") {

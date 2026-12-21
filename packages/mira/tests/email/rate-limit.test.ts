@@ -18,6 +18,7 @@ import {
 } from "@/rate-limit/index.js"
 import type { EmailRateLimitPolicies, RateLimitStoreShape } from "@/rate-limit/index.js"
 
+// @explicit-return -- Narrows literal fields to EmailServiceShape.
 const baseEmail = (onSend: () => void = () => {}): EmailServiceShape => ({
   enabled: true,
   send: () => {
@@ -40,7 +41,7 @@ const baseEmail = (onSend: () => void = () => {}): EmailServiceShape => ({
   })
 })
 
-const withLimits = (overrides: Partial<EmailRateLimitPolicies>): EmailRateLimitPolicies => ({
+const withLimits = (overrides: Partial<EmailRateLimitPolicies>) => ({
   ...defaultEmailRateLimitPolicies,
   ...overrides
 })

@@ -11,7 +11,7 @@ import {
   ThumbnailService
 } from "@/thumbnail/index.js"
 
-function crc32(buf: Uint8Array): number {
+function crc32(buf: Uint8Array) {
   let crc = 0xffffffff
   for (const byte of buf) {
     crc ^= byte
@@ -22,11 +22,11 @@ function crc32(buf: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-function toBytes(n: number): Uint8Array {
+function toBytes(n: number) {
   return new Uint8Array([(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff])
 }
 
-function makePng(width: number, height: number): Uint8Array {
+function makePng(width: number, height: number) {
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
   const ihdrData = new Uint8Array(13)
   ihdrData.set(toBytes(width), 0)
@@ -78,7 +78,7 @@ function makePng(width: number, height: number): Uint8Array {
   return result
 }
 
-function encodeWithPhoton(png: Uint8Array, format: "jpeg" | "webp"): Uint8Array {
+function encodeWithPhoton(png: Uint8Array, format: "jpeg" | "webp") {
   const image = PhotonImage.new_from_byteslice(png)
   try {
     return format === "jpeg" ? image.get_bytes_jpeg(85) : image.get_bytes_webp()

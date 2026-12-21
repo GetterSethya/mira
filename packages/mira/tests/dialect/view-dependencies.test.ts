@@ -122,7 +122,7 @@ describe("fromJoinReferences", () => {
   })
 })
 
-const view = (stored: string | null, desired: string | null): ViewShape => ({
+const view = (stored: string | null, desired: string | null) => ({
   stored: stored === null ? null : { query: stored },
   desired: desired === null ? null : { query: desired }
 })

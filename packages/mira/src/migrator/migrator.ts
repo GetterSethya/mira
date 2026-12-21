@@ -1,6 +1,5 @@
 import type { CollectionSchema } from "@gettersethya/mira-client"
 import { Cause, Context, Duration, Effect, Exit, Layer, Option, Ref, References, Schema } from "effect"
-import type { Scope } from "effect"
 import { SqlClient, SqlError } from "effect/sql"
 import type { Connection } from "effect/sql/SqlConnection"
 
@@ -77,7 +76,7 @@ function statementRetryBackoff(attempt: number) {
   return Math.min(2000, 200 * 2 ** (attempt - 1))
 }
 
-function sqlError(message: string): SqlError.SqlError {
+function sqlError(message: string) {
   return new SqlError.SqlError({ reason: new SqlError.UnknownError({ cause: undefined, message }) })
 }
 
@@ -90,8 +89,8 @@ function sqlError(message: string): SqlError.SqlError {
  * rejected, so a second statement cannot ride along. Every other statement
  * fails with an `SqlError` before reaching the driver.
  */
-function makeReadonlyQueryGuard(run: TranslatePlanContext["readonlyQuery"]): TranslatePlanContext["readonlyQuery"] {
-  return (statement) => {
+function makeReadonlyQueryGuard(run: TranslatePlanContext["readonlyQuery"]) {
+  return (statement: string) => {
     const trimmed = statement.trim()
     const firstToken = trimmed.split(/\s+/, 1)[0]?.toUpperCase() ?? ""
     if (firstToken !== "SELECT") {
@@ -168,7 +167,7 @@ const planOptionsFor = (dialect: MigrationDialect, options?: MigrateOptions) => 
 const auditTextShapeSafe = (
   dialect: MigrationDialect,
   ctx: TranslatePlanContext
-): Effect.Effect<ReadonlyArray<string>> =>
+) =>
   dialect.auditTextShape === undefined
     ? Effect.succeed([])
     : dialect
@@ -327,7 +326,7 @@ const LOCK_STEP_TIMEOUT = "2 seconds"
 const HEARTBEAT_QUERY_TIMEOUT = "10 seconds"
 const MAX_LOCK_CLEAR_ATTEMPTS = 8
 
-function describeError(error: unknown): string {
+function describeError(error: unknown) {
   if (isError(error)) return error.message
   const withMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))(error)
   if (Option.isSome(withMessage)) return withMessage.value.message
@@ -387,7 +386,7 @@ function isHeldByLock(
   executor: MigrationExecutor,
   lock: MigrationLock,
   name: string
-): Effect.Effect<boolean, MigrationLockError> {
+) {
   return executor.queryParameterized(lock.usedStatement(name)).pipe(
     Effect.map((rows) => isHeldByThisSession(rows[0]?.["held_by_me"])),
     Effect.mapError(
@@ -400,14 +399,14 @@ function isHeldByLock(
 }
 
 /** Never fails; an unreadable state is treated as still held unless the session is gone. */
-function isHeldByLockSafe(executor: MigrationExecutor, lock: MigrationLock, name: string): Effect.Effect<boolean> {
+function isHeldByLockSafe(executor: MigrationExecutor, lock: MigrationLock, name: string) {
   return Effect.exit(isHeldByLock(executor, lock, name)).pipe(
     Effect.map((exit) => (Exit.isSuccess(exit) ? exit.value : !isSessionLoss(exit.cause)))
   )
 }
 
 /** Reads the holder connection id for diagnostics; errors are ignored. */
-function holderId(executor: MigrationExecutor, lock: MigrationLock, name: string): Effect.Effect<string | undefined> {
+function holderId(executor: MigrationExecutor, lock: MigrationLock, name: string) {
   return executor.queryParameterized(lock.holderStatement(name)).pipe(
     Effect.map((rows) => {
       const value = rows[0]?.["holder"]
@@ -537,7 +536,7 @@ type LockHandle = {
 function resolveTimeoutSeconds(
   lock: MigrationLock,
   options: MigrateOptions | undefined
-): Effect.Effect<number, MigrationLockError> {
+) {
   const resolved = resolveLockTimeoutSeconds(options?.migrationLockTimeoutSeconds, lock.defaultTimeoutSeconds)
   if ("detail" in resolved) {
     return Effect.fail(new MigrationLockError({ detail: resolved.detail }))
@@ -550,7 +549,7 @@ function startLockHeartbeat(
   intervalSeconds: number,
   stop: Ref.Ref<boolean>,
   lost: Ref.Ref<boolean>
-): Effect.Effect<void> {
+) {
   return Effect.gen(function* () {
     while (true) {
       yield* Effect.sleep(Duration.seconds(intervalSeconds))
@@ -573,7 +572,7 @@ function startLockHeartbeat(
 function prepareLockHandle(
   lock: MigrationLock,
   ddlExecutor: MigrationExecutor
-): Effect.Effect<LockHandle, MigrationError, Scope.Scope> {
+) {
   return Effect.gen(function* () {
     let dedicated: LockConnection | undefined
     if (lock.openConnection !== undefined) {
@@ -614,13 +613,13 @@ function startHeartbeatFor(handle: LockHandle, lock: MigrationLock) {
   )
 }
 
-function lockLost(name: string, where: string): MigrationLockError {
+function lockLost(name: string, where: string) {
   return new MigrationLockError({
     detail: `Migration lock '${name}' was lost ${where}; the plan is not recorded.`
   })
 }
 
-function assertLockHeld(handle: LockHandle, lock: MigrationLock, where: string): Effect.Effect<void, MigrationError> {
+function assertLockHeld(handle: LockHandle, lock: MigrationLock, where: string) {
   return Effect.gen(function* () {
     const lost = yield* Ref.get(handle.lockLost)
     if (lost) return yield* lockLost(handle.name, where)
@@ -715,6 +714,7 @@ function readStoredSchemasIfPresent(executor: MigrationExecutor, dialect: Migrat
   })
 }
 
+// @explicit-return -- contextual parameter types for MigrationExecutor methods
 const transactionalExecutor = (sql: SqlClient.SqlClient): MigrationExecutor => ({
   run: (statement) => sql.unsafe(statement).pipe(Effect.asVoid),
   runParameterized: (statement) => sql.unsafe(statement.sql, [...statement.params]).pipe(Effect.asVoid),
@@ -722,6 +722,7 @@ const transactionalExecutor = (sql: SqlClient.SqlClient): MigrationExecutor => (
   queryParameterized: (statement) => sql.unsafe<Record<string, unknown>>(statement.sql, [...statement.params])
 })
 
+// @explicit-return -- contextual parameter types for MigrationExecutor methods
 const connectionExecutor = (conn: Connection): MigrationExecutor => ({
   run: (statement) => conn.executeUnprepared(statement, [], undefined).pipe(Effect.asVoid),
   runParameterized: (statement) =>
@@ -733,7 +734,7 @@ const connectionExecutor = (conn: Connection): MigrationExecutor => ({
 const makeRunner = (
   executor: MigrationExecutor,
   model: Extract<MigrationModel, { kind: "statement" }>
-): MigrationRunner => ({
+) => ({
   ...executor,
   begin: () => executor.run(model.transaction.beginSql),
   commit: () => executor.run(model.transaction.commitSql),
@@ -1052,7 +1053,7 @@ function migrateStatement(
             break
           }
 
-          const check = (statementIndex: number): Effect.Effect<void, MigrationError> =>
+          const check = (statementIndex: number) =>
             handle === undefined || lockConfig === undefined
               ? Effect.void
               : assertLockHeld(handle, lockConfig, `before statement ${statementIndex}; the plan is not recorded`)
@@ -1231,7 +1232,7 @@ function withStatementPreview<A>(
   dialect: MigrationDialect,
   operation: "plan" | "status",
   body: (executor: MigrationExecutor) => Effect.Effect<A, MigrationError>
-): Effect.Effect<A, MigrationError> {
+) {
   const model = dialect.migrationModel
   if (model.kind !== "statement") {
     return Effect.fail(

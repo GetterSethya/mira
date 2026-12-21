@@ -114,7 +114,7 @@ export const makeRepositoryLayer = Layer.mergeAll(
  * Render a cursor parameter as the text `BigInt` accepts. Cursor params are
  * scalar driver values; anything else is a harness bug.
  */
-const cursorText = (value: unknown): string => {
+const cursorText = (value: unknown) => {
   switch (typeof value) {
     case "string":
     case "number":

@@ -62,7 +62,7 @@ export const SqliteWasmDatabase: ((
 ) => BrowserMiraDatabase) & {
   fromWorker(init: BrowserWorkerInit): BrowserMiraDatabase
 } = Object.assign(
-  (config: SqliteWasmDatabaseConfig): BrowserMiraDatabase => {
+  (config: SqliteWasmDatabaseConfig) => {
     const clientLayer =
       config.mode === "memory"
         ? SqliteClient.layerMemory({}).pipe(Layer.orDie)
@@ -82,7 +82,7 @@ export const SqliteWasmDatabase: ((
     }
   },
   {
-    fromWorker: (init: BrowserWorkerInit): BrowserMiraDatabase => {
+    fromWorker: (init: BrowserWorkerInit) => {
       const kind = init.databaseKind
       if (
         kind !== undefined &&

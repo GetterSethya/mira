@@ -80,9 +80,9 @@ const fakeEmail: EmailServiceShape = {
   })
 }
 
-const low = (policy: RateLimitPolicy, limit: number): RateLimitPolicy => ({ ...policy, limit })
+const low = (policy: RateLimitPolicy, limit: number) => ({ ...policy, limit })
 
-const withLimits = (overrides: Partial<EmailRateLimitPolicies>): EmailRateLimitPolicies => ({
+const withLimits = (overrides: Partial<EmailRateLimitPolicies>) => ({
   ...defaultEmailRateLimitPolicies,
   requestRecoveryIp: low(defaultEmailRateLimitPolicies.requestRecoveryIp, 10_000),
   requestLoginIp: low(defaultEmailRateLimitPolicies.requestLoginIp, 10_000),

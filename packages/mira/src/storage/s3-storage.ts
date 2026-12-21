@@ -219,6 +219,7 @@ export const makeFileStorageFromFiles = (
         const downloaded = yield* files.download(key).pipe(
           Effect.catchTag(
             "FilesError",
+            // @explicit-return -- unifies both failure tags in the catchTag callback
             (error): Effect.Effect<never, FileStorageError | FileStorageNotFound> =>
               error.reason._tag === "NotFound"
                 ? Effect.fail(new FileStorageNotFound({ key }))

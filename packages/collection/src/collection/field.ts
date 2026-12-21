@@ -32,9 +32,9 @@ type BaseFieldOptions = {
 
 // Generic over D so the caller's specific field type (kind literal, required literal, etc.) is preserved.
 // Object.assign is used (not spread) because TypeScript infers the intersection type precisely.
-function withView<D extends FieldDef>(def: D): D & { view(): D & { viewOnly: true } } {
+function withView<D extends FieldDef>(def: D) {
   const viewOnlyPatch: { viewOnly: true } = { viewOnly: true }
-  function view(): D & { viewOnly: true } {
+  function view() {
     return Object.assign({}, def, viewOnlyPatch)
   }
   return Object.assign({}, def, { view })
@@ -49,7 +49,7 @@ function addRelationTarget<C extends AnyCollectionDef>(
 function makeField<K extends FieldKind, O extends BaseFieldOptions>(
   kind: K,
   opts?: O
-): FieldDef & { kind: K } & O & { view(): FieldDef & { kind: K } & O & { viewOnly: true } } {
+) {
   const def: FieldDef & { kind: K } & O = Object.assign({ _tag: "FieldDef" as const, kind }, opts)
   return withView(def)
 }

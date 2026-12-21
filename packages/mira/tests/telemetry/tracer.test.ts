@@ -7,7 +7,7 @@ import { expect } from "vitest"
 import type { CompletedSpan } from "@/telemetry/tracer.js"
 import { formatPrettySpan, makeConsoleTracer } from "@/telemetry/tracer.js"
 
-function tracerLayer(queue: Queue.Queue<CompletedSpan>): Layer.Layer<never> {
+function tracerLayer(queue: Queue.Queue<CompletedSpan>) {
   return Layer.succeed(Tracer.Tracer, makeConsoleTracer(queue, (size) => randomBytes(size)))
 }
 

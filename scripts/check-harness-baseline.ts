@@ -23,31 +23,31 @@ interface TestRecord {
 const testCallNames = new Set(["it", "test"])
 const testModifiers = new Set(["effect", "live"])
 
-const isTestCall = (node: ts.CallExpression): boolean => {
+const isTestCall = (node: ts.CallExpression) => {
   if (ts.isIdentifier(node.expression)) return testCallNames.has(node.expression.text)
   if (!ts.isPropertyAccessExpression(node.expression)) return false
   if (!ts.isIdentifier(node.expression.expression)) return false
   return testCallNames.has(node.expression.expression.text) && testModifiers.has(node.expression.name.text)
 }
 
-const titleOf = (node: ts.CallExpression): string | undefined => {
+const titleOf = (node: ts.CallExpression) => {
   const first = node.arguments[0]
   if (first === undefined) return undefined
   if (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first)) return first.text
   return undefined
 }
 
-const collect = (file: string, source: string): ReadonlyArray<TestRecord> => {
+const collect = (file: string, source: string) => {
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS)
   const records: Array<TestRecord> = []
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && isTestCall(node)) {
       const title = titleOf(node)
       const body = node.arguments[1]
       if (title !== undefined && body !== undefined) {
         const assertions: Array<string> = []
-        const walkBody = (child: ts.Node): void => {
+        const walkBody = (child: ts.Node) => {
           if (ts.isCallExpression(child) && ts.isIdentifier(child.expression) && child.expression.text === "expect") {
             const first = child.arguments[0]
             assertions.push(first === undefined ? "" : first.getText(sourceFile).replaceAll(/\s+/g, " ").trim())

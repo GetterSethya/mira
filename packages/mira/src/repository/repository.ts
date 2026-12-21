@@ -57,7 +57,7 @@ export class Repository extends Context.Service<
   }
 >()("Repository") {}
 
-function reshapeExpand(row: RepoRecord, expand?: ReadonlyArray<ExpandDef>): RepoRecord {
+function reshapeExpand(row: RepoRecord, expand?: ReadonlyArray<ExpandDef>) {
   if (!expand || expand.length === 0) return row
   const expandObj: Record<string, RepoRecord> = {}
   for (const item of expand) {
@@ -222,7 +222,7 @@ export const RepositoryLive = Layer.effect(
           withSpanWhenEnabled("repository.list", { kind: "client", attributes: { table } }, { captureStackTrace: false })
         ),
 
-      delete: (table: string, id: string): Effect.Effect<Option.Option<void>, SqlError.SqlError> =>
+      delete: (table: string, id: string) =>
         Effect.gen(function* () {
           const exists = renderExists(quote, table, id)
           const check = yield* run<Record<string, unknown>>(exists.sql, exists.params)

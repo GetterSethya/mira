@@ -12,7 +12,7 @@ import {
 
 const goodUrl = Redacted.make("mysql://mira:secret@127.0.0.1:3306/mira")
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined

@@ -8,9 +8,8 @@ import type { RepoRecord, SortOrder } from "@/repository/types.js"
 import { withSpanWhenEnabled } from "@/telemetry/span.js"
 
 import { HookService } from "./hook-service.js"
-import type { AuthContext } from "./types.js"
 
-function toAuth(auth: { collection: string; record: RepoRecord } | undefined): AuthContext | undefined {
+function toAuth(auth: { collection: string; record: RepoRecord } | undefined) {
   if (auth === undefined) return undefined
   return { collection: auth.collection, record: auth.record }
 }

@@ -1,6 +1,6 @@
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Result, Stream, type Path, type Scope } from "effect"
+import { Effect, FileSystem, Layer, Result, Stream, type Path } from "effect"
 
 import { NodeCryptoLayer } from "@/crypto/node.js"
 import { FileStorage, makeFileStorageLayer } from "@/storage/storage.js"
@@ -9,7 +9,7 @@ const nodePlatformLayer = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, N
 
 function withTempDir<A, E>(
   body: (storageLayer: Layer.Layer<FileStorage, never, FileSystem.FileSystem | Path.Path>) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>
-): Effect.Effect<A, E, Scope.Scope> {
+) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const dir = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie)
@@ -18,11 +18,11 @@ function withTempDir<A, E>(
   }).pipe(Effect.provide(nodePlatformLayer))
 }
 
-function bytes(...values: Array<number>): Uint8Array {
+function bytes(...values: Array<number>) {
   return new Uint8Array(values)
 }
 
-function toStream(data: Uint8Array): Stream.Stream<Uint8Array, never> {
+function toStream(data: Uint8Array) {
   return Stream.fromArray([data])
 }
 

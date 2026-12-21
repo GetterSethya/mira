@@ -93,7 +93,7 @@ PostgreSQL on Node and Bun (`@effect/sql-pg`).
 ## Verification
 
 - Run: `pnpm --filter @gettersethya/mira test`
-- Bun smoke: `bun run packages/bun-e2e/src/smoke.ts`
+- Bun smoke: `bun run packages/mira/tests/bun/smoke.ts`
 - libSQL remote e2e: `docker run --rm -d --name mira-libsql-sqld -p 18080:8080 ghcr.io/tursodatabase/libsql-server:v0.24.33`, then `MIRA_LIBSQL_E2E=1 pnpm --filter @gettersethya/mira exec vitest run tests/databases/libsql-sqld.e2e.test.ts`
 - PostgreSQL e2e: `docker run --rm -d --name mira-pg-29 -e POSTGRES_PASSWORD=mira -e POSTGRES_DB=mira_test -p 55432:5432 postgres:17.12-alpine`, set `MIRA_TEST_POSTGRES_URL=postgres://postgres:mira@127.0.0.1:55432/mira_test`, then run the three `tests/databases/postgres*.e2e.test.ts` files plus `postgres-batch` and `postgres-shared` with `--no-file-parallelism`
 - Bun PostgreSQL smoke: `bun run packages/mira/tests/databases/postgres-bun.e2e.ts`

@@ -411,7 +411,7 @@ export const makeBrowserApp = (
 const assertSupportedCollections = (
   collections: ReadonlyArray<AnyCollectionDef>,
   auth: "off" | "bearer"
-): void => {
+) => {
   for (const collection of collections) {
     const name = collection.name.toLowerCase()
     if (RESERVED_COLLECTION_NAMES.has(name) || name.startsWith("_telemetry_")) {
@@ -455,7 +455,7 @@ const unsupportedTelemetry = () =>
       'Persisted telemetry is not enabled. Add .telemetry(browserSharedTelemetry()) to the builder.'
   })
 
-const collectionsHaveFileFields = (collections: ReadonlyArray<AnyCollectionDef>): boolean => {
+const collectionsHaveFileFields = (collections: ReadonlyArray<AnyCollectionDef>) => {
   for (const collection of collections) {
     for (const property of Object.values(collection.schema.properties)) {
       if (property["x-kind"] === "file") return true
@@ -465,7 +465,7 @@ const collectionsHaveFileFields = (collections: ReadonlyArray<AnyCollectionDef>)
 }
 
 /** The host exposes OPFS: a worker navigator with a `storage.getDirectory`. */
-const hasOpfsCapability = (): boolean => {
+const hasOpfsCapability = () => {
   const navigatorValue: unknown = Reflect.get(globalThis, "navigator")
   if (typeof navigatorValue !== "object" || navigatorValue === null) return false
   const storage: unknown = Reflect.get(navigatorValue, "storage")

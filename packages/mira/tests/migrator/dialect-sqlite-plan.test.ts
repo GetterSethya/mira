@@ -25,7 +25,7 @@ const title: ColumnDef = { name: "title", type: "text", nullable: false }
 const category: ColumnDef = { name: "category", type: "text", nullable: false }
 const categoryNullable: ColumnDef = { name: "category", type: "text", nullable: true }
 
-const shape = (columns: Array<ColumnDef>, indexes: TableShape["indexes"] = []): TableShape => ({
+const shape = (columns: Array<ColumnDef>, indexes: TableShape["indexes"] = []) => ({
   columns,
   indexes
 })
@@ -34,7 +34,7 @@ const context = (
   stored: TableShape | null,
   desired: TableShape,
   rows: ReadonlyArray<Record<string, unknown>> = []
-): TranslatePlanContext => ({
+) => ({
   tables: new Map([["todos", { stored, desired }]]),
   views: new Map(),
   readonlyQuery: () => Effect.succeed(rows)
@@ -44,7 +44,7 @@ const planContext = (
   tables: ReadonlyMap<string, TableShapes>,
   views: ReadonlyMap<string, ViewShape> = new Map(),
   rows: ReadonlyArray<Record<string, unknown>> = []
-): TranslatePlanContext => ({
+) => ({
   tables,
   views,
   readonlyQuery: () => Effect.succeed(rows)
@@ -52,14 +52,14 @@ const planContext = (
 
 const viewsOf = (
   entries: ReadonlyArray<readonly [string, ViewShape]>
-): ReadonlyMap<string, ViewShape> => new Map(entries)
+) => new Map(entries)
 
 const catalogRow = (
   name: string,
   sql: string | null,
   tblName: string,
   type: string
-): Record<string, unknown> => ({ name, sql, tbl_name: tblName, type })
+) => ({ name, sql, tbl_name: tblName, type })
 
 /** A render that was expected to fail preflight but succeeded. */
 class PreflightSucceededError extends Data.TaggedError("PreflightSucceededError")<{

@@ -47,7 +47,7 @@ type AnyRuleBuilder<F extends FieldsMap> =
 
 type AnyRuleCallback<F extends FieldsMap> = (R: AnyRuleBuilder<F>) => RuleMapResult
 
-function collectRuleMap(result: RuleMapResult): RuleMap {
+function collectRuleMap(result: RuleMapResult) {
   const map: RuleMap = {}
   if (result.list !== undefined) map.list = result.list
   if (result.view !== undefined) map.view = result.view
@@ -58,10 +58,10 @@ function collectRuleMap(result: RuleMapResult): RuleMap {
   return map
 }
 
-function makeAnyRuleBuilder<F extends FieldsMap>(collectionName: string): AnyRuleBuilder<F> {
+function makeAnyRuleBuilder<F extends FieldsMap>(collectionName: string) {
   return {
     ...makeRuleBuilder<F & AuthSystemFieldDefs>(),
-    selfId(): FieldOperand<string, string> {
+    selfId() {
       return toChainable<string, string>({ kind: "authId", collection: collectionName })
     }
   }

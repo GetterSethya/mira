@@ -115,7 +115,7 @@ const app = (url: string, dedicatedUrl?: string) => {
 const withEngine = <A, E, R>(
   url: string,
   body: (url: string, dedicatedUrl: string) => Effect.Effect<A, E, R>
-): Effect.Effect<A, E, R> =>
+) =>
   Effect.scoped(
     Effect.acquireRelease(
       Effect.sync(() => `mira_e2e_telemetry_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),

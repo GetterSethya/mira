@@ -236,7 +236,7 @@ function isStringArray(value: unknown): value is Array<string> {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string")
 }
 
-function recordsOf(body: unknown): ReadonlyArray<JsonObject> {
+function recordsOf(body: unknown) {
   if (!isJsonObject(body)) return []
   const records: unknown = body["records"]
   if (!Array.isArray(records)) return []

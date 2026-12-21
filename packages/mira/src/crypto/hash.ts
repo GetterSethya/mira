@@ -40,14 +40,14 @@ type BunCryptoHasherConstructor = new (
 const isCryptoHasherConstructor = (value: unknown): value is BunCryptoHasherConstructor =>
   typeof value === "function"
 
-const bunCryptoHasher = (): BunCryptoHasherConstructor | undefined => {
+const bunCryptoHasher = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return undefined
   const CryptoHasher: unknown = Reflect.get(bun, "CryptoHasher")
   return isCryptoHasherConstructor(CryptoHasher) ? CryptoHasher : undefined
 }
 
-const nativeDigest = (key: string | undefined, value: string): Uint8Array => {
+const nativeDigest = (key: string | undefined, value: string) => {
   const Hasher = bunCryptoHasher()
   if (Hasher === undefined) throw new Error("Bun.CryptoHasher is unavailable")
   const hasher = key === undefined ? new Hasher("sha256") : new Hasher("sha256", key)
@@ -60,7 +60,7 @@ const sha256Failure = (error: unknown) =>
 const hmacFailure = (error: unknown) =>
   new CryptoHashError({ message: `HMAC-SHA-256 failed: ${String(error)}` })
 
-const sha256Digest = (value: string): Effect.Effect<Uint8Array, CryptoHashError> => {
+const sha256Digest = (value: string) => {
   if (bunCryptoHasher() !== undefined) {
     return Effect.try({
       try: () => nativeDigest(undefined, value),
@@ -76,7 +76,7 @@ const sha256Digest = (value: string): Effect.Effect<Uint8Array, CryptoHashError>
 const hmacSha256Digest = (
   secret: string,
   value: string
-): Effect.Effect<Uint8Array, CryptoHashError> => {
+) => {
   if (bunCryptoHasher() !== undefined) {
     return Effect.try({
       try: () => nativeDigest(secret, value),

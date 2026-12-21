@@ -150,7 +150,7 @@ const asText = (value: unknown) => {
   return ""
 }
 
-const castCompare = (field: Field, left: unknown, right: unknown): number | null => {
+const castCompare = (field: Field, left: unknown, right: unknown) => {
   if (left === null || right === null) return null
   switch (field) {
     case "s":
@@ -169,7 +169,7 @@ const castCompare = (field: Field, left: unknown, right: unknown): number | null
   }
 }
 
-const fieldValueOf = (row: Row, field: Field): string | number | null => {
+const fieldValueOf = (row: Row, field: Field) => {
   switch (field) {
     case "s":
       return row.s
@@ -182,6 +182,7 @@ const fieldValueOf = (row: Row, field: Field): string | number | null => {
   }
 }
 
+// @explicit-return -- Recursive tree evaluation needs the return type to break inference.
 const evalNode = (node: FilterNode, row: Row): boolean | null => {
   switch (node.op) {
     case "and": {
@@ -249,6 +250,7 @@ const selectedIds = (history: History) => {
   return ids
 }
 
+// @explicit-return -- Branches return different arbitrary specializations; widen to a single arbitrary.
 const valueFor = (field: Field): fc.Arbitrary<unknown> => {
   switch (field) {
     case "s":
@@ -274,7 +276,7 @@ const valueFor = (field: Field): fc.Arbitrary<unknown> => {
   }
 }
 
-const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
+const leafFor = (field: Field) => {
   const value = valueFor(field)
   const comparison = fc.record({
     op: fc.constantFrom(...COMPARISONS),
@@ -289,6 +291,7 @@ const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
   return fc.oneof(comparison, inList)
 }
 
+// @explicit-return -- Recursive arbitrary builder needs the return type to break inference.
 const nodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   const leaf = fc.oneof(...FIELDS.map(leafFor))
   if (depth <= 0) return leaf
@@ -322,6 +325,7 @@ const historyArb: fc.Arbitrary<History> = fc.record({
   node: nodeArb(2)
 })
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasCrossType = (
   node: FilterNode,
   field: Field,
@@ -474,37 +478,37 @@ oracleProperty({
       {
         name: "compiled",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: eqOne })
+        build: () => ({ rows: [], node: eqOne })
       },
       {
         name: "rows",
         enters: ["rows"],
-        build: (): History => ({ rows: [rowOne], node: eqOne })
+        build: () => ({ rows: [rowOne], node: eqOne })
       },
       {
         name: "text-cast",
         enters: ["text-cast", "rows"],
-        build: (): History => ({ rows: textRows, node: textCast })
+        build: () => ({ rows: textRows, node: textCast })
       },
       {
         name: "text-cast-in",
         enters: ["text-cast", "rows"],
-        build: (): History => ({ rows: textRows, node: textCastIn })
+        build: () => ({ rows: textRows, node: textCastIn })
       },
       {
         name: "integer-cast",
         enters: ["integer-cast", "rows"],
-        build: (): History => ({ rows: integerRows, node: integerCast })
+        build: () => ({ rows: integerRows, node: integerCast })
       },
       {
         name: "number-cast",
         enters: ["number-cast", "rows"],
-        build: (): History => ({ rows: numberRows, node: numberCast })
+        build: () => ({ rows: numberRows, node: numberCast })
       },
       {
         name: "boolean-cast",
         enters: ["boolean-cast", "rows"],
-        build: (): History => ({ rows: booleanRows, node: booleanCast })
+        build: () => ({ rows: booleanRows, node: booleanCast })
       }
     ]
   },

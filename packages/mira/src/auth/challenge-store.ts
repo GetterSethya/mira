@@ -178,7 +178,7 @@ interface ChallengeRow {
   readonly new_email: string | null
 }
 
-const toRecord = (row: ChallengeRow): ChallengeRecord => ({
+const toRecord = (row: ChallengeRow) => ({
   id: row.id,
   collection: row.collection,
   userId: row.user_id,

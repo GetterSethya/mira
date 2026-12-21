@@ -29,13 +29,13 @@ function isRecord(value: unknown): value is RepoRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function normalizeSeqIdField(value: unknown): unknown {
+function normalizeSeqIdField(value: unknown) {
   if (typeof value !== "bigint") return value
   const cursor = cursorFromSeqId(value)
   return cursor === null ? value : cursor
 }
 
-function normalizeExpand(expand: RepoRecord): RepoRecord {
+function normalizeExpand(expand: RepoRecord) {
   let out: RepoRecord | undefined
   for (const [key, value] of Object.entries(expand)) {
     if (!isRecord(value)) continue
@@ -66,7 +66,7 @@ export function normalizeSeqId(record: RepoRecord): RepoRecord {
   return out
 }
 
-function coerceInteger(value: unknown): unknown {
+function coerceInteger(value: unknown) {
   if (typeof value === "bigint") {
     const number = Number(value)
     return Number.isSafeInteger(number) ? number : value.toString()
@@ -78,7 +78,7 @@ function coerceInteger(value: unknown): unknown {
   return value
 }
 
-function coerceNumber(value: unknown): unknown {
+function coerceNumber(value: unknown) {
   if (typeof value === "bigint") {
     const number = Number(value)
     return Number.isFinite(number) ? number : value
@@ -90,14 +90,14 @@ function coerceNumber(value: unknown): unknown {
   return value
 }
 
-function coerceBoolean(value: unknown): unknown {
+function coerceBoolean(value: unknown) {
   if (typeof value === "boolean") return value
   if (value === 0 || value === 1) return value === 1
   if (typeof value === "bigint" && (value === 0n || value === 1n)) return value === 1n
   return value
 }
 
-function decodeViewField(value: unknown, prop: SchemaProperty): unknown {
+function decodeViewField(value: unknown, prop: SchemaProperty) {
   if (prop["x-kind"] === "json") {
     return typeof value === "string" ? value : encodeJson(value)
   }
@@ -200,7 +200,7 @@ export function makeListRowMapper(
   const view = colSchema["x-collection-kind"] === "view"
   const boolKeys = storesBooleanAsInteger ? booleanKeys(colSchema) : undefined
 
-  return (record: RepoRecord): RepoRecord => {
+  return (record: RepoRecord) => {
     const source = view ? decodeViewRow(record, colSchema) : normalizesBigintSeqId ? normalizeSeqId(record) : record
     const out: RepoRecord = {}
     for (const key of Object.keys(source)) {
@@ -238,7 +238,7 @@ export function makeProjectedListRowMapper(
         storesBooleanAsInteger && colSchema.properties[key]?.type === "boolean"
     }))
 
-  return (record: RepoRecord): RepoRecord => {
+  return (record: RepoRecord) => {
     const source = view ? decodeViewRow(record, colSchema) : normalizesBigintSeqId ? normalizeSeqId(record) : record
     const out: RepoRecord = {}
     for (const entry of keys) {

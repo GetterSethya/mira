@@ -22,6 +22,30 @@ const isInferableReturnType = (type) =>
   type !== undefined &&
   (PRIMITIVE_RETURN_TYPES.has(type.type) || isPromiseReturnType(type))
 
+const EXPORT_CONTAINER_TYPES = new Set([
+  "ClassBody",
+  "ClassDeclaration",
+  "ClassExpression",
+  "MethodDefinition",
+  "ObjectExpression",
+  "Property",
+  "VariableDeclaration",
+  "VariableDeclarator"
+])
+
+const isExported = (node) => {
+  let current = node
+  while (current.parent !== null && current.parent !== undefined) {
+    const parent = current.parent
+    if (parent.type === "ExportNamedDeclaration" || parent.type === "ExportDefaultDeclaration") {
+      return true
+    }
+    if (!EXPORT_CONTAINER_TYPES.has(parent.type)) return false
+    current = parent
+  }
+  return false
+}
+
 const BANNED_COMMENTS = new Set([
   "call",
   "calculate",
@@ -73,38 +97,57 @@ const DIRECTIVE_COMMENT =
   /^(?:#(?:end)?region|@explicit-return|@ts-|c8 |eslint-|istanbul|oxlint-|prettier-|v8 )/i
 
 const EXPLICIT_RETURN_ESCAPE = /@(?:allow-)?explicit-return\b/
+const INTERNAL_MARKER = /@internal\b/
 
-const isExported = (node) => {
+const commentTargets = (node) => {
+  const targets = [node]
   const parent = node.parent
-  if (parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration") {
-    return true
+  if (parent?.type === "Property") {
+    targets.push(parent)
+  } else if (parent?.type === "ReturnStatement") {
+    targets.push(parent)
+  } else if (parent?.type === "VariableDeclarator") {
+    targets.push(parent)
+    if (parent.parent?.type === "VariableDeclaration") {
+      targets.push(parent.parent)
+      if (
+        parent.parent.parent?.type === "ExportNamedDeclaration" ||
+        parent.parent.parent?.type === "ExportDefaultDeclaration"
+      ) {
+        targets.push(parent.parent.parent)
+      }
+    }
+  } else if (
+    parent?.type === "ExportNamedDeclaration" ||
+    parent?.type === "ExportDefaultDeclaration"
+  ) {
+    targets.push(parent)
   }
-  if (parent?.type === "VariableDeclarator") {
-    const declaration = parent.parent
-    return (
-      declaration?.type === "VariableDeclaration" &&
-      (declaration.parent?.type === "ExportNamedDeclaration" ||
-        declaration.parent?.type === "ExportDefaultDeclaration")
-    )
-  }
-  return false
+  return targets.filter((target) => target !== null && target !== undefined)
 }
 
-const hasExplicitReturnEscape = (context, node) => {
-  const targets = [node]
-  if (node.parent?.type === "VariableDeclarator") {
-    targets.push(node.parent, node.parent.parent)
+const hasDirective = (context, node, directive) =>
+  commentTargets(node).some((target) =>
+    context.sourceCode
+      .getCommentsBefore(target)
+      .some((comment) => directive.test(comment.value))
+  )
+
+const hasExplicitReturnEscape = (context, node) =>
+  hasDirective(context, node, EXPLICIT_RETURN_ESCAPE)
+
+const isFunctionNode = (node) =>
+  node?.type === "ArrowFunctionExpression" ||
+  node?.type === "FunctionDeclaration" ||
+  node?.type === "FunctionExpression"
+
+const hasInternalMarker = (context, node) => {
+  let current = node
+  while (current !== null && current !== undefined) {
+    if (isFunctionNode(current) && hasDirective(context, current, INTERNAL_MARKER)) return true
+    current = current.parent
   }
-  if (node.parent?.type === "Property") {
-    targets.push(node.parent)
-  }
-  return targets
-    .filter((target) => target !== null && target !== undefined)
-    .some((target) =>
-      context.sourceCode
-        .getCommentsBefore(target)
-        .some((comment) => EXPLICIT_RETURN_ESCAPE.test(comment.value))
-    )
+  return false
 }
 
 const noUnnecessaryReturnType = {
@@ -112,7 +155,7 @@ const noUnnecessaryReturnType = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer inferred return types unless an explicit annotation narrows a public API or union. Flags primitive and Promise annotations on internal functions whose body already makes the type obvious."
+        "Prefer inferred return types unless an explicit annotation narrows a public API or union. Flags every return type on private functions, and primitive or Promise annotations on exported functions whose body already makes the type obvious."
     },
     messages: {
       unnecessary:
@@ -122,15 +165,20 @@ const noUnnecessaryReturnType = {
   create(context) {
     const check = (node) => {
       if (node.returnType === null || node.body === null) return
-      if (isExported(node)) return
       if (hasExplicitReturnEscape(context, node)) return
 
       const type = node.returnType.typeAnnotation
-      if (!isInferableReturnType(type)) return
+      if (type.type === "TSTypePredicate") return
 
-      if (node.body.type === "BlockStatement") {
-        const statements = node.body.body
-        if (statements.length !== 1 || statements[0].type !== "ReturnStatement") return
+      const internal = hasInternalMarker(context, node)
+      const privateFunction = !isExported(node)
+      if (!internal && !privateFunction) {
+        if (!isInferableReturnType(type)) return
+
+        if (node.body.type === "BlockStatement") {
+          const statements = node.body.body
+          if (statements.length !== 1 || statements[0].type !== "ReturnStatement") return
+        }
       }
 
       context.report({ node: node.returnType, messageId: "unnecessary" })

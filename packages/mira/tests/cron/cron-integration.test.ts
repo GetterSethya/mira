@@ -17,7 +17,7 @@ class CronTestFailure extends Data.TaggedError("CronTestFailure")<{ readonly mes
 function makeLayer(builderDefs: ReadonlyArray<StubDef>, plugins: ReadonlyArray<MiraPlugin> = []) {
   const allDefs: ReadonlyArray<StubDef> = [
     ...builderDefs,
-    ...plugins.flatMap((p): ReadonlyArray<StubDef> => {
+    ...plugins.flatMap((p) => {
       const crons = p.crons
       return crons !== undefined ? crons : []
     })

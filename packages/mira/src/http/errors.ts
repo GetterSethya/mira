@@ -167,7 +167,7 @@ export const catchCollectionErrors = <A, R>(
 const withRetryAfter = (
   response: HttpServerResponse.HttpServerResponse,
   seconds: number
-): HttpServerResponse.HttpServerResponse =>
+) =>
   HttpServerResponse.setHeader(response, "Retry-After", String(Math.max(1, seconds)))
 
 /**

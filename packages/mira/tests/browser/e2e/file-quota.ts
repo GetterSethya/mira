@@ -25,7 +25,7 @@ const click = async (page: Page, name: string) => {
   await page.getByRole("button", { name }).click()
 }
 
-const readNumberField = (value: unknown, key: string): number | undefined => {
+const readNumberField = (value: unknown, key: string) => {
   if (typeof value !== "object" || value === null) return undefined
   const field: unknown = Reflect.get(value, key)
   return typeof field === "number" ? field : undefined

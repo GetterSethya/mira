@@ -3,12 +3,11 @@ import type { HttpClientRequest } from "effect/http"
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
 
-import type { ExecuteFn } from "@/client/handler.js"
 import { makeTelemetryClient } from "@/client/telemetry.js"
 
 import { respondWith } from "./respond.js"
 
-function captureUrls(urls: Array<string>): ExecuteFn {
+function captureUrls(urls: Array<string>) {
   return <T>(req: HttpClientRequest.HttpClientRequest) =>
     Effect.sync(() => {
       urls.push(req.url)

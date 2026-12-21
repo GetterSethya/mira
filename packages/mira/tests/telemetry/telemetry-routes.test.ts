@@ -72,7 +72,7 @@ function runMaintainRoute(url: string) {
 function getBody<A>(
   res: HttpServerResponse.HttpServerResponse,
   schema: Schema.ConstraintDecoder<A>
-): Effect.Effect<A, Schema.SchemaError, never> {
+) {
   // The route test intentionally decodes arbitrary response JSON; the runtime
   // graph is closed but the input is genuinely unknown.
   return Effect.promise(() => HttpServerResponse.toWeb(res).json()).pipe(

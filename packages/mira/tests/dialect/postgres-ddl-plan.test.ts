@@ -6,17 +6,17 @@ import type { ViewShape } from "@/dialect/dialect.js"
 import { postgresDdlSql } from "@/dialect/dialect-postgres.js"
 import type { MigrationStep } from "@/migrator/types.js"
 
-const live = (query: string | null): ViewShape => ({
+const live = (query: string | null) => ({
   stored: { query },
   desired: { query }
 })
 
-const storedOnly = (query: string | null): ViewShape => ({
+const storedOnly = (query: string | null) => ({
   stored: { query },
   desired: null
 })
 
-const desiredOnly = (query: string | null): ViewShape => ({
+const desiredOnly = (query: string | null) => ({
   stored: null,
   desired: { query }
 })

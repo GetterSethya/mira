@@ -266,7 +266,7 @@ const BASE = `http://localhost:${PORT}`
 let _passed = 0
 let _failed = 0
 
-async function test(name: string, fn: () => Promise<void>): Promise<void> {
+async function test(name: string, fn: () => Promise<void>) {
   try {
     await fn()
     _passed++
@@ -289,7 +289,7 @@ async function req(
   method: string,
   path: string,
   opts?: { body?: unknown; token?: string }
-): Promise<{ status: number; body: unknown }> {
+) {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (opts?.token) headers["Authorization"] = `Bearer ${opts.token}`
   const res = await fetch(`${BASE}${path}`, {
@@ -308,7 +308,7 @@ async function req(
 
 class ServerNotReadyError extends Data.TaggedError("ServerNotReadyError")<{ cause: unknown }> {}
 
-async function waitForServer(): Promise<void> {
+async function waitForServer() {
   await Effect.retry(
     Effect.tryPromise({
       try: async () => {
@@ -331,7 +331,7 @@ async function doLogin(email: string, password: string) {
   )(r.body)
 }
 
-async function runTests(): Promise<void> {
+async function runTests() {
   await waitForServer()
 
   const alice = await doLogin("alice@example.com", "alice123")

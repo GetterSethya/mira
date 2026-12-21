@@ -100,20 +100,6 @@ type History = {
   authEmail?: boolean
 }
 
-type SchemaView = {
-  propertyKeys: ReadonlyArray<string>
-  defaults: Record<string, { present: boolean; value: unknown }>
-  required: ReadonlyArray<string>
-  indexes: ReadonlyArray<{ fields: ReadonlyArray<string>; unique: boolean }>
-  kind: {
-    kind: CollectionKind
-    query: string | null
-    authKeys: ReadonlyArray<string>
-    viewOnlyKeys: ReadonlyArray<string>
-    emailIndexPosition: number
-  }
-}
-
 const ID: JsonSchemaProperty = { type: "string", "x-system": true, "x-generated": true }
 const SEQ_ID: JsonSchemaProperty = {
   type: "integer",
@@ -176,7 +162,7 @@ const isRenderableDefault = (spec: FieldSpec) => {
   }
 }
 
-const userProperty = (spec: FieldSpec, view: boolean): JsonSchemaProperty => {
+const userProperty = (spec: FieldSpec, view: boolean) => {
   const o = spec.opts
   const base: JsonSchemaProperty = (() => {
     switch (spec.kind) {
@@ -323,7 +309,7 @@ const kindView = (schema: CollectionSchema) => {
   }
 }
 
-const schemaView = (schema: CollectionSchema): SchemaView => ({
+const schemaView = (schema: CollectionSchema) => ({
   propertyKeys: Object.keys(schema.properties),
   defaults: defaultsOf(schema.properties),
   required: schema.required ?? [],
@@ -336,7 +322,7 @@ const observedAt = (
   checkpoint: string
 ) => trace.find((entry) => entry.checkpoint === checkpoint)?.value
 
-const cleanCommon = (spec: FieldSpec): Partial<FieldDef> => {
+const cleanCommon = (spec: FieldSpec) => {
   const o = spec.opts
   return {
     ...(o.rename === true ? { name: `col_${spec.key}` } : {}),
@@ -348,7 +334,7 @@ const cleanCommon = (spec: FieldSpec): Partial<FieldDef> => {
   }
 }
 
-const toFieldDef = (spec: FieldSpec): FieldDef => {
+const toFieldDef = (spec: FieldSpec) => {
   const o = spec.opts
   const base = { _tag: "FieldDef" as const, kind: spec.kind, ...cleanCommon(spec) }
   switch (spec.kind) {
@@ -400,7 +386,7 @@ const buildFields = (history: History) =>
     ])
   )
 
-const buildSchema = (history: History): CollectionSchema => {
+const buildSchema = (history: History) => {
   const fields = buildFields(history)
   const indexes = history.indexes.map((index) => ({ fields: [...index.fields], unique: index.unique }))
   if (history.kind === "view") {
@@ -438,7 +424,7 @@ const observeSchema = (
   }
 }
 
-const optsArbitrary = (allowIndexFlags: boolean): fc.Arbitrary<SpecOpts> =>
+const optsArbitrary = (allowIndexFlags: boolean) =>
   fc.record({
     rename: fc.option(fc.boolean(), { nil: undefined }),
     required: fc.option(fc.boolean(), { nil: undefined }),
@@ -472,7 +458,7 @@ const optsArbitrary = (allowIndexFlags: boolean): fc.Arbitrary<SpecOpts> =>
     protected: fc.option(fc.boolean(), { nil: undefined })
   })
 
-const fieldSpecArbitrary = (allowIndexFlags: boolean): fc.Arbitrary<FieldSpec> =>
+const fieldSpecArbitrary = (allowIndexFlags: boolean) =>
   fc.record({
     key: fc.constantFrom<FieldKey>("a", "b", "c", "d", "e"),
     kind: fc.constantFrom<FieldKind>(
@@ -518,7 +504,7 @@ const historyArbitrary: fc.Arbitrary<History> = fc.oneof(
   })
 )
 
-const opts = (partial: Partial<SpecOpts>): SpecOpts => ({
+const opts = (partial: Partial<SpecOpts>) => ({
   rename: undefined,
   required: undefined,
   unique: undefined,
@@ -537,6 +523,7 @@ const opts = (partial: Partial<SpecOpts>): SpecOpts => ({
   ...partial
 })
 
+// @explicit-return -- Literal kind widens to string without the annotation.
 const textSpec = (key: FieldKey, partial: Partial<SpecOpts>): FieldSpec => ({
   key,
   kind: "text",
@@ -616,10 +603,10 @@ oracleProperty({
     fixedSeeds: [20261204],
     states: ["base", "auth", "view"],
     constructed: [
-      { name: "base", enters: ["base"], build: (): History => indexHistory },
-      { name: "auth", enters: ["auth"], build: (): History => authHistory },
-      { name: "view", enters: ["view"], build: (): History => viewHistory },
-      { name: "seqId", enters: ["base"], build: (): History => seqIdHistory }
+      { name: "base", enters: ["base"], build: () => indexHistory },
+      { name: "auth", enters: ["auth"], build: () => authHistory },
+      { name: "view", enters: ["view"], build: () => viewHistory },
+      { name: "seqId", enters: ["base"], build: () => seqIdHistory }
     ]
   },
   reached: (history) => [history.kind],
@@ -665,12 +652,13 @@ oracleProperty({
       {
         name: "optional",
         enters: ["optional"],
+        // @explicit-return -- Literal kind widens to string without the annotation.
         build: (): History => ({ kind: "base", fields: [textSpec("a", { default: 0 })], indexes: [] })
       },
       {
         name: "required",
         enters: ["required"],
-        build: (): History => requiredHistory
+        build: () => requiredHistory
       }
     ]
   },
@@ -720,8 +708,8 @@ oracleProperty({
     fixedSeeds: [20261204],
     states: ["indexed", "auth-email"],
     constructed: [
-      { name: "indexed", enters: ["indexed"], build: (): History => indexHistory },
-      { name: "auth-email", enters: ["auth-email"], build: (): History => authHistory }
+      { name: "indexed", enters: ["indexed"], build: () => indexHistory },
+      { name: "auth-email", enters: ["auth-email"], build: () => authHistory }
     ]
   },
   reached: (history) => [
@@ -771,9 +759,10 @@ oracleProperty({
       {
         name: "emitted",
         enters: ["emitted"],
+        // @explicit-return -- Literal kind widens to string without the annotation.
         build: (): History => ({ kind: "base", fields: [textSpec("a", { default: "x" })], indexes: [] })
       },
-      { name: "dropped", enters: ["dropped"], build: (): History => invalidDefaultHistory }
+      { name: "dropped", enters: ["dropped"], build: () => invalidDefaultHistory }
     ]
   },
   reached: (history) => [
@@ -836,8 +825,8 @@ oracleProperty({
     fixedSeeds: [20261204],
     states: ["auth", "view"],
     constructed: [
-      { name: "auth", enters: ["auth"], build: (): History => authHistory },
-      { name: "view", enters: ["view"], build: (): History => viewHistory }
+      { name: "auth", enters: ["auth"], build: () => authHistory },
+      { name: "view", enters: ["view"], build: () => viewHistory }
     ]
   },
   reached: (history) => (history.kind === "base" ? [] : [history.kind]),

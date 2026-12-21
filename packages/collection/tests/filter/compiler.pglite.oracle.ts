@@ -143,7 +143,7 @@ const compareValues = (left: unknown, right: unknown) => {
   return 0
 }
 
-const fieldValueOf = (row: Row, field: string): string | number | boolean | null => {
+const fieldValueOf = (row: Row, field: string) => {
   switch (field) {
     case "n":
       return row.n
@@ -160,6 +160,7 @@ const fieldValueOf = (row: Row, field: string): string | number | boolean | null
   }
 }
 
+// @explicit-return -- Recursive tree evaluation needs the return type to break inference.
 const evalNode = (node: FilterNode, row: Row): boolean | null => {
   switch (node.op) {
     case "and": {
@@ -220,7 +221,7 @@ const selectedIds = (history: History) => {
   return ids
 }
 
-const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
+const leafFor = (field: Field) => {
   const value: fc.Arbitrary<unknown> =
     field === "s"
       ? fc.constantFrom(...TEXT_VALUES)
@@ -256,6 +257,7 @@ const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
   return fc.oneof(...leaves)
 }
 
+// @explicit-return -- Recursive arbitrary builder needs the return type to break inference.
 const nodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   const leaf = fc.oneof(...FIELDS.map(leafFor))
   if (depth <= 0) return leaf
@@ -410,27 +412,27 @@ oracleProperty({
       {
         name: "compiled",
         enters: ["compiled"],
-        build: (): History => ({ rows: [], node: eqOne })
+        build: () => ({ rows: [], node: eqOne })
       },
       {
         name: "rows",
         enters: ["rows"],
-        build: (): History => ({ rows: [rowOne], node: eqOne })
+        build: () => ({ rows: [rowOne], node: eqOne })
       },
       {
         name: "like",
         enters: ["like"],
-        build: (): History => ({ rows: [rowOne], node: likeS })
+        build: () => ({ rows: [rowOne], node: likeS })
       },
       {
         name: "empty-in",
         enters: ["empty-in"],
-        build: (): History => ({ rows: [rowOne], node: emptyIn })
+        build: () => ({ rows: [rowOne], node: emptyIn })
       },
       {
         name: "nested",
         enters: ["nested"],
-        build: (): History => ({ rows: [rowOne], node: nested })
+        build: () => ({ rows: [rowOne], node: nested })
       }
     ]
   },

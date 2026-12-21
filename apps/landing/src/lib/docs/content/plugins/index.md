@@ -17,7 +17,7 @@ Mira.builder()
   .serve()
 ```
 
-`MiraPlugin.define` returns a `MiraPlugin` tagged with `_tag: "MiraPlugin"`. Every hook property is optional. `MiraPlugin.fromLayer(layer)` wraps a plain requirement-free `Layer<never, never, never>` when you only need a service contribution, and `MiraPlugin.isMiraPlugin(value)` checks the tag.
+`MiraPlugin.define` returns a `MiraPlugin` tagged with `_tag: "MiraPlugin"`. Every hook property is optional. `MiraPlugin.fromLayer(layer)` wraps a plain infallible `Layer` whose requirements are satisfied by the app's plugin-layer services, and `MiraPlugin.isMiraPlugin(value)` checks the tag.
 
 Attach a plugin with `.extend(plugin)` after `build()`, and Mira runs its hooks around every matching collection operation. `extend()` returns the same app and does not call the guard, so pass a `MiraPlugin` rather than an arbitrary object.
 

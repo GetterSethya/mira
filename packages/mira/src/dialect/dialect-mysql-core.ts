@@ -12,7 +12,7 @@ export const MYSQL_MAX_IDENTIFIER_CODE_POINTS = 64
 
 export const mysqlQuoteIdentifier: Quote = (name) => `\`${name.replaceAll("`", "``")}\``
 
-const unknownToText = (value: unknown): string => {
+const unknownToText = (value: unknown) => {
   if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return Object.prototype.toString.call(value)
   return String(value)

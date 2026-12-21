@@ -15,7 +15,7 @@ export { SuperAdminDef } from "./collection.js"
 
 let _registerToken = ""
 
-export function getRegisterToken(): string {
+export function getRegisterToken() {
   return _registerToken
 }
 

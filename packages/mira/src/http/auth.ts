@@ -84,7 +84,7 @@ const signFileJwt = (payload: FileTokenPayload, secret: string) =>
     .setExpirationTime("5m")
     .sign(encodeSecret(secret))
 
-const decodeFileClaims = (payload: jose.JWTPayload): FileTokenPayload => {
+const decodeFileClaims = (payload: jose.JWTPayload) => {
   if (payload["typ"] !== "file") {
     throw new Error("Not a file token")
   }
@@ -97,7 +97,7 @@ const decodeFileClaims = (payload: jose.JWTPayload): FileTokenPayload => {
   return { sub, col, filecol }
 }
 
-const decodeSessionClaims = (payload: jose.JWTPayload): VerifiedJwt => {
+const decodeSessionClaims = (payload: jose.JWTPayload) => {
   if (payload["typ"] !== "session") {
     throw new Error("Not a session token")
   }
@@ -218,7 +218,7 @@ export const maybeRehashPassword = (
   })
 
 /** Constant-time string compare (both inputs are fixed-length HMAC outputs). */
-function constantTimeEqual(a: string, b: string): boolean {
+function constantTimeEqual(a: string, b: string) {
   if (a.length !== b.length) return false
   let diff = 0
   for (let i = 0; i < a.length; i++) {

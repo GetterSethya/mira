@@ -27,7 +27,6 @@ import {
 import { errorHasCode } from "./dialect.js"
 import type {
   MigrationModel,
-  ParameterizedStatement,
   StatementMigrationDialect,
   TranslatePlanContext,
   ViewShape
@@ -118,13 +117,13 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const showDefaultValue = (value: unknown) => encodeJson(value) ?? String(value)
 
-const unknownToText = (value: unknown): string => {
+const unknownToText = (value: unknown) => {
   if (isError(value)) return `${value.name}: ${value.message}`
   if (typeof value === "object" && value !== null) return encodeJson(value)
   return String(value)
 }
 
-const coerceNumber = (value: unknown): number | undefined => {
+const coerceNumber = (value: unknown) => {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined
   if (typeof value === "string" && value.trim() !== "") {
     const number = Number(value)
@@ -133,7 +132,7 @@ const coerceNumber = (value: unknown): number | undefined => {
   return undefined
 }
 
-const coerceBoolean = (value: unknown): boolean | undefined => {
+const coerceBoolean = (value: unknown) => {
   if (value === true || value === 1) return true
   if (value === false || value === 0) return false
   if (typeof value === "string") {
@@ -144,16 +143,12 @@ const coerceBoolean = (value: unknown): boolean | undefined => {
   return undefined
 }
 
-type DefaultRendering =
-  | { readonly ok: true; readonly value: string | undefined }
-  | { readonly ok: false; readonly reason: string }
-
 /**
  * The single default validator and renderer. Numbers are bare, booleans are
  * `TRUE`/`FALSE`, and text is parenthesized because MySQL rejects a bare
  * literal default on a `TEXT` column.
  */
-const renderDefault = (col: ColumnDef): DefaultRendering => {
+const renderDefault = (col: ColumnDef) => {
   const value = col.default
   if (value === undefined) return { ok: true, value: undefined }
   if (value === null) {
@@ -247,7 +242,7 @@ const normalizeTextDefault = (raw: string) => {
  * is not tagged as numeric. Both the desired default (through its rendered
  * literal) and the catalog `COLUMN_DEFAULT` run through here.
  */
-const normalizeDefault = (col: ColumnDef, raw: unknown): string => {
+const normalizeDefault = (col: ColumnDef, raw: unknown) => {
   if (raw === null || raw === undefined) return "null"
   if (typeof raw === "string" && raw.trim().toUpperCase() === "NULL") return "null"
 
@@ -400,7 +395,7 @@ const alterColumnStatements = (
   return statements
 }
 
-const translate = (step: MigrationStep): Array<string> => {
+const translate = (step: MigrationStep) => {
   switch (step.kind) {
     case "createTable":
       return [createTableSql(step.table, step.columns, [], "createTable")]
@@ -431,7 +426,7 @@ const translate = (step: MigrationStep): Array<string> => {
   }
 }
 
-const identifierIssue = (name: string): string | undefined => {
+const identifierIssue = (name: string) => {
   if (name.length === 0) return "identifier must not be empty"
   const length = codePointLength(name)
   if (length > MAX_IDENTIFIER_CODE_POINTS) {
@@ -440,7 +435,7 @@ const identifierIssue = (name: string): string | undefined => {
   return undefined
 }
 
-const firstIdentifierIssue = (names: ReadonlyArray<string>): string | undefined => {
+const firstIdentifierIssue = (names: ReadonlyArray<string>) => {
   for (const name of names) {
     const issue = identifierIssue(name)
     if (issue !== undefined) return issue
@@ -448,7 +443,7 @@ const firstIdentifierIssue = (names: ReadonlyArray<string>): string | undefined 
   return undefined
 }
 
-const firstDefaultIssue = (table: string, columns: ReadonlyArray<ColumnDef>): string | undefined => {
+const firstDefaultIssue = (table: string, columns: ReadonlyArray<ColumnDef>) => {
   for (const column of columns) {
     const rendered = renderDefault(column)
     if (!rendered.ok) {
@@ -478,7 +473,7 @@ const desiredColumnsFor = (
   ctx: TranslatePlanContext,
   stepColumns: ReadonlyMap<string, ReadonlyArray<ColumnDef>>,
   table: string
-): ReadonlyArray<ColumnDef> | undefined => ctx.tables.get(table)?.desired.columns ?? stepColumns.get(table)
+) => ctx.tables.get(table)?.desired.columns ?? stepColumns.get(table)
 
 /** Tables that survive the plan and have a desired shape. */
 const candidateTables = (
@@ -518,7 +513,7 @@ const candidateTables = (
   return [...tables].filter((table) => desiredColumnsFor(ctx, stepColumns, table) !== undefined)
 }
 
-const textKeyBytes = (col: ColumnDef): number | undefined => {
+const textKeyBytes = (col: ColumnDef) => {
   switch (col.type) {
     case "text":
       return col.maxLength === undefined ? undefined : col.maxLength * 4
@@ -531,7 +526,7 @@ const textKeyBytes = (col: ColumnDef): number | undefined => {
   }
 }
 
-const textLengthDetail = (table: string, col: ColumnDef): string | undefined => {
+const textLengthDetail = (table: string, col: ColumnDef) => {
   const label = `"${table}"."${col.name}"`
   if (col.xKind === "json") {
     return `text field ${label} is JSON and cannot be indexed on MySQL/MariaDB; extract the value into a Field.text({ maxLength }) or remove the index`
@@ -556,7 +551,7 @@ const relationLengthDetail = (
   stepColumns: ReadonlyMap<string, ReadonlyArray<ColumnDef>>,
   table: string,
   col: ColumnDef
-): string | undefined => {
+) => {
   if (col.xKind !== "relation" || col.xCollection === undefined) return undefined
   const target = desiredColumnsFor(ctx, stepColumns, col.xCollection)
   if (target === undefined) return undefined
@@ -569,7 +564,7 @@ const relationLengthDetail = (
 const textPreflightError = (
   steps: ReadonlyArray<MigrationStep>,
   ctx: TranslatePlanContext
-): UnsupportedMigrationStepError | undefined => {
+) => {
   const stepColumns = stepColumnsOf(steps)
   const checkedTables = new Set<string>()
 
@@ -684,7 +679,7 @@ const participatesInUniqueIndex = (ctx: TranslatePlanContext, table: string, col
 const collectPreflightError = (
   steps: ReadonlyArray<MigrationStep>,
   ctx: TranslatePlanContext
-): UnsupportedMigrationStepError | undefined => {
+) => {
   for (const step of steps) {
     const fail = (detail: string) => new UnsupportedMigrationStepError({ step: step.kind, detail })
 
@@ -801,9 +796,9 @@ type CatalogView = {
   readonly definition: string | null
 }
 
-const stringValue = (value: unknown): string | null => (typeof value === "string" ? value : null)
+const stringValue = (value: unknown) => (typeof value === "string" ? value : null)
 
-const numberValue = (value: unknown): number => {
+const numberValue = (value: unknown) => {
   if (typeof value === "number") return value
   if (typeof value === "bigint") return Number(value)
   if (typeof value === "string") {
@@ -822,7 +817,7 @@ const isUniqueFlag = (value: unknown) => {
   return false
 }
 
-const defaultRawValue = (value: unknown): string | null => {
+const defaultRawValue = (value: unknown) => {
   if (value === null || value === undefined) return null
   if (typeof value === "string") return value
   if (typeof value === "number" || typeof value === "bigint") return String(value)
@@ -830,7 +825,7 @@ const defaultRawValue = (value: unknown): string | null => {
   return null
 }
 
-const tableTypeOf = (value: unknown): CatalogTable["type"] => {
+const tableTypeOf = (value: unknown) => {
   const raw = stringValue(value)
   if (raw === null) return "other"
   const upper = raw.toUpperCase()
@@ -980,7 +975,7 @@ const describeIndex = (index: CatalogIndex) =>
 const findIndexByName = (table: CatalogTable, name: string) =>
   table.indexes.find((index) => index.name.toLowerCase() === name.toLowerCase())
 
-const catalogTextLength = (columnType: string): number | undefined => {
+const catalogTextLength = (columnType: string) => {
   const match = /^varchar\((\d+)\)$/.exec(columnType)
   return match === null ? undefined : Number(match[1])
 }
@@ -991,7 +986,7 @@ const isQuotedTextLiteral = (value: string) =>
   /^"([^"\\]|\\.|"")*"$/.test(value) ||
   /^_[A-Za-z0-9]+'([^'\\]|\\.|'')*'$/.test(value)
 
-const isExpressionDefault = (raw: string, extra: string): boolean => {
+const isExpressionDefault = (raw: string, extra: string) => {
   let value = raw.trim()
   // MySQL stores a parenthesized constant (`DEFAULT ('x')`) as `('x')` in the
   // catalog. Strip one outer pair so the quoted literal is not mistaken for a
@@ -1177,7 +1172,7 @@ const textDataPreflight = (
     }
   })
 
-const reconcileDefaultSql = (col: ColumnDef, actual: CatalogColumn): string | undefined => {
+const reconcileDefaultSql = (col: ColumnDef, actual: CatalogColumn) => {
   const raw = actual.defaultRaw
   if (raw === null) return undefined
   if (raw.trim().toUpperCase() === "NULL") return "DEFAULT NULL"
@@ -1192,13 +1187,6 @@ const reconcileDefaultSql = (col: ColumnDef, actual: CatalogColumn): string | un
   return rendered.value === undefined ? undefined : `DEFAULT ${rendered.value}`
 }
 
-type ReconciliationResult = {
-  readonly statements: ReadonlyArray<string>
-  readonly notes: ReadonlyArray<string>
-  readonly tables: ReadonlySet<string>
-  readonly columns: ReadonlySet<string>
-}
-
 /**
  * Repairs the physical text shape of every text column on a table the plan
  * touches. Columns with their own add/alter/rename step are left to that step.
@@ -1208,7 +1196,7 @@ const reconcileTextColumns = (
   steps: ReadonlyArray<MigrationStep>,
   ctx: TranslatePlanContext,
   catalog: ReadonlyMap<string, CatalogTable>
-): ReconciliationResult => {
+) => {
   const stepColumns = stepColumnsOf(steps)
   const excluded = new Set<string>()
   for (const step of steps) {
@@ -1288,7 +1276,7 @@ const compareTableShape = (
   explicitIndexes: ReadonlyArray<IndexShape>,
   catalog: CatalogTable,
   ignoredTextColumns: ReadonlySet<string> = new Set()
-): string | undefined => {
+) => {
   const desiredNames = columns.map((column) => column.name)
   const catalogNames = [...catalog.columns.keys()]
   const missing = desiredNames.filter((name) => !catalog.columns.has(name))
@@ -1378,7 +1366,7 @@ const needsViewScan = (steps: ReadonlyArray<MigrationStep>) =>
       (step.kind === "alterColumn" && step.from.type !== step.to.type)
   )
 
-const viewTriggerKind = (steps: ReadonlyArray<MigrationStep>): MigrationStep["kind"] => {
+const viewTriggerKind = (steps: ReadonlyArray<MigrationStep>) => {
   if (steps.some((step) => step.kind === "dropColumn")) return "dropColumn"
   if (steps.some((step) => step.kind === "dropTable")) return "dropTable"
   if (steps.some((step) => step.kind === "alterColumn" && step.from.type !== step.to.type)) {
@@ -1397,7 +1385,7 @@ const dependentViewError = (
   ctx: TranslatePlanContext,
   catalogViews: ReadonlyArray<CatalogView>,
   extraChangedTables: ReadonlySet<string> = new Set()
-): UnsupportedMigrationStepError | undefined => {
+) => {
   const changedTables = new Set<string>(extraChangedTables)
   const droppedViews = new Set<string>()
   const planViews = new Set<string>()
@@ -1475,7 +1463,7 @@ const collectTableNames = (steps: ReadonlyArray<MigrationStep>) => {
   return names
 }
 
-const describeStep = (step: MigrationStep): string => {
+const describeStep = (step: MigrationStep) => {
   switch (step.kind) {
     case "createTable":
       return `createTable ${step.table}`
@@ -1509,13 +1497,16 @@ type StepResult =
   | { readonly status: "pending"; readonly statements: ReadonlyArray<string> }
   | { readonly status: "drift"; readonly detail: string }
 
+// @explicit-return -- preserves the StepResult discriminated union
 const done = (): StepResult => ({ status: "done" })
 
+// @explicit-return -- preserves the StepResult discriminated union
 const pending = (statements: ReadonlyArray<string> = []): StepResult => ({
   status: "pending",
   statements
 })
 
+// @explicit-return -- preserves the StepResult discriminated union
 const drift = (detail: string): StepResult => ({ status: "drift", detail })
 
 type PlanState = {
@@ -1531,7 +1522,7 @@ const isPlannedTable = (state: PlanState, name: string) =>
   state.plannedColumns.has(name) || state.renameSource.has(name)
 
 /** Resolves a table name through earlier `renameTable` steps in the same plan. */
-const resolveTable = (state: PlanState, name: string): CatalogTable | undefined => {
+const resolveTable = (state: PlanState, name: string) => {
   const direct = state.catalog.get(name)
   if (direct !== undefined) return direct
 
@@ -1558,7 +1549,7 @@ const textIndexGuard = (
   step: Extract<MigrationStep, { kind: "createIndex" }>,
   table: CatalogTable,
   ctx: TranslatePlanContext
-): string | undefined => {
+) => {
   const desired = ctx.tables.get(step.table)?.desired
   for (const field of step.fields) {
     const column = table.columns.get(field)
@@ -1577,7 +1568,7 @@ const textIndexGuard = (
   return undefined
 }
 
-const evaluateStep = (step: MigrationStep, state: PlanState): StepResult => {
+const evaluateStep = (step: MigrationStep, state: PlanState) => {
   switch (step.kind) {
     case "createTable":
     case "createSystemTable": {
@@ -1924,7 +1915,7 @@ type PlanShapes = {
   readonly indexes: ReadonlyMap<string, ReadonlyArray<IndexShape>>
 }
 
-const collectPlanShapes = (steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext): PlanShapes => {
+const collectPlanShapes = (steps: ReadonlyArray<MigrationStep>, ctx: TranslatePlanContext) => {
   const stepColumns = stepColumnsOf(steps)
   const columns = new Map<string, ReadonlyArray<ColumnDef>>()
   const indexes = new Map<string, ReadonlyArray<IndexShape>>()
@@ -1969,7 +1960,7 @@ const verifyStep = (
   catalog: ReadonlyMap<string, CatalogTable>,
   recreatedViews: ReadonlySet<string>,
   shapes: PlanShapes
-): string | undefined => {
+) => {
   switch (step.kind) {
     case "createTable":
     case "createSystemTable": {
@@ -2135,7 +2126,7 @@ const renderUpsert = (
   record: Readonly<Record<string, unknown>>,
   conflictKeys: ReadonlyArray<string>,
   bound: boolean
-): ParameterizedStatement => {
+) => {
   const keys = Object.keys(record)
   const conflicts = new Set(conflictKeys)
   const updates = keys.filter((key) => !conflicts.has(key))
@@ -2223,7 +2214,7 @@ const upsertStatement = (
   table: string,
   record: Readonly<Record<string, unknown>>,
   conflictKeys: ReadonlyArray<string>
-): ParameterizedStatement => renderUpsert(table, record, conflictKeys, true)
+) => renderUpsert(table, record, conflictKeys, true)
 
 const migrationModel: Extract<MigrationModel, { kind: "statement" }> = {
   kind: "statement",

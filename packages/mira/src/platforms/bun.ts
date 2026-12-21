@@ -13,7 +13,7 @@ import { ThumbnailServiceBunLive } from "@/thumbnail/bun.js"
 import { isSupportedBunVersion, MINIMUM_BUN_VERSION } from "./bun-version.js"
 import { NodeMailTransportLayer } from "./node-email.js"
 
-const bunVersion = (): string | undefined => {
+const bunVersion = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return undefined
   const version: unknown = Reflect.get(bun, "version")

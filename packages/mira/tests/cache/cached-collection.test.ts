@@ -49,7 +49,7 @@ const slowViewRules = defineRule(slowViewDef, (R) => ({ list: R.public(), view: 
 const noCtx: RequestCtx = { headers: {}, query: {} }
 const adminCtx: RequestCtx = { headers: {}, query: {}, admin: true }
 
-const requireString = (value: unknown): string => {
+const requireString = (value: unknown) => {
   if (!Predicate.isString(value)) throw new Error("Expected a string value")
   return value
 }

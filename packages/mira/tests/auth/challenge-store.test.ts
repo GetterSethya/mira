@@ -12,6 +12,7 @@ import type { AuthChallengeStoreShape, ChallengeRecord } from "@/auth/index.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 
+// @explicit-return -- fixture must satisfy ChallengeRecord literal union types
 const record = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord => ({
   id: "challenge-1",
   collection: "users",

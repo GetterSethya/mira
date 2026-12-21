@@ -64,7 +64,7 @@ type TodosOptions = {
 }
 
 /** A `todos` collection whose shape can be varied to produce a column change. */
-function todosSchema(opts: TodosOptions = {}): CollectionSchema {
+function todosSchema(opts: TodosOptions = {}) {
   const properties: CollectionSchema["properties"] = {
     seqId: { type: "integer", "x-kind": "seqId", "x-system": true },
     id: { type: "string", "x-system": true },
@@ -87,7 +87,7 @@ function todosSchema(opts: TodosOptions = {}): CollectionSchema {
 }
 
 /** A `todos` shape without the `title` column, used to force a dropColumn. */
-function todosWithoutTitle(): CollectionSchema {
+function todosWithoutTitle() {
   const schema = todosSchema({ categoryRequired: true })
   delete schema.properties["title"]
   schema.required = ["id", "category"]
@@ -110,36 +110,37 @@ const viewPropertyDefinitions: Record<string, CollectionSchema["properties"][str
 function todosView({
   query = "SELECT id, seqId, title FROM todos",
   properties = ["id", "seqId", "title"]
-}: ViewOptions = {}): CollectionSchema {
+}: ViewOptions = {}) {
   const viewProperties: CollectionSchema["properties"] = {}
   for (const name of properties) {
     const definition = viewPropertyDefinitions[name]
     if (definition !== undefined) viewProperties[name] = definition
   }
-  return {
+  const schema: CollectionSchema = {
     "x-collection-kind": "view",
     type: "object",
     properties: viewProperties,
     required: ["id"],
     "x-view-query": query
   }
+  return schema
 }
 
-function todosViewWithoutTitle(): CollectionSchema {
+function todosViewWithoutTitle() {
   return todosView({
     query: "SELECT id, seqId FROM todos",
     properties: ["id", "seqId"]
   })
 }
 
-function todosViewWithStaleProperty(): CollectionSchema {
+function todosViewWithStaleProperty() {
   return todosView({
     query: "SELECT id, seqId FROM todos",
     properties: ["id", "seqId", "title"]
   })
 }
 
-function todosWithoutTitleCategoryRequired(): CollectionSchema {
+function todosWithoutTitleCategoryRequired() {
   const schema = todosSchema({ categoryRequired: true })
   delete schema.properties["title"]
   schema.required = ["id", "category"]
@@ -152,7 +153,7 @@ type MetricsOptions = {
 }
 
 /** A second collection used to exercise integer and real defaults. */
-function metricsSchema(opts: MetricsOptions = {}): CollectionSchema {
+function metricsSchema(opts: MetricsOptions = {}) {
   const properties: CollectionSchema["properties"] = {
     seqId: { type: "integer", "x-kind": "seqId", "x-system": true },
     id: { type: "string", "x-system": true },
@@ -165,12 +166,13 @@ function metricsSchema(opts: MetricsOptions = {}): CollectionSchema {
       : { type: "number", default: opts.ratingDefault }
   }
 
-  return {
+  const schema: CollectionSchema = {
     "x-collection-kind": "base",
     type: "object",
     properties,
     required: ["id", "label"]
   }
+  return schema
 }
 
 const tableInfo = (sql: SqlClient.SqlClient, table: string) =>

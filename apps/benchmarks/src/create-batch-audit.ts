@@ -141,15 +141,6 @@ interface OpenLoopResult {
   readonly expectedRows: number
 }
 
-interface SweepPoint {
-  readonly windowMs: number
-  readonly maxBatchSize: number
-  readonly throughput: number
-  readonly p99: number
-  readonly medianFlushSizeLast50: number
-  readonly commitsRatio: number
-}
-
 const packageRoot = process.cwd()
 const repoRoot = join(packageRoot, "../..")
 const platform = Schema.decodeUnknownSync(PlatformSchema)(process.env.AUDIT_PLATFORM ?? "node")
@@ -755,7 +746,7 @@ const runCell = (spec: CellSpec) =>
     }).pipe(Effect.ensuring(removeDirectory(directory)))
   })
 
-const matrixSpecs = (): ReadonlyArray<CellSpec> => {
+const matrixSpecs = () => {
   const specs: Array<CellSpec> = []
   const modes: ReadonlyArray<{ synchronous: Durability; batch: BatchMode }> = [
     { synchronous: "FULL", batch: "off" },
@@ -786,7 +777,7 @@ const matrixSpecs = (): ReadonlyArray<CellSpec> => {
   return specs
 }
 
-const sweepSpecs = (): ReadonlyArray<CellSpec> => {
+const sweepSpecs = () => {
   if (fast || skipSweeps) return []
   const specs: Array<CellSpec> = []
   for (let repeat = 0; repeat < repeats; repeat += 1) {
@@ -858,7 +849,7 @@ const readPreSpikeControl = () =>
     }).pipe(Effect.catchTag("AuditError", () => Effect.succeed(null)))
   })
 
-const preSpikeCreateThroughput = (control: Record<string, unknown> | null): number | null => {
+const preSpikeCreateThroughput = (control: Record<string, unknown> | null) => {
   if (control === null) return null
   const results = control["results"]
   if (!Array.isArray(results)) return null
@@ -885,7 +876,7 @@ interface Aggregate {
   readonly runs: number
 }
 
-const aggregate = (results: ReadonlyArray<CellResult>, family: CellSpec["family"]): ReadonlyArray<Aggregate> => {
+const aggregate = (results: ReadonlyArray<CellResult>, family: CellSpec["family"]) => {
   const groups = new Map<string, Array<CellResult>>()
   for (const result of results) {
     if (result.family !== family) continue
@@ -914,7 +905,7 @@ const findAggregate = (
   synchronous: Durability,
   batch: BatchMode,
   concurrency: number
-): Aggregate | undefined =>
+) =>
   aggregates.find(
     (entry) => entry.synchronous === synchronous && entry.batch === batch && entry.concurrency === concurrency
   )
@@ -931,7 +922,7 @@ const evaluate = (
   matrix: ReadonlyArray<CellResult>,
   openLoop: ReadonlyArray<OpenLoopResult>,
   preSpikeC50: number | null
-): ReadonlyArray<Check> => {
+) => {
   const aggregates = aggregate(matrix, "matrix")
   const checks: Array<Check> = []
 
@@ -1135,7 +1126,7 @@ const evaluate = (
   return checks
 }
 
-const sweepSummary = (results: ReadonlyArray<CellResult>, family: CellSpec["family"]): ReadonlyArray<SweepPoint> => {
+const sweepSummary = (results: ReadonlyArray<CellResult>, family: CellSpec["family"]) => {
   const cells = results.filter((cell) => cell.family === family)
   const groups = new Map<string, Array<CellResult>>()
   for (const cell of cells) {
@@ -1188,7 +1179,7 @@ const renderSummary = (
   checks: ReadonlyArray<Check>,
   preSpikeC50: number | null,
   machine: Record<string, string>
-): string => {
+) => {
   const aggregates = aggregate(results, "matrix")
   const windowSweep = sweepSummary(results, "window-sweep")
   const batchSweep = sweepSummary(results, "batch-sweep")

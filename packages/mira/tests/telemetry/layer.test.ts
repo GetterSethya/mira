@@ -15,7 +15,6 @@ import { makeTelemetryLayerForClient, TelemetryFlush } from "@/telemetry/core.js
 import { logCleanupCronDef } from "@/telemetry/layer.js"
 import { makeSqlTelemetryStoreLayer } from "@/telemetry/sql-store.js"
 import {
-  type TelemetryLogEntry,
   type TelemetryStoreShape,
   TelemetryStore,
   TelemetryStoreError
@@ -207,7 +206,7 @@ describe("logCleanupCronDef", () => {
       )
     )
 
-  const entry = (id: string, created: string): TelemetryLogEntry => ({
+  const entry = (id: string, created: string) => ({
     id,
     level: "INFO",
     message: id,

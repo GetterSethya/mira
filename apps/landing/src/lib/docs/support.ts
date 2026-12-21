@@ -69,13 +69,13 @@ function blockAt(id: string) {
   return block
 }
 
-function aggregateStatus(rows: ReadonlyArray<DatabaseRow>): SupportLevel {
+function aggregateStatus(rows: ReadonlyArray<DatabaseRow>) {
   if (rows.some((row) => row.status === "Limited")) return "Limited"
   if (rows.every((row) => row.status === "Supported")) return "Supported"
   return "Not supported"
 }
 
-function runtimeChips(row: DatabaseRow): ReadonlyArray<RuntimeChip> {
+function runtimeChips(row: DatabaseRow) {
   return [
     { name: "Node", status: row.node },
     { name: "Bun", status: row.bun },
@@ -86,7 +86,7 @@ function runtimeChips(row: DatabaseRow): ReadonlyArray<RuntimeChip> {
 function perEngine(
   rows: ReadonlyArray<DatabaseRow>,
   read: (row: DatabaseRow) => string
-): ReadonlyArray<SupportValue> {
+) {
   if (rows.length === 1) {
     const row = rows[0]
     return row === undefined ? [] : [{ label: "", value: read(row) }]
@@ -355,13 +355,7 @@ function renderHero(view: SupportView, status: string) {
   </div>`
 }
 
-type RailRow = {
-  readonly label?: string
-  readonly chips: ReadonlyArray<RuntimeChip>
-  readonly current?: string
-}
-
-function railRows(view: SupportView): ReadonlyArray<RailRow> {
+function railRows(view: SupportView) {
   if (view.kind === "runtime") {
     return [
       {

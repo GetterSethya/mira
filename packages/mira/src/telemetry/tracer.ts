@@ -89,7 +89,7 @@ function printSpanPretty(span: CompletedSpan) {
   return Effect.sync(() => console.log(formatPrettySpan(span)))
 }
 
-const makePrintSpan = (pretty: boolean): ((span: CompletedSpan) => Effect.Effect<void>) =>
+const makePrintSpan = (pretty: boolean) =>
   pretty ? printSpanPretty : printSpanJson
 
 class QueueSpan extends Tracer.NativeSpan {
@@ -104,7 +104,7 @@ class QueueSpan extends Tracer.NativeSpan {
     this.#queue = queue
     this.#onOffer = onOffer
   }
-  override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
+  override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>) {
     super.end(endTime, exit)
     const durationMs = Number(endTime - this.startTime) / 1_000_000
     const attributes: Record<string, string | number | boolean> = {}

@@ -26,7 +26,7 @@ const enforcerForAction = (
   action: Parameters<typeof enforcerForActionRaw>[1]
 ) => enforcerForActionRaw(schema, action, legacyDialect)
 
-function requireValue<T>(value: T | null | undefined): T {
+function requireValue<T>(value: T | null | undefined) {
   if (value === null || value === undefined) throw new Error("Expected a present value")
   return value
 }

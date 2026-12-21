@@ -6,7 +6,7 @@ import { BunAuthServiceLayer } from "@/http/auth-bun.js"
 import { NodeAuthServiceLayer } from "@/http/auth-node.js"
 import { hashScryptPassword } from "@/http/password-scrypt.js"
 
-function bunPasswordAvailable(): boolean {
+function bunPasswordAvailable() {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return false
   const password: unknown = Reflect.get(bun, "password")

@@ -20,6 +20,7 @@ export interface RuleSummary {
 
 const CRUD_ACTIONS: ReadonlyArray<RuleAction> = ["list", "view", "create", "update", "delete"]
 
+// @explicit-return -- preserves the RuleAction[] element type
 const actionsFor = (kind: "base" | "auth" | "view"): ReadonlyArray<RuleAction> => {
   if (kind === "view") return ["list", "view"]
   if (kind === "auth") return [...CRUD_ACTIONS, "manage"]
@@ -63,6 +64,7 @@ const collectFields = (expr: ExprNode, fields: Set<string>) => {
   }
 }
 
+// @explicit-return -- preserves the RuleSummary kind union
 const summarize = (action: RuleAction, expr: ExprNode | undefined): RuleSummary => {
   if (expr === undefined) return { action, kind: "deny", fields: [] }
   if (expr.op === "public") return { action, kind: "public", fields: [] }

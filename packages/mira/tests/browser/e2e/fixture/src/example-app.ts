@@ -1,5 +1,4 @@
-import type { AnyCollectionDef } from "@gettersethya/mira-client"
-import type { BrowserApp, BrowserMiraDatabase, BrowserWorkerInit, RuleBinding } from "@gettersethya/mira/browser"
+import type { BrowserApp, BrowserMiraDatabase, BrowserWorkerInit } from "@gettersethya/mira/browser"
 import { BrowserPlatform, browserSharedTelemetry, browserStorage, makeBrowserApp, Mira } from "@gettersethya/mira/browser"
 import { Data, Effect } from "effect"
 
@@ -30,17 +29,11 @@ import {
   Users
 } from "./collections.js"
 
-interface VerificationSchema {
-  readonly collections: ReadonlyArray<AnyCollectionDef>
-  readonly rules: ReadonlyArray<RuleBinding>
-  readonly allowDestructive: boolean
-}
-
 /**
  * The rebuild check swaps the collection set through the request worker URL.
  * The normal demo path is unchanged when `schema` is absent or unknown.
  */
-const verificationSchema = (schema: string): VerificationSchema | undefined => {
+const verificationSchema = (schema: string) => {
   const item =
     schema === "v1" ? RebuildItemsV1 : schema === "v2" ? RebuildItemsV2 : schema === "broken" ? RebuildItemsBroken : undefined
   if (item === undefined) return undefined
@@ -88,6 +81,7 @@ const QUOTA_BODY =
  * produces for a quota-shaped `SqlError`, so the page proves the real response
  * path and the typed client mapping.
  */
+// @explicit-return -- Contextually types the wrapped BrowserApp fetch callback.
 const withQuotaResponse = (app: BrowserApp): BrowserApp => ({
   appId: app.appId,
   databaseKind: app.databaseKind,

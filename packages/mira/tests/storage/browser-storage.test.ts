@@ -21,7 +21,7 @@ const viewRule = (collection: ReturnType<typeof definePosts>) =>
     defineRule(collection, (R) => ({ list: R.public(), view: R.public() }))
   ])
 
-const featureOf = (error: unknown): string | undefined => {
+const featureOf = (error: unknown) => {
   if (typeof error === "object" && error !== null) {
     const feature = Reflect.get(error, "feature")
     if (typeof feature === "string") return feature

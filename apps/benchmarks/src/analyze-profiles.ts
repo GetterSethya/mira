@@ -46,7 +46,7 @@ const ProfileSchema = Schema.Struct({
 const profileDir = process.argv[2] ?? ".egm/perf-audit-2026-11-15"
 const outputPath = process.argv[3] ?? join(profileDir, "hotspots.md")
 
-const readProfile = (path: string): Profile =>
+const readProfile = (path: string) =>
   Schema.decodeSync(Schema.fromJsonString(ProfileSchema))(readFileSync(path, "utf8"))
 
 const shortUrl = (url: string) => {

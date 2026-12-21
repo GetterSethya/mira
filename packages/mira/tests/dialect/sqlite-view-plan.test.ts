@@ -2,21 +2,21 @@ import { describe, it } from "@effect/vitest"
 import { Data, Effect } from "effect"
 import { expect } from "vitest"
 
-import type { TranslatePlanContext, ViewShape } from "@/dialect/dialect.js"
+import type { ViewShape } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import type { ColumnDef, MigrationStep, TableShape, TableShapes } from "@/migrator/types.js"
 
-const live = (query: string, properties: ReadonlyArray<string> = []): ViewShape => ({
+const live = (query: string, properties: ReadonlyArray<string> = []) => ({
   stored: { query },
   desired: { query, properties }
 })
 
-const storedOnly = (query: string): ViewShape => ({
+const storedOnly = (query: string) => ({
   stored: { query },
   desired: null
 })
 
-const desiredOnly = (query: string | null, properties: ReadonlyArray<string> = []): ViewShape => ({
+const desiredOnly = (query: string | null, properties: ReadonlyArray<string> = []) => ({
   stored: null,
   desired: { query, properties }
 })
@@ -27,7 +27,7 @@ const views = (...entries: ReadonlyArray<readonly [string, ViewShape]>) =>
 const context = (
   viewMap: ReadonlyMap<string, ViewShape>,
   tables: ReadonlyMap<string, TableShapes> = new Map()
-): TranslatePlanContext => ({
+) => ({
   tables,
   views: viewMap,
   readonlyQuery: () => Effect.succeed([])
@@ -76,8 +76,8 @@ const title: ColumnDef = { name: "title", type: "text", nullable: false }
 const category: ColumnDef = { name: "category", type: "text", nullable: false }
 const categoryNullable: ColumnDef = { name: "category", type: "text", nullable: true }
 
-const shape = (columns: Array<ColumnDef>): TableShape => ({ columns, indexes: [] })
-const tableShapes = (stored: TableShape, desired: TableShape): TableShapes => ({ stored, desired })
+const shape = (columns: Array<ColumnDef>) => ({ columns, indexes: [] })
+const tableShapes = (stored: TableShape, desired: TableShape) => ({ stored, desired })
 
 describe("sqliteDialect.translatePlan view synthesis", () => {
   it.effect("leaves a plan without dropColumn unchanged", () =>

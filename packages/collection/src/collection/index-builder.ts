@@ -43,7 +43,7 @@ export const Index = {
    * Index.on("authorId")              // single-field index
    * Index.on("authorId", "createdAt") // composite index
    */
-  on: <const K extends string>(...fields: Array<K>): IndexEntry<K> => ({ fields, unique: false }),
+  on: <const K extends string>(...fields: Array<K>) => ({ fields, unique: false }),
 
   /**
    * Create a unique index on one or more fields.
@@ -57,5 +57,5 @@ export const Index = {
    * Index.unique("slug")             // single-field unique constraint
    * Index.unique("teamId", "name")   // composite unique constraint
    */
-  unique: <const K extends string>(...fields: Array<K>): IndexEntry<K> => ({ fields, unique: true })
+  unique: <const K extends string>(...fields: Array<K>) => ({ fields, unique: true })
 }

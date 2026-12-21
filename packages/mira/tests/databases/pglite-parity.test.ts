@@ -67,6 +67,7 @@ const surface = (sql: SqlClient.SqlClient, prefix: string) =>
     return { inserted, updated, liked, meta, catalog, rollback, deleted }
   })
 
+// @explicit-return -- Recursive value normalizer needs the return type to break inference.
 const normalize = (value: unknown): unknown => {
   if (typeof value === "bigint") return value.toString()
   if (Array.isArray(value)) return value.map(normalize)

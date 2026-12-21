@@ -433,7 +433,7 @@ oracleProperty({
   ]
 })
 
-const applicableTamper = (history: ControlHistory): Tamper => {
+const applicableTamper = (history: ControlHistory) => {
   if (history.tamper === "none") return "none"
   if (history.kind === "type") {
     if (history.tamper === "wrong-type") return "wrong-type"
@@ -474,7 +474,7 @@ const applicableTamper = (history: ControlHistory): Tamper => {
   return "none"
 }
 
-const wrongValue = (field: WrongField): unknown => {
+const wrongValue = (field: WrongField) => {
   if (field === "locked") return "yes"
   if (field === "maxUploadBytes" || field === "maxStoreBytes") return "x"
   return 123
@@ -504,7 +504,7 @@ const controlReach = (history: ControlHistory) => {
   return `valid-${history.kind}`
 }
 
-const controlWire = (history: ControlHistory, realPort?: MessagePort): unknown => {
+const controlWire = (history: ControlHistory, realPort?: MessagePort) => {
   const tamper = applicableTamper(history)
   if (history.kind === "type") {
     if (tamper === "wrong-type") return { type: 123 }
@@ -716,6 +716,7 @@ oracleProperty({
       {
         name: "valid-init",
         enters: ["valid-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -732,6 +733,7 @@ oracleProperty({
       {
         name: "valid-proceed",
         enters: ["valid-proceed"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "proceed",
@@ -741,6 +743,7 @@ oracleProperty({
       {
         name: "valid-cancel",
         enters: ["valid-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -751,6 +754,7 @@ oracleProperty({
       {
         name: "valid-drain",
         enters: ["valid-drain"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "drain",
@@ -760,6 +764,7 @@ oracleProperty({
       {
         name: "valid-id",
         enters: ["valid-id"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "id",
@@ -770,6 +775,7 @@ oracleProperty({
       {
         name: "valid-type",
         enters: ["valid-type"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "type",
@@ -780,6 +786,7 @@ oracleProperty({
       {
         name: "valid-appId",
         enters: ["valid-appId"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "appId",
@@ -790,6 +797,7 @@ oracleProperty({
       {
         name: "wrong-type-appId",
         enters: ["wrong-type-appId"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "appId",
@@ -799,6 +807,7 @@ oracleProperty({
       {
         name: "absent-appId",
         enters: ["absent-appId"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "appId",
@@ -808,6 +817,7 @@ oracleProperty({
       {
         name: "wrong-appId-init",
         enters: ["wrong-appId-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -817,6 +827,7 @@ oracleProperty({
       {
         name: "wrong-discriminant-init",
         enters: ["wrong-discriminant-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -826,6 +837,7 @@ oracleProperty({
       {
         name: "wrong-discriminant-proceed",
         enters: ["wrong-discriminant-proceed"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "proceed",
@@ -835,6 +847,7 @@ oracleProperty({
       {
         name: "wrong-discriminant-cancel",
         enters: ["wrong-discriminant-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -844,6 +857,7 @@ oracleProperty({
       {
         name: "wrong-discriminant-drain",
         enters: ["wrong-discriminant-drain"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "drain",
@@ -853,6 +867,7 @@ oracleProperty({
       {
         name: "absent-type",
         enters: ["absent-type"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "type",
@@ -862,6 +877,7 @@ oracleProperty({
       {
         name: "drop-type-init",
         enters: ["drop-type-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -871,6 +887,7 @@ oracleProperty({
       {
         name: "drop-type-proceed",
         enters: ["drop-type-proceed"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "proceed",
@@ -880,6 +897,7 @@ oracleProperty({
       {
         name: "drop-type-cancel",
         enters: ["drop-type-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -889,6 +907,7 @@ oracleProperty({
       {
         name: "drop-type-drain",
         enters: ["drop-type-drain"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "drain",
@@ -898,6 +917,7 @@ oracleProperty({
       {
         name: "wrong-id-cancel",
         enters: ["wrong-id-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -907,6 +927,7 @@ oracleProperty({
       {
         name: "wrong-id-id",
         enters: ["wrong-id-id"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "id",
@@ -916,6 +937,7 @@ oracleProperty({
       {
         name: "non-finite-id-cancel",
         enters: ["non-finite-id-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -925,6 +947,7 @@ oracleProperty({
       {
         name: "non-finite-id-id",
         enters: ["non-finite-id-id"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "id",
@@ -934,6 +957,7 @@ oracleProperty({
       {
         name: "drop-required-init",
         enters: ["drop-required-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -943,6 +967,7 @@ oracleProperty({
       {
         name: "drop-required-cancel",
         enters: ["drop-required-cancel"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "cancel",
@@ -952,6 +977,7 @@ oracleProperty({
       {
         name: "drop-required-id",
         enters: ["drop-required-id"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "id",
@@ -961,6 +987,7 @@ oracleProperty({
       ...WRONG_FIELDS.map((field) => ({
         name: `wrong-optional-${field}`,
         enters: [`wrong-optional-${field}`],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -971,6 +998,7 @@ oracleProperty({
       {
         name: "port-init",
         enters: ["port-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -980,6 +1008,7 @@ oracleProperty({
       {
         name: "real-port-init",
         enters: ["real-port-init"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "init",
@@ -989,6 +1018,7 @@ oracleProperty({
       {
         name: "wrong-type-type",
         enters: ["wrong-type-type"],
+        // @explicit-return -- preserves history literal union
         build: (base: ControlHistory): ControlHistory => ({
           ...base,
           kind: "type",
@@ -1103,11 +1133,11 @@ oracleProperty({
     fixedSeeds: [20261206],
     states: ["real", "fake", "string", "null", "absent"],
     constructed: [
-      { name: "real", enters: ["real"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "real" }) },
-      { name: "fake", enters: ["fake"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "fake" }) },
-      { name: "string", enters: ["string"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "string" }) },
-      { name: "null", enters: ["null"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "null" }) },
-      { name: "absent", enters: ["absent"], build: (base: PortHistory): PortHistory => ({ ...base, kind: "absent" }) }
+      { name: "real", enters: ["real"], build: (base: PortHistory) => ({ ...base, kind: "real" }) },
+      { name: "fake", enters: ["fake"], build: (base: PortHistory) => ({ ...base, kind: "fake" }) },
+      { name: "string", enters: ["string"], build: (base: PortHistory) => ({ ...base, kind: "string" }) },
+      { name: "null", enters: ["null"], build: (base: PortHistory) => ({ ...base, kind: "null" }) },
+      { name: "absent", enters: ["absent"], build: (base: PortHistory) => ({ ...base, kind: "absent" }) }
     ]
   },
   model: (history) => ({ result: history.kind === "real" ? "same" : "undefined" }),
@@ -1190,51 +1220,27 @@ oracleProperty({
       "hostile-to-string"
     ],
     constructed: [
-      {
-        name: "tagged",
-        enters: ["tagged"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "tagged", tag: "SqlError" })
-      },
-      { name: "error", enters: ["error"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "error" }) },
-      { name: "string", enters: ["string"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "string" }) },
-      { name: "number", enters: ["number"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "number" }) },
+      { name: "tagged", enters: ["tagged"], build: (base: ErrorHistory) => ({ ...base, shape: "tagged", tag: "SqlError" }) },
+      { name: "error", enters: ["error"], build: (base: ErrorHistory) => ({ ...base, shape: "error" }) },
+      { name: "string", enters: ["string"], build: (base: ErrorHistory) => ({ ...base, shape: "string" }) },
+      { name: "number", enters: ["number"], build: (base: ErrorHistory) => ({ ...base, shape: "number" }) },
       {
         name: "nested",
         enters: ["nested"],
-        build: (base: ErrorHistory): ErrorHistory => ({
+        build: (base: ErrorHistory) => ({
           ...base,
           shape: "nested",
           message: "wrapper",
           deepest: "deepest"
         })
       },
-      { name: "deep", enters: ["deep"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "deep" }) },
-      {
-        name: "five-nodes",
-        enters: ["five-nodes"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "five-nodes" })
-      },
-      { name: "empty-tail", enters: ["empty-tail"], build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "empty-tail" }) },
-      {
-        name: "non-string-intermediate",
-        enters: ["non-string-intermediate"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "non-string-intermediate" })
-      },
-      {
-        name: "wrong-tag-type",
-        enters: ["wrong-tag-type"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "wrong-tag-type" })
-      },
-      {
-        name: "inherited-tag",
-        enters: ["inherited-tag"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "inherited-tag" })
-      },
-      {
-        name: "hostile-to-string",
-        enters: ["hostile-to-string"],
-        build: (base: ErrorHistory): ErrorHistory => ({ ...base, shape: "hostile-to-string" })
-      }
+      { name: "deep", enters: ["deep"], build: (base: ErrorHistory) => ({ ...base, shape: "deep" }) },
+      { name: "five-nodes", enters: ["five-nodes"], build: (base: ErrorHistory) => ({ ...base, shape: "five-nodes" }) },
+      { name: "empty-tail", enters: ["empty-tail"], build: (base: ErrorHistory) => ({ ...base, shape: "empty-tail" }) },
+      { name: "non-string-intermediate", enters: ["non-string-intermediate"], build: (base: ErrorHistory) => ({ ...base, shape: "non-string-intermediate" }) },
+      { name: "wrong-tag-type", enters: ["wrong-tag-type"], build: (base: ErrorHistory) => ({ ...base, shape: "wrong-tag-type" }) },
+      { name: "inherited-tag", enters: ["inherited-tag"], build: (base: ErrorHistory) => ({ ...base, shape: "inherited-tag" }) },
+      { name: "hostile-to-string", enters: ["hostile-to-string"], build: (base: ErrorHistory) => ({ ...base, shape: "hostile-to-string" }) }
     ]
   },
   model: (history) => ({ tagThrew: false, ...errorModel(history) }),
@@ -1336,22 +1342,22 @@ oracleProperty({
       {
         name: "database-kind",
         enters: ["database-kind"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind", kind: "pg", hasFiles: true })
+        build: (base: OutboundHistory) => ({ ...base, shape: "database-kind", kind: "pg", hasFiles: true })
       },
       {
         name: "database-kind-bad",
         enters: ["database-kind-bad"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind-bad" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "database-kind-bad" })
       },
       {
         name: "database-kind-absent",
         enters: ["database-kind-absent"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "database-kind-absent" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "database-kind-absent" })
       },
       {
         name: "database-kind-bad-files",
         enters: ["database-kind-bad-files"],
-        build: (base: OutboundHistory): OutboundHistory => ({
+        build: (base: OutboundHistory) => ({
           ...base,
           shape: "database-kind-bad-files"
         })
@@ -1359,97 +1365,97 @@ oracleProperty({
       {
         name: "ready-empty",
         enters: ["ready-empty"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-empty" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "ready-empty" })
       },
       {
         name: "ready",
         enters: ["ready"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready", version: 18 })
+        build: (base: OutboundHistory) => ({ ...base, shape: "ready", version: 18 })
       },
       {
         name: "ready-bad",
         enters: ["ready-bad"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-bad" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "ready-bad" })
       },
       {
         name: "ready-absent",
         enters: ["ready-absent"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "ready-absent" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "ready-absent" })
       },
       {
         name: "closed",
         enters: ["closed"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "closed" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "closed" })
       },
       {
         name: "error-request",
         enters: ["error-request"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-request" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-request" })
       },
       {
         name: "error-boot",
         enters: ["error-boot"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-boot" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-boot" })
       },
       {
         name: "error-string",
         enters: ["error-string"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-string" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-string" })
       },
       {
         name: "error-absent",
         enters: ["error-absent"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-absent" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-absent" })
       },
       {
         name: "error-bad-id",
         enters: ["error-bad-id"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-bad-id" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-bad-id" })
       },
       {
         name: "error-non-finite-id",
         enters: ["error-non-finite-id"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-non-finite-id" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-non-finite-id" })
       },
       {
         name: "boot-error-bad-message",
         enters: ["boot-error-bad-message"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "boot-error-bad-message" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "boot-error-bad-message" })
       },
       {
         name: "error-bad-fields",
         enters: ["error-bad-fields"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "error-bad-fields" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "error-bad-fields" })
       },
       {
         name: "missing-type",
         enters: ["missing-type"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "missing-type" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "missing-type" })
       },
       {
         name: "wrong-type",
         enters: ["wrong-type"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "wrong-type" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "wrong-type" })
       },
       {
         name: "sqlite-init",
         enters: ["sqlite-init"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "sqlite-init" })
       },
       {
         name: "sqlite-init-absent",
         enters: ["sqlite-init-absent"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init-absent" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "sqlite-init-absent" })
       },
       {
         name: "sqlite-init-no-port",
         enters: ["sqlite-init-no-port"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init-no-port" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "sqlite-init-no-port" })
       },
       {
         name: "sqlite-init-bad",
         enters: ["sqlite-init-bad"],
-        build: (base: OutboundHistory): OutboundHistory => ({ ...base, shape: "sqlite-init-bad" })
+        build: (base: OutboundHistory) => ({ ...base, shape: "sqlite-init-bad" })
       }
     ]
   },
@@ -1538,7 +1544,7 @@ oracleProperty({
   ]
 })
 
-const outboundWire = (history: OutboundHistory, realPort: MessagePort): unknown => {
+const outboundWire = (history: OutboundHistory, realPort: MessagePort) => {
   if (history.shape === "database-kind" || history.shape === "database-kind-bad") {
     return {
       type: "database-kind",

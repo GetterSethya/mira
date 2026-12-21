@@ -15,7 +15,7 @@ import {
   readPgliteLock
 } from "@/databases/pglite-lock.js"
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined

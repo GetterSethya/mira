@@ -22,7 +22,7 @@ import { emailTestRoute } from "./api/email.js"
 import { makeEmailTemplatesRoute } from "./api/email-templates.js"
 import { DashboardUnauthorizedError, requireDashboardAuth } from "./api/auth.js"
 
-function makeContentType(ext: string): string {
+function makeContentType(ext: string) {
   const types: Record<string, string> = {
     ".html": "text/html",
     ".js": "application/javascript",

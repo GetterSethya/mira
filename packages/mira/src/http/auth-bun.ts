@@ -22,7 +22,7 @@ const isBunPasswordApi = (value: unknown): value is BunPasswordApi => {
   return typeof Reflect.get(value, "hash") === "function" && typeof Reflect.get(value, "verify") === "function"
 }
 
-const bunPassword = (): BunPasswordApi | undefined => {
+const bunPassword = () => {
   const bun: unknown = Reflect.get(globalThis, "Bun")
   if (typeof bun !== "object" || bun === null) return undefined
   const password: unknown = Reflect.get(bun, "password")

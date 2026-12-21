@@ -22,7 +22,7 @@ const resizePhotonDecoded = (
   input: Uint8Array,
   mimeType: string,
   spec: ThumbSpec
-): Effect.Effect<Uint8Array, ThumbnailError> =>
+) =>
   Effect.acquireUseRelease(
     Effect.try({
       try: () => PhotonImage.new_from_byteslice(input),
@@ -99,7 +99,7 @@ export const makeResizePhoton =
       input: Uint8Array,
       mimeType: string,
       spec: ThumbSpec
-    ): Effect.Effect<Uint8Array, ThumbnailError> =>
+    ) =>
       assertImageWithinPixelBudget(input, maxPixels).pipe(
         Effect.flatMap(() => resizePhotonDecoded(input, mimeType, spec))
       )

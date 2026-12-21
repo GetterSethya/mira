@@ -9,7 +9,6 @@ import { Dialect } from "@/dialect/dialect.js"
 import { Repository } from "@/repository/repository.js"
 import { enforcerForAction } from "@/rule/enforcer.js"
 import { FileStorage } from "@/storage/storage.js"
-import type { FileStorageError } from "@/storage/storage.js"
 import { parseThumbSpec, ThumbnailService, type ThumbSpec } from "@/thumbnail/types.js"
 
 import { verifyFileToken } from "./auth.js"
@@ -51,7 +50,7 @@ const ACTIVE_MIME_TYPES: ReadonlySet<string> = new Set([
   "text/xml"
 ])
 
-function mimeFromKey(key: string): string {
+function mimeFromKey(key: string) {
   const ext = key.split(".").pop()?.toLowerCase() ?? ""
   return MIME_MAP[ext] ?? "application/octet-stream"
 }
@@ -75,12 +74,12 @@ function isSafeFilenameSegment(filename: string) {
  * Reduce a filename to a conservative ASCII token for the
  * `content-disposition` header.
  */
-function dispositionFilename(filename: string): string {
+function dispositionFilename(filename: string) {
   const cleaned = filename.replace(/[^A-Za-z0-9._-]/g, "_")
   return cleaned.length > 0 ? cleaned : "file"
 }
 
-function getQueryParam(req: HttpServerRequest.HttpServerRequest, name: string): string | undefined {
+function getQueryParam(req: HttpServerRequest.HttpServerRequest, name: string) {
   const queryStr = req.url.includes("?") ? req.url.split("?")[1] : ""
   return new URLSearchParams(queryStr).get(name) ?? undefined
 }
@@ -158,7 +157,7 @@ function serveFile(
   req: HttpServerRequest.HttpServerRequest,
   adminSet: ReadonlySet<string>,
   options?: FileServeOptions
-): Effect.Effect<HttpServerResponse.HttpServerResponse, FileStorageError, FileServeServices> {
+) {
   return Effect.gen(function* () {
     const config = yield* AppConfig
     const jwtSecret = Redacted.value(config.jwtSecret)

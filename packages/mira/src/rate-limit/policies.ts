@@ -33,7 +33,7 @@ const policy = (
   limit: number,
   windowMs: number,
   onStoreError: RateLimitPolicy["onStoreError"]
-): RateLimitPolicy => ({ name, limit, windowMs, onStoreError })
+) => ({ name, limit, windowMs, onStoreError })
 
 export const defaultEmailRateLimitPolicies: EmailRateLimitPolicies = {
   requestRecoveryIp: policy("email:request:recovery-ip", 60, 15 * 60_000, "allow"),
@@ -85,6 +85,7 @@ export const AuthRateLimitConfig = Context.Reference<AuthRateLimitPolicies>(
   { defaultValue: () => defaultAuthRateLimitPolicies }
 )
 
+// @explicit-return -- preserves the StartupCheck discriminant's ok literal
 const policyModeError = (
   policy: RateLimitPolicy,
   kind: "auth" | "email-request" | "email-send",

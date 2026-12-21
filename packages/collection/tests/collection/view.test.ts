@@ -5,7 +5,7 @@ import { Field } from "@/collection/field.js"
 import type { AnyCollectionDef } from "@/collection/types.js"
 import { validateViewFields, viewCollectionConfigError, ViewCollection } from "@/collection/view.js"
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined

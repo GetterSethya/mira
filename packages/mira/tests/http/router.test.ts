@@ -252,30 +252,30 @@ function isRecordMap(value: unknown): value is Record<string, Record<string, unk
   return isRecord(value) && Object.values(value).every(isRecord)
 }
 
-function jsonRecord(body: unknown): Effect.Effect<Record<string, unknown>> {
+function jsonRecord(body: unknown) {
   if (!isRecord(body)) return Effect.die("expected JSON object response")
   return Effect.succeed(body)
 }
 
-function jsonRecordArray(body: unknown): Effect.Effect<Array<Record<string, unknown>>> {
+function jsonRecordArray(body: unknown) {
   if (!isRecordArray(body)) return Effect.die("expected JSON array of objects")
   return Effect.succeed(body)
 }
 
-function stringField(record: Record<string, unknown>, key: string): Effect.Effect<string> {
+function stringField(record: Record<string, unknown>, key: string) {
   const value = record[key]
   if (typeof value !== "string") return Effect.die(`expected string field: ${key}`)
   return Effect.succeed(value)
 }
 
-function recordField(record: Record<string, unknown>, key: string): Effect.Effect<Record<string, unknown>> {
+function recordField(record: Record<string, unknown>, key: string) {
   return jsonRecord(record[key])
 }
 
 function recordMapField(
   record: Record<string, unknown>,
   key: string
-): Effect.Effect<Record<string, Record<string, unknown>>> {
+) {
   const value = record[key]
   if (!isRecordMap(value)) return Effect.die(`expected object-of-objects field: ${key}`)
   return Effect.succeed(value)

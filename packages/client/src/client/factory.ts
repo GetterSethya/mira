@@ -1,5 +1,5 @@
 import type { AnyCollectionDef, FieldsMap } from "@gettersethya/mira-collection"
-import { Effect, MutableRef, Option } from "effect"
+import { Effect, Match, MutableRef, Option } from "effect"
 import { FetchHttpClient, Headers, HttpClient, HttpClientRequest as HCR } from "effect/http"
 import type { HttpBodyError } from "effect/http/HttpBody"
 import type { HttpClientError } from "effect/http/HttpClientError"
@@ -9,7 +9,6 @@ import { makeBrowserAuth, makeServerAuth } from "./auth.js"
 import type { AdaptedCollectionClient, AuthByKind, CollectionClient, RawCollectionClient, RetryOptions } from "./collection.js"
 import { makeCollectionClient } from "./collection.js"
 import { MiraError } from "./errors.js"
-import type { ClientHandler, ExecuteFn } from "./handler.js"
 import { makeClientHandler as makeHandler } from "./handler.js"
 import type { TelemetryClient } from "./telemetry.js"
 import { makeTelemetryClient } from "./telemetry.js"
@@ -77,7 +76,7 @@ type ServerMiraClient = BaseClient<ServerAuth>
 
 function catchAllErrors<T>(
   effect: Effect.Effect<T, MiraError | HttpClientError | HttpBodyError, HttpClient.HttpClient>
-): Effect.Effect<T, MiraError, HttpClient.HttpClient> {
+) {
   return effect.pipe(
     Effect.catchTags({
       HttpClientError: (e) =>
@@ -87,22 +86,50 @@ function catchAllErrors<T>(
   )
 }
 
-const rateLimitFields = (
-  body: unknown
-): { rateLimitScope?: "request" | "send" | "cooldown"; restart?: boolean } => {
-  if (typeof body !== "object" || body === null) return {}
-  const scope =
-    "scope" in body &&
-    (body.scope === "request" || body.scope === "send" || body.scope === "cooldown")
-      ? body.scope
-      : undefined
-  return {
-    ...(scope === undefined ? {} : { rateLimitScope: scope }),
-    ...("restart" in body && body.restart === true ? { restart: true } : {})
-  }
-}
+type RateLimitFields = Pick<MiraError, "rateLimitScope" | "restart">
+type RateLimitScope = NonNullable<MiraError["rateLimitScope"]>
 
-const retryAfterFrom = (body: unknown, headers: Headers.Headers): number | undefined => {
+const isRateLimitScope = (value: unknown): value is RateLimitScope =>
+  value === "request" || value === "send" || value === "cooldown"
+
+const rateLimitFields = (body: unknown) =>
+  Match.value(body).pipe(
+    Match.when(
+      (value: unknown): value is object => typeof value === "object" && value !== null,
+      (record) => {
+        const scopeField = Match.value(record).pipe(
+          Match.when(
+            (value: object): value is { readonly scope: RateLimitScope } =>
+              "scope" in value && isRateLimitScope(value.scope),
+            (value) => {
+              const field: RateLimitFields = { rateLimitScope: value.scope }
+              return field
+            }
+          ),
+          Match.orElse(() => ({}))
+        )
+        const restartField = Match.value(record).pipe(
+          Match.when(
+            (value: object): value is { readonly restart: true } =>
+              "restart" in value && value.restart === true,
+            () => {
+              const field: RateLimitFields = { restart: true }
+              return field
+            }
+          ),
+          Match.orElse(() => ({}))
+        )
+        const fields: RateLimitFields = { ...scopeField, ...restartField }
+        return fields
+      }
+    ),
+    Match.orElse(() => {
+      const empty: RateLimitFields = {}
+      return empty
+    })
+  )
+
+const retryAfterFrom = (body: unknown, headers: Headers.Headers) => {
   if (typeof body === "object" && body !== null && "retryAfterSeconds" in body) {
     const value = Number(body.retryAfterSeconds)
     if (Number.isFinite(value) && value > 0) return value
@@ -120,9 +147,9 @@ function createExecute(
   authTokenRef: MutableRef.MutableRef<string | null> | null,
   sendCredentials: boolean,
   transport?: HttpClient.HttpClient
-): ExecuteFn {
+) {
   function execute<T>(req: HCR.HttpClientRequest): Effect.Effect<T, MiraError, HttpClient.HttpClient>
-  function execute(req: HCR.HttpClientRequest): Effect.Effect<unknown, MiraError, HttpClient.HttpClient> {
+  function execute(req: HCR.HttpClientRequest) {
     const raw = Effect.gen(function* () {
       const http = transport === undefined ? yield* HttpClient.HttpClient : transport
       const token = authTokenRef ? MutableRef.get(authTokenRef) : null
@@ -173,7 +200,7 @@ function mapValues<T extends object, R extends { [K in keyof T]: unknown }>(
   obj: T,
   fn: MapValuesFn<T, R>
 ): R
-function mapValues(obj: Record<string, unknown>, fn: (value: unknown, key: string) => unknown): Record<string, unknown> {
+function mapValues(obj: Record<string, unknown>, fn: (value: unknown, key: string) => unknown) {
   const out: Record<string, unknown> = {}
   for (const key of Object.keys(obj)) {
     out[key] = fn(obj[key], key)
@@ -202,12 +229,12 @@ function createMiraClientInternal(
   // Server/SSR mode authenticates via a Bearer token and never needs cookies.
   const execute = createExecute(baseUrl, authTokenRef, type === "browser", transport)
 
-  const makeClientHandler = <T>(effect: Effect.Effect<T, MiraError, HttpClient.HttpClient>): ClientHandler<T> =>
+  const makeClientHandler = <T>(effect: Effect.Effect<T, MiraError, HttpClient.HttpClient>) =>
     makeHandler(effect)
 
   function makeRawCollectionClient<C extends AnyCollectionDef>(
     def: C
-  ): RawCollectionClient<C["fields"], C["schema"]["x-collection-kind"]> {
+  ) {
     const isAuth = def.schema["x-collection-kind"] === "auth"
     return makeCollectionClient({
       collectionName: def.name,
@@ -234,7 +261,7 @@ function createMiraClientInternal(
     return makeRawCollectionClient(def)
   }
 
-  function makeAuth(): BrowserAuth | ServerAuth {
+  function makeAuth() {
     if (type === "server" && authTokenRef !== null) {
       return makeServerAuth(authTokenRef, fileTokenCacheRef)
     }
@@ -276,7 +303,7 @@ function createMiraClientInternal(
     return Object.assign(baseClient, plain)
   }
 
-  function buildBaseClient(): BaseClient {
+  function buildBaseClient() {
     return {
       collection: <C extends AnyCollectionDef>(def: C) => buildAccessor(def),
       auth: makeAuth(),

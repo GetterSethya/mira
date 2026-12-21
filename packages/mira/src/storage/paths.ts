@@ -26,7 +26,7 @@ export const FILE_NAMESPACE_ROOT = "files"
 export const PGLITE_IDB_PREFIX = "/pglite/"
 
 /** The IndexedDB database name PGlite uses for one logical database. */
-export const pgliteIdbName = (databaseName: string): string =>
+export const pgliteIdbName = (databaseName: string) =>
   `${PGLITE_IDB_PREFIX}${databaseName}`
 
 /**
@@ -54,7 +54,7 @@ export const assertDatabaseName = (databaseName: string): void => {
  * The caller validates the app id with `assertAppId`; the path helpers assume
  * a validated id so the oracle's domain is the contract's valid-id domain.
  */
-export const evictionMarkerKey = (appId: string): string =>
+export const evictionMarkerKey = (appId: string) =>
   `${EVICTION_MARKER_PREFIX}${appId}`
 
 /** The app id encoded in a marker key, when the key is a valid marker key. */
@@ -65,7 +65,7 @@ export const markerAppId = (key: string): string | undefined => {
 }
 
 /** The app's durable file namespace, relative to the OPFS root. */
-export const fileNamespace = (appId: string): string =>
+export const fileNamespace = (appId: string) =>
   `${FILE_NAMESPACE_ROOT}/${appId}`
 
 /** One ordered Reset step. The marker is always last. */

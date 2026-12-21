@@ -118,7 +118,7 @@ export interface RouterLimits {
   readonly rejectFileStrings?: boolean
 }
 
-const resolveRouterFeatures = (features: Partial<RouterFeatures> | undefined): RouterFeatures => ({
+const resolveRouterFeatures = (features: Partial<RouterFeatures> | undefined) => ({
   ...defaultRouterFeatures,
   ...features
 })
@@ -190,7 +190,7 @@ for (const schema of [
 }
 
 /** First id that occurs more than once, or `null` when every id is unique. */
-function firstDuplicateId(ids: ReadonlyArray<string>): string | null {
+function firstDuplicateId(ids: ReadonlyArray<string>) {
   const seen = new Set<string>()
   for (const id of ids) {
     if (seen.has(id)) return id
@@ -209,7 +209,7 @@ function validateBulkIds(
   collection: string,
   field: "records" | "ids",
   ids: ReadonlyArray<string>
-): Effect.Effect<void, ValidationError> {
+) {
   return Effect.gen(function* () {
     if (ids.length === 0) {
       return yield* new ValidationError({ collection, issues: [`${field} must not be empty`] })
@@ -236,7 +236,7 @@ function validateBulkIds(
 const decodeBody = <S extends Schema.Constraint>(
   req: HttpServerRequest.HttpServerRequest,
   schema: S
-): Effect.Effect<S["Type"], HttpServerResponse.HttpServerResponse, S["DecodingServices"]> =>
+) =>
   req.json.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(schema)),
     Effect.mapError(() =>
@@ -244,7 +244,7 @@ const decodeBody = <S extends Schema.Constraint>(
     )
   )
 
-const normalizeEmail = (email: string): string | null => {
+const normalizeEmail = (email: string) => {
   const trimmed = email.trim()
   if (trimmed.length === 0 || !trimmed.includes("@") || /\s/.test(trimmed)) return null
   return trimmed
@@ -255,7 +255,7 @@ const invalidEmail = () =>
 
 const decodeEmailBody = (
   req: HttpServerRequest.HttpServerRequest
-): Effect.Effect<{ readonly email: string }, HttpServerResponse.HttpServerResponse> =>
+) =>
   decodeBody(req, AuthEmailBodySchema).pipe(
     Effect.flatMap(({ email }) => {
       const normalized = normalizeEmail(email)
@@ -265,7 +265,7 @@ const decodeEmailBody = (
 
 const decodeEmailChangeBody = (
   req: HttpServerRequest.HttpServerRequest
-): Effect.Effect<{ readonly newEmail: string; readonly oldPassword: string }, HttpServerResponse.HttpServerResponse> =>
+) =>
   decodeBody(req, EmailChangeRequestSchema).pipe(
     Effect.flatMap(({ newEmail, oldPassword }) => {
       const normalized = normalizeEmail(newEmail)
@@ -296,7 +296,7 @@ function buildRequestCtx(
   auth: { collection: string; record: RepoRecord } | undefined,
   req: HttpServerRequest.HttpServerRequest,
   isAdmin: boolean
-): RequestCtx {
+) {
   const headers: Record<string, string> = {}
   for (const [k, v] of Object.entries(req.headers)) {
     if (typeof v === "string") headers[k] = v
@@ -372,7 +372,7 @@ function readJsonBody(req: HttpServerRequest.HttpServerRequest, collection: AnyC
  * A JSON or multipart text value must never become a file key when the host
  * sets `rejectFileStrings`; only a multipart file part may set the field.
  */
-function firstFileFieldString(collection: AnyCollectionDef, record: RepoRecord): string | null {
+function firstFileFieldString(collection: AnyCollectionDef, record: RepoRecord) {
   for (const [key, value] of Object.entries(record)) {
     const prop = collection.schema.properties[key]
     if (prop !== undefined && prop["x-kind"] === "file" && typeof value === "string" && value.length > 0) {
@@ -385,7 +385,7 @@ function firstFileFieldString(collection: AnyCollectionDef, record: RepoRecord):
 function rejectFileFieldStrings(
   collection: AnyCollectionDef,
   record: RepoRecord
-): Effect.Effect<void, ValidationError> {
+) {
   const field = firstFileFieldString(collection, record)
   if (field === null) return Effect.void
   return Effect.fail(

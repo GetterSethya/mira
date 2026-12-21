@@ -91,7 +91,7 @@ function collectSpans(queue: Queue.Queue<CompletedSpan>) {
 function requireSpan(
   spans: ReadonlyArray<CompletedSpan>,
   predicate: (span: CompletedSpan) => boolean
-): CompletedSpan {
+) {
   const span = spans.find(predicate)
   expect(span).toBeDefined()
   if (span === undefined) {

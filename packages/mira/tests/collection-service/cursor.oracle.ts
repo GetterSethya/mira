@@ -77,7 +77,7 @@ type RoundTripInput =
   | { kind: "number"; value: number }
   | { kind: "bigint"; value: bigint }
 
-const describeCursor = (value: number | string | null): ObservedCursor =>
+const describeCursor = (value: number | string | null) =>
   value === null
     ? { type: "null", value: null }
     : typeof value === "number"
@@ -89,6 +89,7 @@ const isCanonicalCursorString = (text: string) => {
   return BigInt(text) <= MAX_CURSOR
 }
 
+// @explicit-return -- fixture must satisfy ObservedCursor union for narrowing
 const expectedCursor = (input: CreateInput): ObservedCursor => {
   switch (input.kind) {
     case "number":
@@ -108,7 +109,7 @@ const expectedCursor = (input: CreateInput): ObservedCursor => {
   }
 }
 
-const expectedParsed = (raw: string | null): ObservedCursor => {
+const expectedParsed = (raw: string | null) => {
   if (raw === null) return { type: "null", value: null }
   const asNumber = Number(raw)
   if (!Number.isNaN(asNumber) && asNumber >= 0) {
@@ -241,22 +242,22 @@ oracleProperty({
       {
         name: "number-zero",
         enters: ["number-cursor"],
-        build: (): CreateInput => ({ kind: "number", value: 0 })
+        build: () => ({ kind: "number", value: 0 })
       },
       {
         name: "bigint-max",
         enters: ["string-cursor"],
-        build: (): CreateInput => ({ kind: "bigint", value: MAX_CURSOR })
+        build: () => ({ kind: "bigint", value: MAX_CURSOR })
       },
       {
         name: "bigint-zero",
         enters: ["string-cursor"],
-        build: (): CreateInput => ({ kind: "bigint", value: 0n })
+        build: () => ({ kind: "bigint", value: 0n })
       },
       {
         name: "negative",
         enters: ["rejected"],
-        build: (): CreateInput => ({ kind: "number", value: -1 })
+        build: () => ({ kind: "number", value: -1 })
       }
     ]
   },
@@ -431,17 +432,17 @@ oracleProperty({
       {
         name: "number-small",
         enters: ["number"],
-        build: (): RoundTripInput => ({ kind: "number", value: 7 })
+        build: () => ({ kind: "number", value: 7 })
       },
       {
         name: "bigint-small",
         enters: ["bigint"],
-        build: (): RoundTripInput => ({ kind: "bigint", value: 7n })
+        build: () => ({ kind: "bigint", value: 7n })
       },
       {
         name: "bigint-max",
         enters: ["bigint"],
-        build: (): RoundTripInput => ({ kind: "bigint", value: MAX_CURSOR })
+        build: () => ({ kind: "bigint", value: MAX_CURSOR })
       }
     ]
   },

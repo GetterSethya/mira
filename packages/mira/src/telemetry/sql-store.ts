@@ -1,4 +1,4 @@
-﻿import type { FilterNode, ValidationError } from "@gettersethya/mira-client"
+﻿import type { FilterNode } from "@gettersethya/mira-client"
 import { filterNodeToWhereClause } from "@gettersethya/mira-client"
 import { Context, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
@@ -19,7 +19,6 @@ import {
   type TelemetryReadShape,
   type TelemetrySpanEntry,
   type TelemetrySpanPage,
-  type TelemetrySpanRow,
   TelemetryStore,
   TelemetryStoreError,
   type TelemetryStoreShape
@@ -35,7 +34,7 @@ const parseAttributes = Schema.decodeUnknownEffect(SpanAttributesSchema)
 const encodeAttributes = Schema.encodeSync(SpanAttributesSchema)
 
 const decodeAttributes = (raw: string) =>
-  parseAttributes(raw).pipe(Effect.orElseSucceed((): Record<string, string | number | boolean> => ({})))
+  parseAttributes(raw).pipe(Effect.orElseSucceed(() => ({})))
 
 const migrationRetrySchedule = Schedule.exponential("100 millis").pipe(Schedule.upTo({ times: 4 }))
 
@@ -56,6 +55,7 @@ type RawSpanRow = {
 
 const asNumber = (value: unknown) => Number(value ?? 0)
 
+// @explicit-return -- preserves the span status literal union
 const asSpanStatus = (value: string): "ok" | "error" => (value === "error" ? "error" : "ok")
 
 export const mapStoreError = (operation: string, cause: unknown) =>
@@ -113,7 +113,7 @@ const appendRows = <A extends { readonly id: string } & Record<string, unknown>>
   table: string,
   operation: string,
   rows: ReadonlyArray<A>
-): Effect.Effect<void, TelemetryStoreError | TelemetryQuotaExceededError> =>
+) =>
   Effect.gen(function* () {
     if (rows.length === 0) return
 
@@ -124,7 +124,7 @@ const appendRows = <A extends { readonly id: string } & Record<string, unknown>>
     )
   })
 
-const mapLogEntry = (entry: TelemetryLogEntry): { readonly id: string } & Record<string, unknown> => ({
+const mapLogEntry = (entry: TelemetryLogEntry) => ({
   id: entry.id,
   level: entry.level,
   message: entry.message,
@@ -134,7 +134,7 @@ const mapLogEntry = (entry: TelemetryLogEntry): { readonly id: string } & Record
   spanId: entry.spanId
 })
 
-const mapSpanEntry = (entry: TelemetrySpanEntry): { readonly id: string } & Record<string, unknown> => ({
+const mapSpanEntry = (entry: TelemetrySpanEntry) => ({
   id: entry.id,
   name: entry.name,
   traceId: entry.traceId,
@@ -149,7 +149,7 @@ const mapSpanEntry = (entry: TelemetrySpanEntry): { readonly id: string } & Reco
   updated: entry.updated
 })
 
-const parseSpanRow = (raw: RawSpanRow): Effect.Effect<TelemetrySpanRow> =>
+const parseSpanRow = (raw: RawSpanRow) =>
   decodeAttributes(raw.attributes).pipe(
     Effect.map((attributes) => ({
       id: raw.id,
@@ -166,17 +166,12 @@ const parseSpanRow = (raw: RawSpanRow): Effect.Effect<TelemetrySpanRow> =>
     }))
   )
 
-type QueryParts = {
-  readonly where: string
-  readonly params: ReadonlyArray<unknown>
-}
-
 const filterParts = (
   filter: FilterNode | null,
   schema: typeof LogsCollection.schema,
   collection: string,
   dialect: DialectType
-): Effect.Effect<QueryParts, ValidationError> =>
+) =>
   Effect.gen(function* () {
     if (filter === null) return { where: "", params: [] }
     const compiled = yield* filterNodeToWhereClause(filter, schema, collection, {
@@ -188,7 +183,7 @@ const filterParts = (
     return { where: compiled.sql, params: compiled.params }
   })
 
-const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryReadShape => {
+const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType) => {
   const q = dialect.quoteIdentifier
   const quoteTable = (table: string) => q(table)
 
@@ -329,7 +324,7 @@ const makeRead = (sql: SqlClient.SqlClient, dialect: DialectType): TelemetryRead
   return { listLogs, listSpans }
 }
 
-const cleanup = (sql: SqlClient.SqlClient, dialect: DialectType): Effect.Effect<void> =>
+const cleanup = (sql: SqlClient.SqlClient, dialect: DialectType) =>
   Effect.forEach(
     dialect.telemetry?.cleanup ?? [],
     (statement) =>
@@ -380,7 +375,7 @@ const deleteBatch = (
   table: string,
   cutoff: string,
   maxBatches: number
-): Effect.Effect<number, TelemetryStoreError | TelemetryQuotaExceededError> => {
+) => {
   return Effect.gen(function* () {
     const strategy = dialect.deleteResult
     if (strategy._tag === "precheck") {
@@ -490,7 +485,7 @@ const trimTable = (
   dialect: DialectType,
   table: string,
   cap: number
-): Effect.Effect<void> =>
+) =>
   Effect.gen(function* () {
     const statement = makeCapTrimStatement(dialect, table)
     yield* sql
@@ -504,6 +499,7 @@ const trimTable = (
     )
   )
 
+// @explicit-return -- contextual parameter types for TelemetryStoreShape methods
 const makeStore = (
   sql: SqlClient.SqlClient,
   dialect: DialectType,

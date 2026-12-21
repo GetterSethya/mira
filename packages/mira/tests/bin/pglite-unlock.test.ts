@@ -23,6 +23,7 @@ const nextDir = () => {
   return dir
 }
 
+// @explicit-return -- fixture must satisfy PgliteLockPayload literal union types
 const payload = (dataDir: string): PgliteLockPayload => ({
   v: 1,
   pid: 2_147_483_646,

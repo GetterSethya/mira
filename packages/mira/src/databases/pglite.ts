@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { PgliteClient } from "@effect/sql-pglite"
 import { Effect, Exit, Layer } from "effect"
 
-import type { DatabaseServices, MiraDatabase } from "@/app/types.js"
+import type { MiraDatabase } from "@/app/types.js"
 import { Dialect } from "@/dialect/dialect.js"
 import { postgresDialect } from "@/dialect/dialect-postgres.js"
 import { applyStatementTimeout } from "./pragmas.js"
@@ -84,7 +84,7 @@ const isPositiveSafeInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0
 
 const validate = (config: PgliteDatabaseConfig) => {
-  const fail = (message: string): never => {
+  const fail = (message: string) => {
     throw PgliteConfigError.new(message, { reason: "option" })
   }
   if (config.dataDir !== undefined && typeof config.dataDir !== "string") {
@@ -388,7 +388,7 @@ const finalizeMarker = (
 const makeLayer = (
   config: PgliteDatabaseConfig,
   memory: boolean
-): Layer.Layer<DatabaseServices | PgliteClientService, never, never> => {
+) => {
   const acquire = Effect.gen(function* () {
     const closeTimeoutMs = config.closeTimeoutMs ?? 10_000
     const tracker: PgliteCloseTracker = { current: "none" }

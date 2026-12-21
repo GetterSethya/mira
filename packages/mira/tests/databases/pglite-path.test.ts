@@ -22,7 +22,7 @@ const nextDir = () => {
   return dir
 }
 
-const capturedError = (run: () => void): unknown => {
+const capturedError = (run: () => void) => {
   try {
     run()
     return undefined

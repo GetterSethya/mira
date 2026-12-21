@@ -4,13 +4,13 @@ import { Data, Effect, Option, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 
 import { TelemetryFlush } from "@/telemetry/core.js"
-import { type TelemetryListQuery, TelemetryStore } from "@/telemetry/store.js"
+import { TelemetryStore } from "@/telemetry/store.js"
 
 class FilterParseError extends Data.TaggedError("FilterParseError")<{ message: string }> {}
 
 const FilterNodeFromJson = Schema.fromJsonString(FilterNodeSchema)
 
-function parseFilterParam(url: URL): Effect.Effect<Option.Option<FilterNode>, FilterParseError> {
+function parseFilterParam(url: URL) {
   const raw = url.searchParams.get("filter")
   if (raw === null) return Effect.succeedNone
 
@@ -59,7 +59,7 @@ const listQuery = (
   after: number | null,
   filter: FilterNode | null,
   traceId: string | null
-): TelemetryListQuery => ({ limit, after, filter, traceId })
+) => ({ limit, after, filter, traceId })
 
 export const telemetryLogsRoute = Effect.gen(function* () {
   const storeOpt = yield* Effect.serviceOption(TelemetryStore)

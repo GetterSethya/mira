@@ -80,7 +80,7 @@ const setupUsersTable = Effect.gen(function* () {
 const anonCtx: RequestCtx = { headers: {}, query: {} }
 const adminCtx: RequestCtx = { headers: {}, query: {}, admin: true }
 const internalCtx: RequestCtx = { headers: {}, query: {}, internal: "auth-flow" }
-const asUser = (id: string, role: string): RequestCtx => ({
+const asUser = (id: string, role: string) => ({
   headers: {},
   query: {},
   auth: { collection: "users", record: { id, role } }

@@ -72,7 +72,6 @@ import {
   makeBrowserFileStore,
   type BrowserFileStore,
   type DirectoryNode,
-  type FileNode,
   type FileTree,
   type FileTreeFailure,
   type FileWriter
@@ -100,7 +99,7 @@ const ONE_MIB_BYTES: ByteSpec = { kind: "spec", length: 1_048_576, seed: 17 }
 const byteLengthOf = (data: ByteData) =>
   data.kind === "literal" ? data.values.length : data.length
 
-const materialize = (data: ByteData): Uint8Array => {
+const materialize = (data: ByteData) => {
   if (data.kind === "literal") {
     const bytes = new Uint8Array(data.values.length)
     for (const [index, value] of data.values.entries()) bytes[index] = value
@@ -200,6 +199,7 @@ const quotaFailure = () => ({ name: "QuotaExceededError", message: "quota exceed
 
 const ioFailure = () => new Error("fake tree io failure")
 
+// @explicit-return -- FakeTree contextually types the fake tree's methods.
 const makeFakeTree = (options?: {
   readonly quota?: number | undefined
   readonly failFirstWriteQuota?: boolean
@@ -220,7 +220,7 @@ const makeFakeTree = (options?: {
   const withIo = <A>(
     operation: FailOperation,
     run: Effect.Effect<A, FileTreeFailure>
-  ): Effect.Effect<A, FileTreeFailure> =>
+  ) =>
     fail === operation ? Effect.fail(ioError(operation)) : run
 
   const requireFileBytes = (path: string) =>
@@ -232,7 +232,7 @@ const makeFakeTree = (options?: {
       return value
     })
 
-  const fileNode = (path: string): FileNode => ({
+  const fileNode = (path: string) => ({
     size: () =>
       withIo("size", Effect.map(requireFileBytes(path), (bytes) => bytes.byteLength)),
     read: () =>
@@ -299,6 +299,7 @@ const makeFakeTree = (options?: {
       )
   })
 
+  // @explicit-return -- DirectoryNode contextually types the tree methods and breaks recursive inference.
   const directoryNode = (path: string): DirectoryNode => ({
     directory: (name, create) =>
       withIo(
@@ -395,7 +396,7 @@ const makeFakeTree = (options?: {
 // Result description and check plumbing
 // ---------------------------------------------------------------------------
 
-const errorTag = (error: unknown): string => {
+const errorTag = (error: unknown) => {
   if (typeof error === "object" && error !== null) {
     const tag = Reflect.get(error, "_tag")
     if (typeof tag === "string") return tag
@@ -405,14 +406,14 @@ const errorTag = (error: unknown): string => {
   return "unknown"
 }
 
-const isQuota = (error: unknown): boolean => {
+const isQuota = (error: unknown) => {
   if (typeof error === "object" && error !== null) return Reflect.get(error, "quota") === true
   return false
 }
 
 const describeOutcome = (
   result: Result.Result<unknown, unknown>
-): Record<string, unknown> => {
+) => {
   if (Result.isSuccess(result)) return { ok: true }
   const tag = errorTag(result.failure)
   return tag === "FileStorageError"
@@ -423,7 +424,7 @@ const describeOutcome = (
 const describeRead = (
   result: Result.Result<Uint8Array, unknown>,
   expected: Uint8Array
-): Record<string, unknown> => {
+) => {
   if (Result.isSuccess(result)) {
     return { ok: true, length: result.success.byteLength, same: sameBytes(result.success, expected) }
   }
@@ -524,7 +525,7 @@ const roundTripArb: fc.Arbitrary<RoundTripHistory> = fc.record({
   bytes: f1Bytes
 })
 
-const roundTripState = (history: RoundTripHistory): string => {
+const roundTripState = (history: RoundTripHistory) => {
   const length = byteLengthOf(history.bytes)
   if (length === 0) return "empty"
   if (length === 1_048_576) return "one-mib"
@@ -554,7 +555,7 @@ oracleProperty({
       {
         name: "empty",
         enters: ["empty"],
-        build: (base): RoundTripHistory => ({
+        build: (base) => ({
           ...base,
           bytes: { kind: "spec", length: 0, seed: 0 }
         })
@@ -562,7 +563,7 @@ oracleProperty({
       {
         name: "bounded",
         enters: ["bounded"],
-        build: (base): RoundTripHistory => ({
+        build: (base) => ({
           ...base,
           bytes: {
             kind: "spec",
@@ -575,7 +576,7 @@ oracleProperty({
     fixed: [{ name: "fixed-one-mib", history: { app: "app-a", key: "abc.png", bytes: ONE_MIB_BYTES } }]
   },
   reached: (history) => [roundTripState(history)],
-  model: (history): Record<string, unknown> => ({
+  model: (history) => ({
     "exists-before": false,
     upload: { ok: true },
     "exists-after": true,
@@ -648,7 +649,7 @@ const isolationArb: fc.Arbitrary<IsolationHistory> = fc.record({
   b: smallSpec
 })
 
-const distinctApps = (history: IsolationHistory): readonly [string, string] => {
+const distinctApps = (history: IsolationHistory) => {
   const [first, second] = history.apps
   if (first !== second) return [first, second]
   return [first, first === "app-a" ? "app-b" : "app-a"]
@@ -675,7 +676,7 @@ oracleProperty({
       {
         name: "same-key-both",
         enters: ["both-present", "one-present"],
-        build: (base): IsolationHistory => ({
+        build: (base) => ({
           ...base,
           apps: ["app-a", "app-b"],
           a: { kind: "spec", length: 1, seed: 2 },
@@ -685,7 +686,7 @@ oracleProperty({
     ]
   },
   reached: () => ["both-present", "one-present"],
-  model: (history): Record<string, unknown> => {
+  model: (history) => {
     const [appA, appB] = distinctApps(history)
     return {
       appA,
@@ -779,7 +780,7 @@ const unsafeArb: fc.Arbitrary<UnsafeHistory> = fc.record({
   )
 })
 
-const unsafeKey = (history: UnsafeHistory): string => {
+const unsafeKey = (history: UnsafeHistory) => {
   switch (history.form) {
     case "empty":
       return ""
@@ -806,7 +807,7 @@ const unsafeKey = (history: UnsafeHistory): string => {
   }
 }
 
-const unsafePrefix = (history: UnsafeHistory): string => {
+const unsafePrefix = (history: UnsafeHistory) => {
   const key = unsafeKey(history)
   if (key === "") return "/"
   return key.endsWith("/") ? `${key}/` : `${key}/`
@@ -837,7 +838,7 @@ oracleProperty({
       {
         name: "traversal",
         enters: ["unsafe"],
-        build: (base): UnsafeHistory => ({ ...base, base: "abc", form: "traversal" })
+        build: (base) => ({ ...base, base: "abc", form: "traversal" })
       }
     ],
     fixed: [
@@ -853,7 +854,7 @@ oracleProperty({
     ]
   },
   reached: (history) => [history.form === "valid" ? "valid" : "unsafe"],
-  model: (history): Record<string, unknown> => {
+  model: (history) => {
     if (history.form === "valid") return { isValidKey: true, touched: 0 }
     return {
       isValidKey: false,
@@ -954,7 +955,7 @@ const capOf = (history: BudgetHistory) =>
     ? Math.min(history.cap, Math.floor(history.quota / 4))
     : history.cap
 
-const budgetState = (history: BudgetHistory): string => {
+const budgetState = (history: BudgetHistory) => {
   if (history.firstWriteQuota) return "quota-write"
   const cap = capOf(history)
   if (cap <= 0) return "zero-cap"
@@ -963,7 +964,7 @@ const budgetState = (history: BudgetHistory): string => {
   return "over-budget"
 }
 
-const budgetModel = (history: BudgetHistory): Record<string, unknown> => {
+const budgetModel = (history: BudgetHistory) => {
   const cap = capOf(history)
   let firstOk: boolean
   if (history.firstWriteQuota) firstOk = false
@@ -1026,7 +1027,7 @@ oracleProperty({
       {
         name: "quota-write",
         enters: ["quota-write"],
-        build: (base): BudgetHistory => ({
+        build: (base) => ({
           ...base,
           cap: 8,
           quota: undefined,
@@ -1039,7 +1040,7 @@ oracleProperty({
       {
         name: "zero-cap",
         enters: ["zero-cap"],
-        build: (base): BudgetHistory => ({
+        build: (base) => ({
           ...base,
           cap: 0,
           quota: undefined,
@@ -1052,7 +1053,7 @@ oracleProperty({
       {
         name: "within-budget",
         enters: ["within-budget"],
-        build: (base): BudgetHistory => ({
+        build: (base) => ({
           ...base,
           cap: 8,
           quota: undefined,
@@ -1065,7 +1066,7 @@ oracleProperty({
       {
         name: "over-budget",
         enters: ["over-budget"],
-        build: (base): BudgetHistory => ({
+        build: (base) => ({
           ...base,
           cap: 4,
           quota: undefined,
@@ -1170,7 +1171,7 @@ const surfaceArb: fc.Arbitrary<SurfaceHistory> = fc.record({
   probe: fc.constantFrom("valid-trailing", "double-slash", "leading")
 })
 
-const probePrefix = (probe: ListProbe): string => {
+const probePrefix = (probe: ListProbe) => {
   switch (probe) {
     case "valid-trailing":
       return "a/"
@@ -1209,7 +1210,7 @@ oracleProperty({
       {
         name: "clean",
         enters: ["clean"],
-        build: (base): SurfaceHistory => ({
+        build: (base) => ({
           ...base,
           app: "app-a",
           rootKey: "abc.png",
@@ -1221,7 +1222,7 @@ oracleProperty({
       {
         name: "io-failure",
         enters: ["io-failure"],
-        build: (base): SurfaceHistory => ({
+        build: (base) => ({
           ...base,
           app: "app-a",
           rootKey: "abc.png",
@@ -1265,7 +1266,7 @@ oracleProperty({
     ]
   },
   reached: (history) => [history.io === "none" ? "clean" : "io-failure"],
-  model: (history): Record<string, unknown> => {
+  model: (history) => {
     const nestedKey = nestedKeyFrom(history.nestedSegment)
     const rootKeys = [nestedKey, history.rootKey].sort()
     const probeResult =
@@ -1408,14 +1409,14 @@ const bridgeHistoryArb: fc.Arbitrary<BridgeHistory> = fc.record({
   )
 })
 
-const bridgeState = (history: BridgeHistory): string => {
+const bridgeState = (history: BridgeHistory) => {
   if (history.length > MAX_BRIDGE_BODY_BYTES) return "over-cap"
   if (history.length === MAX_BRIDGE_BODY_BYTES) return "cap-edge"
   if (history.length === 1_048_576) return "one-mib"
   return "small"
 }
 
-const bridgePayload = (length: number): Uint8Array => {
+const bridgePayload = (length: number) => {
   const bytes = new Uint8Array(length)
   for (let index = 0; index < length; index += 1) bytes[index] = index % 251
   return bytes
@@ -1443,12 +1444,12 @@ oracleProperty({
       {
         name: "small",
         enters: ["small"],
-        build: (base): BridgeHistory => ({ ...base, length: 1 })
+        build: (base) => ({ ...base, length: 1 })
       },
       {
         name: "one-mib",
         enters: ["one-mib"],
-        build: (base): BridgeHistory => ({ ...base, length: 1_048_576 })
+        build: (base) => ({ ...base, length: 1_048_576 })
       }
     ],
     fixed: [
@@ -1458,7 +1459,7 @@ oracleProperty({
     ]
   },
   reached: (history) => [bridgeState(history)],
-  model: (history): Record<string, unknown> => {
+  model: (history) => {
     if (history.length > MAX_BRIDGE_BODY_BYTES) {
       return {
         result: {

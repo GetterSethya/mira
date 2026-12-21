@@ -124,7 +124,7 @@ export type TelemetryClient = {
 
 const encodeFilter = Schema.encodeSync(Schema.fromJsonString(FilterNodeSchema))
 
-function buildQueryParams(params: Record<string, string | undefined>): string {
+function buildQueryParams(params: Record<string, string | undefined>) {
   const sp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined) sp.set(k, v)

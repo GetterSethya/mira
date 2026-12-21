@@ -7,13 +7,12 @@ import { Dialect } from "@/dialect/dialect.js"
 import { sqliteDialect } from "@/dialect/dialect-sqlite.js"
 import { RateLimitStore } from "@/rate-limit/index.js"
 import { SqlRateLimitStoreLive } from "@/rate-limit/sql.js"
-import type { RateLimitEntry } from "@/rate-limit/index.js"
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 const dialectLayer = Layer.succeed(Dialect, sqliteDialect)
 const storeLayer = SqlRateLimitStoreLive.pipe(Layer.provide(Layer.mergeAll(sqliteLayer, dialectLayer)))
 
-const entry = (bucket: string, limit: number, expiresAt = 1_000): RateLimitEntry => ({
+const entry = (bucket: string, limit: number, expiresAt = 1_000) => ({
   bucket,
   limit,
   cost: 1,

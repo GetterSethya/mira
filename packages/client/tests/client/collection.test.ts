@@ -15,7 +15,7 @@ import type { ExecuteFn } from "@/client/handler.js"
  * presenting its static type as `never`, which is assignable to every `T`.
  */
 function mockResponse(value: unknown): never
-function mockResponse(value: unknown): unknown {
+function mockResponse(value: unknown) {
   return value
 }
 
@@ -65,7 +65,7 @@ const FileCollection: AnyCollectionDef = {
   }
 }
 
-function makeTestExecute(captured: Array<{ method: string; url: string }>): ExecuteFn {
+function makeTestExecute(captured: Array<{ method: string; url: string }>) {
   return (req: HttpClientRequest.HttpClientRequest) =>
     Effect.sync(() => {
       captured.push({
@@ -87,7 +87,7 @@ function makeTestExecute(captured: Array<{ method: string; url: string }>): Exec
 
 function makeBodyCapturingExecute(
   captured: Array<{ method: string; url: string; bodyIsFormData: boolean }>
-): ExecuteFn {
+) {
   return (req: HttpClientRequest.HttpClientRequest) =>
     Effect.sync(() => {
       captured.push({
@@ -685,7 +685,7 @@ describe("getFullList", () => {
 })
 
 describe("retryOptions", () => {
-  function makeRetryExecute(failCount: number): { execute: ExecuteFn; callsMade: () => number } {
+  function makeRetryExecute(failCount: number) {
     let count = 0
     const execute: ExecuteFn = (req: HttpClientRequest.HttpClientRequest) =>
       Effect.gen(function* () {

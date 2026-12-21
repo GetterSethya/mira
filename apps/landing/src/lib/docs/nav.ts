@@ -456,7 +456,7 @@ type DocsPageInput = Omit<DocsPage, "disqualifierAnchor" | "children"> & {
   readonly children?: ReadonlyArray<DocsPageInput>
 }
 
-function defineDocsPage(page: DocsPageInput): DocsPage {
+function defineDocsPage(page: DocsPageInput) {
   const anchor = disqualifierAnchor(page.path)
   const children = page.children?.map(defineDocsPage)
 
@@ -879,7 +879,7 @@ export const docsSections: ReadonlyArray<DocsPage> = [
   })
 ]
 
-function flatten(pages: ReadonlyArray<DocsPage>): Array<DocsPage> {
+function flatten(pages: ReadonlyArray<DocsPage>) {
   const flat: Array<DocsPage> = []
 
   for (const page of pages) {

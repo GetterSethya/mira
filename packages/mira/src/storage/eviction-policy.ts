@@ -23,7 +23,7 @@ export interface StorageLike {
   keys?: () => ReadonlyArray<string>
 }
 
-const storageKeys = (storage: StorageLike): ReadonlyArray<string> | undefined => {
+const storageKeys = (storage: StorageLike) => {
   if (storage.keys !== undefined) return storage.keys()
   const length = storage.length
   if (storage.key === undefined || length === undefined) return undefined
@@ -138,13 +138,13 @@ export const decodeEvictionMarker = (raw: string): MarkerDecode => {
   return { ok: true, value: { version: 1, databaseName: raw, kind: "unknown" } }
 }
 
-export const encodeEvictionMarker = (marker: EvictionMarker): string => encodeMarker(marker)
+export const encodeEvictionMarker = (marker: EvictionMarker) => encodeMarker(marker)
 
 /** The marker value must name the configured logical database. */
 export const markerMatchesDatabase = (
   value: EvictionMarker | null,
   databaseName: string
-): boolean => value !== null && value.databaseName === databaseName
+) => value !== null && value.databaseName === databaseName
 
 /**
  * Write the marker on a first boot or an adoption, and upgrade an existing
@@ -304,7 +304,7 @@ export type MarkerRead =
       readonly reason: "read" | "disagree" | "corrupt"
     }
 
-const errorMessage = (error: unknown): string => {
+const errorMessage = (error: unknown) => {
   if (typeof error === "object" && error !== null) {
     const message: unknown = Reflect.get(error, "message")
     if (typeof message === "string" && message.length > 0) return message
@@ -334,6 +334,7 @@ const sameIdentity = (left: EvictionMarker, right: EvictionMarker) =>
   (left.serverVersion ?? null) === (right.serverVersion ?? null) &&
   (left.instanceId ?? null) === (right.instanceId ?? null)
 
+// @explicit-return -- preserves the MarkerRead union for callers
 const mergeFilesWritten = (values: ReadonlyArray<string>): MarkerRead | undefined => {
   const markers: Array<EvictionMarker> = []
   for (const value of values) {

@@ -15,5 +15,5 @@ export const resolveConfigValue = <A>(value: A | Config.Config<A>): Config.Confi
   isConfigValue(value) ? value : Config.succeed(value)
 
 /** Unwrap a string or Redacted<string> secret. */
-export const unwrapSecret = (value: string | Redacted.Redacted<string>): string =>
+export const unwrapSecret = (value: string | Redacted.Redacted<string>) =>
   typeof value === "string" ? value : Redacted.value(value)

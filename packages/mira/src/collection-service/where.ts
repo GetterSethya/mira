@@ -155,7 +155,7 @@ export function resolveCtxPlaceholders(
     const newSql = transformSqlCode(result.sql, (code) =>
       code.replace(
         new RegExp(`\\?|${CTX_PLACEHOLDER_PATTERN}`, "g"),
-        (match, g1, g2, g3): string => {
+        (match, g1, g2, g3) => {
           const authField = typeof g1 === "string" ? g1 : undefined
           const reqSource = typeof g2 === "string" ? g2 : undefined
           const reqKey = typeof g3 === "string" ? g3 : undefined
@@ -257,7 +257,7 @@ export function extractCtxRefs(sql: string): CtxRefs {
   return refs
 }
 
-const decodeFieldToken = (token: string): string => {
+const decodeFieldToken = (token: string) => {
   const base64 = token.replaceAll("-", "+").replaceAll("_", "/")
   const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")
   const binary = atob(padded)
@@ -286,7 +286,7 @@ export function resolveFieldRefs(
   const { params } = clause
 
   const newSql = transformSqlCode(clause.sql, (code) =>
-    code.replace(PAYLOAD_FIELD, (match, type: FieldValueType | undefined, token: string | undefined): string => {
+    code.replace(PAYLOAD_FIELD, (match, type: FieldValueType | undefined, token: string | undefined) => {
       if (match === "?") {
         resolved.push(encode(params[pIdx++]))
         return "?"

@@ -27,7 +27,7 @@ export function propertyToColumnType(prop: JsonSchemaProperty) {
  * wins; otherwise Mira fills the lengths it already controls. JSON has no
  * safe implicit length and stays unbounded.
  */
-function textMaxLength(prop: JsonSchemaProperty): number | undefined {
+function textMaxLength(prop: JsonSchemaProperty) {
   if (prop.maxLength !== undefined) return prop.maxLength
   if (prop["x-kind"] === "literalText") {
     const values = prop["x-literal"] ?? []
@@ -65,7 +65,7 @@ export function schemaToColumns(schema: CollectionSchema) {
   const requiredSet = new Set(schema.required ?? [])
   return Object.entries(schema.properties)
     .filter(([, prop]) => !prop["x-view-only"])
-    .map(([name, prop]): ColumnDef => {
+    .map(([name, prop]) => {
       const col: ColumnDef = {
         name,
         type: propertyToColumnType(prop),
@@ -120,22 +120,22 @@ function diffViewSchemas(
   name: string,
   stored: CollectionSchema | null,
   desired: CollectionSchema
-): Array<MigrationStep> {
+) {
+  const steps: Array<MigrationStep> = []
   const query = desired["x-view-query"]
-  if (!query) return []
+  if (!query) return steps
 
   if (stored === null) {
-    return [{ kind: "createView", view: name, query }]
+    steps.push({ kind: "createView", view: name, query })
+    return steps
   }
 
   if (stored["x-view-query"] !== query) {
-    return [
-      { kind: "dropView", view: name },
-      { kind: "createView", view: name, query }
-    ]
+    steps.push({ kind: "dropView", view: name })
+    steps.push({ kind: "createView", view: name, query })
   }
 
-  return []
+  return steps
 }
 
 /** Options that make text length a physical property on an opt-in dialect. */

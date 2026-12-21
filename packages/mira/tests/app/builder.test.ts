@@ -1,6 +1,6 @@
 import type { AnyCollectionDef } from "@gettersethya/mira-client"
 import { AuthCollection, BaseCollection, Field } from "@gettersethya/mira-client"
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import { describe, expect,it } from "vitest"
 
 import { MiraApp } from "@/app/app.js"
@@ -8,6 +8,7 @@ import { assertValidEmailTemplateCollections } from "@/app/app.js"
 import { MiraBuilder } from "@/app/builder.js"
 import { defineRule } from "@/app/index.js"
 import { MiraPlugin } from "@/app/plugin.js"
+import { AppConfig } from "@/config/index.js"
 import { SqliteDatabase } from "@/databases/sqlite.js"
 import { BuilderOrderError, IncompleteBuilderError } from "@/errors/startup.js"
 import { defaultCorsConfig } from "@/http/cors.js"
@@ -154,6 +155,19 @@ describe("MiraApp.extend()", () => {
     const app = fullBuilder().build()
     app.extend(pluginA).extend(pluginB)
     expect(app._getExtras()).toEqual([pluginA, pluginB])
+  })
+
+  it("accepts wrapped and defined plugin layers requiring app services", () => {
+    const layer = Layer.effectDiscard(
+      Effect.gen(function* () {
+        yield* AppConfig
+        yield* Effect.void
+      })
+    )
+    const wrapped = MiraPlugin.fromLayer(layer)
+    const defined = MiraPlugin.define({ layer })
+    const app = fullBuilder().build().extend(wrapped).extend(defined)
+    expect(app._getExtras()).toEqual([wrapped, defined])
   })
 })
 

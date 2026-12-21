@@ -56,7 +56,7 @@ export const browserBootBudget = (kind: BrowserDatabaseKind): BrowserTimeouts =>
   kind === "pglite-memory" || kind === "pglite-idb" ? PGLITE_TIMEOUTS : DEFAULT_BROWSER_TIMEOUTS
 
 /** `true` when the page-kind names a persistent store. */
-export const isDurableBrowserKind = (kind: BrowserDatabaseKind | undefined): boolean =>
+export const isDurableBrowserKind = (kind: BrowserDatabaseKind | undefined) =>
   kind === "sqlite-wasm-opfs" || kind === "pglite-idb"
 
 /**
@@ -117,7 +117,7 @@ export interface BrowserDatabasePlan {
   readonly eviction?: BrowserEvictionAdapter
 }
 
-const databaseLockName = (options: BrowserDatabaseOptions): string => {
+const databaseLockName = (options: BrowserDatabaseOptions) => {
   if (options.lockName !== undefined) return options.lockName
   if (options.kind === "pglite-idb" && options.databaseName !== undefined) {
     assertDatabaseName(options.databaseName)

@@ -114,7 +114,7 @@ for (const feature of databaseFeatures) {
   databaseFeatureNames.add(feature.feature)
 }
 
-function listMarkdown(dir: string): Array<string> {
+function listMarkdown(dir: string) {
   const files: Array<string> = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
@@ -128,7 +128,7 @@ function readContent(file: string) {
   return readFileSync(join(contentRoot, file), "utf8").replace(/\r\n/g, "\n")
 }
 
-function blockFiles(block: (typeof supportBlocks)[number]): Array<string> {
+function blockFiles(block: (typeof supportBlocks)[number]) {
   return "databases" in block ? [block.file, ...(block.additionalFiles ?? [])] : [block.file]
 }
 

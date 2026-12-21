@@ -14,7 +14,7 @@ import type {
   RateLimitPolicy
 } from "@/rate-limit/index.js"
 
-const high = (policy: RateLimitPolicy): RateLimitPolicy => ({
+const high = (policy: RateLimitPolicy) => ({
   ...policy,
   limit: Math.max(policy.limit, 10_000)
 })

@@ -46,7 +46,7 @@ const HeapCallFrameSchema = Schema.Struct({
 const HeapProfileNodeSchema: Schema.Codec<HeapProfileNode> = Schema.Struct({
   callFrame: Schema.optional(HeapCallFrameSchema),
   selfSize: Schema.optional(Schema.Finite),
-  children: Schema.optional(Schema.Array(Schema.suspend((): Schema.Codec<HeapProfileNode> => HeapProfileNodeSchema)))
+  children: Schema.optional(Schema.Array(Schema.suspend(() => HeapProfileNodeSchema)))
 })
 
 const HeapProfileSchema: Schema.Codec<HeapProfile> = Schema.Struct({
@@ -55,7 +55,7 @@ const HeapProfileSchema: Schema.Codec<HeapProfile> = Schema.Struct({
 
 const decodeHeapProfile = Schema.decodeSync(Schema.fromJsonString(HeapProfileSchema))
 
-const keyOf = (frame: HeapCallFrame | undefined): string => {
+const keyOf = (frame: HeapCallFrame | undefined) => {
   const name = frame?.functionName !== undefined && frame.functionName.length > 0 ? frame.functionName : "(anonymous)"
   const url = frame?.url !== undefined && frame.url.length > 0 ? frame.url : "(unknown)"
   const line = frame?.lineNumber ?? 0
@@ -66,7 +66,7 @@ export function summarizeHeapProfile(profile: HeapProfile): HeapSummary {
   const byFunction = new Map<string, number>()
   let totalBytes = 0
 
-  const visit = (node: HeapProfileNode): void => {
+  const visit = (node: HeapProfileNode) => {
     const self = node.selfSize ?? 0
     if (self > 0) {
       totalBytes += self

@@ -37,7 +37,7 @@ export interface BrowserFileGuardOptions {
   readonly storageAvailable: boolean
 }
 
-const fail = (feature: string, message: string): never => {
+const fail = (feature: string, message: string) => {
   throw new BrowserUnsupportedFeatureError({ feature, message })
 }
 

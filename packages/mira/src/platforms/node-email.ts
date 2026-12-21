@@ -1,24 +1,19 @@
 import { Effect, Layer } from "effect"
 import * as nodemailer from "nodemailer"
 
-import type {
-  EmailDescription,
-  EmailMessage,
-  EmailSendResult,
-  MailTransportConfig
-} from "@/email/types.js"
+import type { EmailDescription, EmailMessage, MailTransportConfig } from "@/email/types.js"
 import { EmailSendError, MailTransport } from "@/email/types.js"
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
 
-const stringField = (record: Record<string, unknown>, key: string): string | null =>
+const stringField = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === "string" ? record[key] : null
 
-const numberField = (record: Record<string, unknown>, key: string): number | null =>
+const numberField = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === "number" ? record[key] : null
 
-const toSendError = (error: unknown): EmailSendError => {
+const toSendError = (error: unknown) => {
   if (isRecord(error)) {
     return new EmailSendError({
       code: stringField(error, "code") ?? "EMAIL_SEND_FAILED",
@@ -35,7 +30,7 @@ const toSendError = (error: unknown): EmailSendError => {
   })
 }
 
-const makeTransporter = (config: MailTransportConfig): nodemailer.Transporter => nodemailer.createTransport({
+const makeTransporter = (config: MailTransportConfig) => nodemailer.createTransport({
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -50,6 +45,7 @@ const makeTransporter = (config: MailTransportConfig): nodemailer.Transporter =>
     }
   })
 
+// @explicit-return -- preserves the literal transport and enabled field types
 const describe = (config: MailTransportConfig): EmailDescription => ({
   enabled: true,
   transport: "smtp",
@@ -71,7 +67,7 @@ type TransporterUse<A> = (
 const withTransporter = <A>(
   config: MailTransportConfig,
   use: TransporterUse<A>
-): Effect.Effect<A, EmailSendError> =>
+) =>
   Effect.scoped(
     Effect.acquireRelease(
       Effect.try({ try: () => makeTransporter(config), catch: toSendError }),
@@ -82,7 +78,7 @@ const withTransporter = <A>(
     ).pipe(Effect.flatMap(use))
   )
 
-const toSendResult = (info: nodemailer.SentMessageInfo): EmailSendResult => ({
+const toSendResult = (info: nodemailer.SentMessageInfo) => ({
   messageId: info.messageId,
   accepted: info.accepted ?? [],
   rejected: info.rejected ?? []

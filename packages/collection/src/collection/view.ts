@@ -27,7 +27,7 @@ const viewFieldMessage = (name: string, field: ViewFieldName) =>
 
 const invalidViewField = (
   fields: Record<string, { viewOnly?: boolean }>
-): ViewFieldName | undefined => {
+) => {
   if (!fields.id || fields.id.viewOnly !== true) return "id"
   if (!fields.seqId || fields.seqId.viewOnly !== true) return "seqId"
   return undefined
@@ -63,7 +63,7 @@ export function viewCollectionConfigError(
 }
 
 /** @internal Exported for testing only. */
-export function validateViewFields(name: string, fields: Record<string, { viewOnly?: boolean }>): void {
+export function validateViewFields(name: string, fields: Record<string, { viewOnly?: boolean }>) {
   const field = invalidViewField(fields)
   if (field === undefined) return
   throw new ViewCollectionConfigError({
@@ -77,12 +77,12 @@ function makeViewBuilder<F extends ViewFields & FieldsMap>(
   name: string,
   query: string,
   fields: F
-): ViewCollectionBuilder<F> {
+) {
   let _schema: (CollectionSchema & { "x-collection-kind": "view" }) | undefined
   return {
     name,
     fields,
-    get schema(): CollectionSchema & { "x-collection-kind": "view" } {
+    get schema() {
       if (_schema === undefined) {
         _schema = toJSONSchema("view", name, fields, {
           viewQuery: query,

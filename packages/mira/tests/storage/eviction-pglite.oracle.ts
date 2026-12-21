@@ -40,9 +40,8 @@ import {
   type MarkerRead
 } from "@/storage/eviction-policy.js"
 import { pgliteIdbName, pgliteResetPlan } from "@/storage/paths.js"
-import { PgliteIdbError, probePgliteStore, type PgliteIdbPort } from "@/storage/pglite-idb.js"
+import { PgliteIdbError, probePgliteStore } from "@/storage/pglite-idb.js"
 import { authorizeReset, type ResetRefusal } from "@/browser/eviction-adapter.js"
-import type { EvictionPresence } from "@/storage/eviction-adapter-types.js"
 import type { BrowserStorageResetAuthorization } from "@/storage/eviction-adapter-types.js"
 
 const DATABASE_NAME_PATTERN = /^[a-z0-9._-]{1,64}$/
@@ -77,7 +76,7 @@ const appIdArb: fc.Arbitrary<string> = fc
 const observedAt = (
   trace: ReadonlyArray<{ checkpoint: string; value: unknown }>,
   name: string
-): unknown => trace.find((entry) => entry.checkpoint === name)?.value
+) => trace.find((entry) => entry.checkpoint === name)?.value
 
 const checkAll = (
   law: string,
@@ -145,20 +144,13 @@ const SPLIT_WARNING =
 const VERSION_WARNING =
   "The PGlite store had no version marker; the current server version will be recorded."
 
-interface BootModelResult {
-  readonly action: string
-  readonly warningKind: WarningKind
-  readonly warningText: string | null
-  readonly warningPresent: boolean
-}
-
-const noWarning = (): Pick<BootModelResult, "warningKind" | "warningText" | "warningPresent"> => ({
+const noWarning = () => ({
   warningKind: "none",
   warningText: null,
   warningPresent: false
 })
 
-const warningTextOf = (kind: WarningKind): string | null =>
+const warningTextOf = (kind: WarningKind) =>
   kind === "split" ? SPLIT_WARNING : kind === "version" ? VERSION_WARNING : null
 
 /**
@@ -198,7 +190,7 @@ const versionWarningTable: Readonly<Record<string, boolean>> = {
   "existing|legacy|false": false
 }
 
-const bootModel = (input: BootHistory): BootModelResult => {
+const bootModel = (input: BootHistory) => {
   if (input.foreignDatabasePresent) {
     return { action: "check-error:foreign-store", ...noWarning() }
   }
@@ -252,6 +244,7 @@ const bootModel = (input: BootHistory): BootModelResult => {
   }
 }
 
+// @explicit-return -- branch union needs literal `ok`, `version`, and `reason` tags
 const bootMarker = (input: BootHistory): MarkerRead => {
   if (input.marker === "absent") return { ok: true, value: null }
   if (input.marker === "unreadable") {
@@ -280,7 +273,7 @@ const bootPresence = (input: BootHistory) => ({
   foreignDatabasePresent: input.foreignDatabasePresent
 })
 
-const bootReach = (input: BootHistory): string => {
+const bootReach = (input: BootHistory) => {
   const model = bootModel(input)
   if (model.action.startsWith("check-error:")) return model.action.slice("check-error:".length)
   if (model.action === "evicted") return "evicted"
@@ -318,7 +311,7 @@ oracleProperty({
       {
         name: "first-boot",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: false,
@@ -332,7 +325,7 @@ oracleProperty({
       {
         name: "foreign-database",
         enters: ["database"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -346,7 +339,7 @@ oracleProperty({
       {
         name: "foreign-database-evicted",
         enters: ["evicted"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -363,7 +356,7 @@ oracleProperty({
       {
         name: "adopt-pglite",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -378,7 +371,7 @@ oracleProperty({
       {
         name: "adopt-no-split",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -393,7 +386,7 @@ oracleProperty({
       {
         name: "adopt-files-present",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -408,7 +401,7 @@ oracleProperty({
       {
         name: "adopt-version-no-files",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -423,7 +416,7 @@ oracleProperty({
       {
         name: "adopt-files-present-version",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -438,7 +431,7 @@ oracleProperty({
       {
         name: "adopt-files-present-version-no-warn",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -453,7 +446,7 @@ oracleProperty({
       {
         name: "adopt-files-present-no-version",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -468,7 +461,7 @@ oracleProperty({
       {
         name: "adopt-no-files-no-warn",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: true,
@@ -483,7 +476,7 @@ oracleProperty({
       {
         name: "existing-version-not-required",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -501,7 +494,7 @@ oracleProperty({
       {
         name: "existing-legacy-not-required",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -519,7 +512,7 @@ oracleProperty({
       {
         name: "first-boot-warn",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           databasePresent: false,
@@ -534,7 +527,7 @@ oracleProperty({
       {
         name: "existing",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -552,7 +545,7 @@ oracleProperty({
       {
         name: "split-warning",
         enters: ["split-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -570,7 +563,7 @@ oracleProperty({
       {
         name: "split-files-present",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -588,7 +581,7 @@ oracleProperty({
       {
         name: "split-over-version",
         enters: ["split-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -606,7 +599,7 @@ oracleProperty({
       {
         name: "files-present-version",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -624,7 +617,7 @@ oracleProperty({
       {
         name: "files-present-version-no-warn",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -642,7 +635,7 @@ oracleProperty({
       {
         name: "existing-files-present-no-version",
         enters: ["proceed"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -660,7 +653,7 @@ oracleProperty({
       {
         name: "existing-versionless",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -678,7 +671,7 @@ oracleProperty({
       {
         name: "evicted",
         enters: ["evicted"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -695,7 +688,7 @@ oracleProperty({
       {
         name: "evicted-files",
         enters: ["evicted"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           adapterKind: "sqlite-wasm-opfs",
@@ -710,7 +703,7 @@ oracleProperty({
       {
         name: "foreign-store",
         enters: ["foreign-store"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "absent",
           foreignDatabasePresent: true,
@@ -720,7 +713,7 @@ oracleProperty({
       {
         name: "foreign-kind",
         enters: ["kind"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: false,
@@ -735,7 +728,7 @@ oracleProperty({
       {
         name: "database",
         enters: ["database"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "versioned",
           markerOther: true,
@@ -751,7 +744,7 @@ oracleProperty({
       {
         name: "unreadable-pglite",
         enters: ["marker"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "unreadable",
           adapterKind: "pglite-idb",
@@ -764,7 +757,7 @@ oracleProperty({
       {
         name: "disagree",
         enters: ["marker"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "disagree",
           adapterKind: "sqlite-wasm-opfs",
@@ -777,7 +770,7 @@ oracleProperty({
       {
         name: "corrupt",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "corrupt",
           adapterKind: "sqlite-wasm-opfs",
@@ -791,7 +784,7 @@ oracleProperty({
       {
         name: "unreadable-sqlite",
         enters: ["adopt-warning"],
-        build: (base: BootHistory): BootHistory => ({
+        build: (base: BootHistory) => ({
           ...base,
           marker: "unreadable",
           adapterKind: "sqlite-wasm-opfs",
@@ -1103,7 +1096,7 @@ const versionArb: fc.Arbitrary<VersionHistory> = fc.record({
   required: fc.boolean()
 })
 
-const versionModel = (input: VersionHistory): string => {
+const versionModel = (input: VersionHistory) => {
   const runtime = input.runtime === null || input.runtime.length === 0 ? undefined : input.runtime
   if (input.required && runtime === undefined) return "unknown"
   if (input.marker === "absent" || input.marker === "legacy") return "adopt"
@@ -1111,6 +1104,7 @@ const versionModel = (input: VersionHistory): string => {
   return input.stored === runtime ? "match" : "mismatch"
 }
 
+// @explicit-return -- `version` must stay the literal 1 for EvictionMarker
 const versionMarker = (input: VersionHistory): EvictionMarker | null => {
   if (input.marker === "absent") return null
   if (input.marker === "legacy") {
@@ -1145,7 +1139,7 @@ oracleProperty({
       {
         name: "unknown",
         enters: ["unknown"],
-        build: (base: VersionHistory): VersionHistory => ({
+        build: (base: VersionHistory) => ({
           ...base,
           marker: "versioned",
           required: true,
@@ -1155,7 +1149,7 @@ oracleProperty({
       {
         name: "adopt",
         enters: ["adopt"],
-        build: (base: VersionHistory): VersionHistory => ({
+        build: (base: VersionHistory) => ({
           ...base,
           marker: "legacy",
           required: true,
@@ -1165,7 +1159,7 @@ oracleProperty({
       {
         name: "match",
         enters: ["match"],
-        build: (base: VersionHistory): VersionHistory => ({
+        build: (base: VersionHistory) => ({
           ...base,
           marker: "versioned",
           stored: "18.7",
@@ -1176,7 +1170,7 @@ oracleProperty({
       {
         name: "mismatch",
         enters: ["mismatch"],
-        build: (base: VersionHistory): VersionHistory => ({
+        build: (base: VersionHistory) => ({
           ...base,
           marker: "versioned",
           stored: "18.7",
@@ -1256,12 +1250,12 @@ oracleProperty({
       {
         name: "plan",
         enters: ["plan"],
-        build: (base: PlanHistory): PlanHistory => ({ ...base, appId: "ab-a", databaseName: "a.b" })
+        build: (base: PlanHistory) => ({ ...base, appId: "ab-a", databaseName: "a.b" })
       },
       {
         name: "boundary",
         enters: ["boundary"],
-        build: (base: PlanHistory): PlanHistory => ({
+        build: (base: PlanHistory) => ({
           ...base,
           appId: "a".repeat(32),
           databaseName: "a".repeat(64)
@@ -1344,21 +1338,30 @@ const expectedIdbName = (input: PresenceHistory) => `/pglite/${input.databaseNam
 const listedName = (input: PresenceHistory) =>
   input.listOther ? "/pglite/other.db" : expectedIdbName(input)
 
-const presenceModel = (
-  input: PresenceHistory
-): { readonly present: boolean } | { readonly threw: true; readonly error: string } => {
-  if (input.listFails) return { threw: true, error: "list failed" }
+type PresenceModelResult =
+  | { readonly present: boolean }
+  | { readonly threw: true; readonly error: string }
+
+const presenceModel = (input: PresenceHistory) => {
+  if (input.listFails) {
+    const result: PresenceModelResult = { threw: true, error: "list failed" }
+    return result
+  }
   const listed = input.listed && !input.listOther
-  if (input.countFails && listed) return { threw: true, error: "count failed" }
-  return { present: listed && input.store && input.keys > 0 }
+  if (input.countFails && listed) {
+    const result: PresenceModelResult = { threw: true, error: "count failed" }
+    return result
+  }
+  const result: PresenceModelResult = { present: listed && input.store && input.keys > 0 }
+  return result
 }
 
-const makePort = (input: PresenceHistory): PgliteIdbPort => ({
+const makePort = (input: PresenceHistory) => ({
   list: () =>
     input.listFails
       ? Effect.fail(new PgliteIdbError({ operation: "list", cause: new Error("list failed") }))
       : Effect.succeed(input.listed ? [listedName(input)] : []),
-  count: (databaseName, storeName) =>
+  count: (databaseName: string, storeName: string) =>
     input.countFails
       ? Effect.fail(new PgliteIdbError({ operation: "count", cause: new Error("count failed") }))
       : Effect.succeed(
@@ -1373,7 +1376,7 @@ const makePort = (input: PresenceHistory): PgliteIdbPort => ({
 
 const causeMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
-const errorCause = (error: unknown): unknown =>
+const errorCause = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
   Reflect.get(error, "_tag") === "PgliteIdbError"
@@ -1402,7 +1405,7 @@ oracleProperty({
       {
         name: "present",
         enters: ["present"],
-        build: (base: PresenceHistory): PresenceHistory => ({
+        build: (base: PresenceHistory) => ({
           ...base,
           databaseName: "a.b",
           listed: true,
@@ -1416,7 +1419,7 @@ oracleProperty({
       {
         name: "absent",
         enters: ["absent"],
-        build: (base: PresenceHistory): PresenceHistory => ({
+        build: (base: PresenceHistory) => ({
           ...base,
           databaseName: "a.b",
           listed: true,
@@ -1430,7 +1433,7 @@ oracleProperty({
       {
         name: "near-miss",
         enters: ["absent"],
-        build: (base: PresenceHistory): PresenceHistory => ({
+        build: (base: PresenceHistory) => ({
           ...base,
           databaseName: "a.b",
           listed: true,
@@ -1444,7 +1447,7 @@ oracleProperty({
       {
         name: "list-error",
         enters: ["error"],
-        build: (base: PresenceHistory): PresenceHistory => ({
+        build: (base: PresenceHistory) => ({
           ...base,
           databaseName: "a.b",
           listOther: false,
@@ -1455,7 +1458,7 @@ oracleProperty({
       {
         name: "count-error",
         enters: ["error"],
-        build: (base: PresenceHistory): PresenceHistory => ({
+        build: (base: PresenceHistory) => ({
           ...base,
           databaseName: "a.b",
           listed: true,
@@ -1566,6 +1569,7 @@ const authorizationArb: fc.Arbitrary<AuthorizationHistory> = fc.record({
   foreignAppPresent: fc.boolean()
 })
 
+// @explicit-return -- `version` must stay the literal 1 for EvictionMarker
 const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null => {
   if (input.marker === "absent") return null
   if (input.marker === "legacy") {
@@ -1580,14 +1584,14 @@ const authorizationMarker = (input: AuthorizationHistory): EvictionMarker | null
   }
 }
 
-const authorizationPresence = (input: AuthorizationHistory): EvictionPresence => ({
+const authorizationPresence = (input: AuthorizationHistory) => ({
   databasePresent: input.databasePresent,
   filesPresent: input.filesPresent,
   foreignDatabasePresent: input.foreignDatabasePresent,
   ...(input.foreignAppPresent ? { foreignAppId: "other-app" } : {})
 })
 
-const authorizationModel = (input: AuthorizationHistory): string => {
+const authorizationModel = (input: AuthorizationHistory) => {
   if (input.foreignAppPresent) return "foreign-app"
   if (input.foreignDatabasePresent) return "state"
   const adapterKind = input.storeKind === "pglite" ? "pglite-idb" : "sqlite-wasm-opfs"
@@ -1614,7 +1618,10 @@ const authorizationModel = (input: AuthorizationHistory): string => {
   return instanceMatches ? "none" : "instance"
 }
 
-const makeAuthorization = (input: AuthorizationHistory): BrowserStorageResetAuthorization =>
+// @explicit-return -- `kind` must stay the literal discriminator of the union
+const makeAuthorization = (
+  input: AuthorizationHistory
+): BrowserStorageResetAuthorization =>
   input.authorization === "version-mismatch"
     ? {
         kind: "version-mismatch",
@@ -1652,7 +1659,7 @@ oracleProperty({
       {
         name: "allowed",
         enters: ["allowed"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "version-mismatch",
           marker: "versioned",
@@ -1671,7 +1678,7 @@ oracleProperty({
       {
         name: "evicted-allowed",
         enters: ["allowed"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "evicted",
           marker: "versioned",
@@ -1690,7 +1697,7 @@ oracleProperty({
       {
         name: "partial-reset",
         enters: ["allowed"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "version-mismatch",
           marker: "versioned",
@@ -1709,7 +1716,7 @@ oracleProperty({
       {
         name: "version",
         enters: ["version"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "version-mismatch",
           marker: "absent",
@@ -1728,7 +1735,7 @@ oracleProperty({
       {
         name: "instance",
         enters: ["instance"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "version-mismatch",
           marker: "versioned",
@@ -1747,7 +1754,7 @@ oracleProperty({
       {
         name: "state",
         enters: ["state"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "evicted",
           marker: "absent",
@@ -1762,7 +1769,7 @@ oracleProperty({
       {
         name: "foreign",
         enters: ["state"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "evicted",
           marker: "versioned",
@@ -1779,7 +1786,7 @@ oracleProperty({
       {
         name: "foreign-kind",
         enters: ["state"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "version-mismatch",
           marker: "versioned",
@@ -1798,7 +1805,7 @@ oracleProperty({
       {
         name: "foreign-app",
         enters: ["foreign-app"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "evicted",
           marker: "versioned",
@@ -1817,7 +1824,7 @@ oracleProperty({
       {
         name: "evicted-instance",
         enters: ["instance"],
-        build: (base: AuthorizationHistory): AuthorizationHistory => ({
+        build: (base: AuthorizationHistory) => ({
           ...base,
           authorization: "evicted",
           marker: "absent",

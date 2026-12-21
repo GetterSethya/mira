@@ -15,14 +15,14 @@ import type { RateLimitRequest } from "@/rate-limit/index.js"
 import { EmailService } from "./types.js"
 import type { EmailMessage } from "./types.js"
 
-const headerValue = (message: EmailMessage, name: string): string | null => {
+const headerValue = (message: EmailMessage, name: string) => {
   for (const [key, value] of Object.entries(message.headers ?? {})) {
     if (key.toLowerCase() === name && typeof value === "string") return value
   }
   return null
 }
 
-const recipientsOf = (message: EmailMessage): ReadonlyArray<string> => {
+const recipientsOf = (message: EmailMessage) => {
   const recipients = new Set<string>()
   const add = (value: string) => {
     const trimmed = value.trim()

@@ -14,7 +14,7 @@ import {
   // oxlint-disable-next-line import/no-relative-parent-imports
 } from "../ui/src/lib/schema-inspection.js"
 
-function baseSchema(overrides: Partial<CollectionSchema> = {}): CollectionSchema {
+function baseSchema(overrides: Partial<CollectionSchema> = {}) {
   return {
     name: "posts",
     kind: "base",
@@ -30,7 +30,7 @@ function baseSchema(overrides: Partial<CollectionSchema> = {}): CollectionSchema
   }
 }
 
-function authSchema(overrides: Partial<CollectionSchema> = {}): CollectionSchema {
+function authSchema(overrides: Partial<CollectionSchema> = {}) {
   return {
     name: "users",
     kind: "auth",
@@ -43,7 +43,7 @@ function authSchema(overrides: Partial<CollectionSchema> = {}): CollectionSchema
   }
 }
 
-function viewSchema(overrides: Partial<CollectionSchema> = {}): CollectionSchema {
+function viewSchema(overrides: Partial<CollectionSchema> = {}) {
   return {
     name: "publishedPosts",
     kind: "view",

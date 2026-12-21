@@ -62,13 +62,6 @@ type History = {
   node: FilterNode
 }
 
-type Flags = {
-  quote: "none" | "double" | "backtick"
-  pattern: "none" | "LIKE" | "ILIKE" | "LOWER"
-  cast: "none" | "postgres" | "cast"
-  params: number
-}
-
 const PROFILE = {
   sqlite: {
     quote: "double",
@@ -131,6 +124,7 @@ const OPTIONS: Record<Profile, FilterCompileOptions> = {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasLike = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -145,6 +139,7 @@ const hasLike = (node: FilterNode): boolean => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasTypedValue = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -164,6 +159,7 @@ const hasTypedValue = (node: FilterNode): boolean => {
   }
 }
 
+// @explicit-return -- Recursive tree count needs the return type to break inference.
 const paramCount = (node: FilterNode): number => {
   switch (node.op) {
     case "and":
@@ -183,6 +179,7 @@ const paramCount = (node: FilterNode): number => {
   }
 }
 
+// @explicit-return -- Recursive tree check needs the return type to break inference.
 const hasFieldReference = (node: FilterNode): boolean => {
   switch (node.op) {
     case "and":
@@ -197,7 +194,7 @@ const hasFieldReference = (node: FilterNode): boolean => {
   }
 }
 
-const expectedFlags = (history: History): Flags => ({
+const expectedFlags = (history: History) => ({
   quote: hasFieldReference(history.node) ? PROFILE[history.profile].quote : "none",
   pattern: hasLike(history.node) ? PROFILE[history.profile].pattern : "none",
   cast: hasTypedValue(history.node) ? PROFILE[history.profile].cast : "none",
@@ -205,11 +202,11 @@ const expectedFlags = (history: History): Flags => ({
 })
 
 const TAG = {
-  quote: (sql: string): Flags["quote"] =>
+  quote: (sql: string) =>
     sql.includes("`") ? "backtick" : sql.includes('"') ? "double" : "none",
-  pattern: (sql: string): Flags["pattern"] =>
+  pattern: (sql: string) =>
     sql.includes("ILIKE") ? "ILIKE" : sql.includes("LOWER(") ? "LOWER" : sql.includes(" LIKE ") ? "LIKE" : "none",
-  cast: (sql: string): Flags["cast"] =>
+  cast: (sql: string) =>
     sql.includes("::") ? "postgres" : sql.includes("CAST(") ? "cast" : "none"
 }
 
@@ -233,7 +230,7 @@ const PATTERNS = ["%a%", "A%", "_eta", ""] as const
 const COMPARISONS = ["eq", "neq", "gt", "gte", "lt", "lte"] as const
 const FIELDS: ReadonlyArray<Field> = ["n", "s", "b"]
 
-const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
+const leafFor = (field: Field) => {
   const value: fc.Arbitrary<unknown> =
     field === "s"
       ? fc.constantFrom(...TEXT_VALUES)
@@ -269,6 +266,7 @@ const leafFor = (field: Field): fc.Arbitrary<FilterNode> => {
   return fc.oneof(...leaves)
 }
 
+// @explicit-return -- Recursive arbitrary builder needs the return type to break inference.
 const nodeArb = (depth: number): fc.Arbitrary<FilterNode> => {
   const leaf = fc.oneof(...FIELDS.map(leafFor))
   if (depth <= 0) return leaf
@@ -326,16 +324,16 @@ oracleProperty({
     fixedSeeds: [20261204],
     states: ["sqlite", "postgres", "mysql", "like", "value-free"],
     constructed: [
-      { name: "sqlite", enters: ["sqlite"], build: (): History => ({ profile: "sqlite", node: eqNode }) },
+      { name: "sqlite", enters: ["sqlite"], build: () => ({ profile: "sqlite", node: eqNode }) },
       {
         name: "postgres-like",
         enters: ["postgres", "like"],
-        build: (): History => ({ profile: "postgres", node: likeNode })
+        build: () => ({ profile: "postgres", node: likeNode })
       },
       {
         name: "mysql-null",
         enters: ["mysql", "value-free"],
-        build: (): History => ({ profile: "mysql", node: nullNode })
+        build: () => ({ profile: "mysql", node: nullNode })
       }
     ]
   },

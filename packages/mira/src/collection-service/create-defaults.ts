@@ -12,7 +12,7 @@ import type { RepoRecord } from "@/repository/types.js"
  * `null` is preserved for a user field. A system column is `NOT NULL` even when
  * it is not required, so a null default there is skipped.
  */
-function normalizeDefault(prop: JsonSchemaProperty): unknown {
+function normalizeDefault(prop: JsonSchemaProperty) {
   const value = prop.default
   if (value === undefined) return undefined
   if (value === null) return prop["x-system"] === true ? undefined : null
@@ -41,7 +41,7 @@ function normalizeDefault(prop: JsonSchemaProperty): unknown {
  * boolean, so normalize every form here. Otherwise SQLite would store the text
  * `"true"` in an INTEGER column and the decoder would return a string.
  */
-function normalizeBooleanDefault(value: unknown): boolean | undefined {
+function normalizeBooleanDefault(value: unknown) {
   if (typeof value === "boolean") return value
   if (value === 0) return false
   if (value === 1) return true

@@ -33,7 +33,7 @@ function generate(schemas: ReadonlyArray<ApiCollectionSchema>, include?: Readonl
   )
 }
 
-function expectParses(source: string): void {
+function expectParses(source: string) {
   const result = ts.transpileModule(source, {
     reportDiagnostics: true,
     compilerOptions: {

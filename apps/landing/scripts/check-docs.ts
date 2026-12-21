@@ -39,7 +39,7 @@ const packageRoot = process.cwd()
 const repoRoot = join(packageRoot, "../..")
 const contentDir = join(packageRoot, "src/lib/docs/content")
 
-function listMarkdown(dir: string): Array<string> {
+function listMarkdown(dir: string) {
   const files: Array<string> = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)

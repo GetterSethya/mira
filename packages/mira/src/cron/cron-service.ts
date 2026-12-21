@@ -156,21 +156,24 @@ export function makeCronServiceLayer<R>(defs: ReadonlyArray<CronDef<R>>) {
               return yield* loadPersistedCronState(sql, dialect)
             })
 
-      const initialEntries = defs.map((def): [string, CronState] => {
-        const entry = persisted[def.name]
-        return [
-          def.name,
-          {
-            name: def.name,
-            description: def.description,
-            status: "standby" as const,
-            lastRunAt: entry?.lastRunAt ? new Date(entry.lastRunAt) : undefined,
-            lastStatus: entry?.lastStatus ?? undefined,
-            lastDurationMs: entry?.lastDurationMs ?? undefined,
-            lastError: entry?.lastError ?? undefined
-          }
-        ]
-      })
+      const initialEntries = defs.map(
+        // @explicit-return -- map callback must return a tuple for HashMap.fromIterable
+        (def): [string, CronState] => {
+          const entry = persisted[def.name]
+          return [
+            def.name,
+            {
+              name: def.name,
+              description: def.description,
+              status: "standby" as const,
+              lastRunAt: entry?.lastRunAt ? new Date(entry.lastRunAt) : undefined,
+              lastStatus: entry?.lastStatus ?? undefined,
+              lastDurationMs: entry?.lastDurationMs ?? undefined,
+              lastError: entry?.lastError ?? undefined
+            }
+          ]
+        }
+      )
       const stateRef = yield* Ref.make(HashMap.fromIterable(initialEntries))
 
       const env = yield* Effect.context<R>()

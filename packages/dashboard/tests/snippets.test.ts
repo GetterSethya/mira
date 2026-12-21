@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 
 import type { ApiCollectionSchema } from "@gettersethya/mira-client"
 
-import type { SnippetBlock, SnippetSection } from "@/snippets.js"
+import type { SnippetSection } from "@/snippets.js"
 import { curlSections, fetchSections, sdkSections } from "@/snippets.js"
 import { posts, publishedPosts, users } from "./fixtures.js"
 import type { PackageManager } from "@/package-manager.js"
@@ -26,16 +26,15 @@ function optionsWithManager(schema: ApiCollectionSchema, packageManager: Package
   return { schema, allSchemas: all, baseUrl, packageManager }
 }
 
-function blocks(sections: ReadonlyArray<SnippetSection>): ReadonlyArray<SnippetBlock> {
+function blocks(sections: ReadonlyArray<SnippetSection>) {
   return sections.flatMap((section) => section.blocks)
 }
 
-// oxlint-disable-next-line typescript/no-redundant-type-constituents -- oxlint's type program does not resolve the `@/*` alias from `tests/` (the dashboard tsconfig only includes `src`), so `SnippetBlock` shows up as an error type here; `tsc` and vitest resolve it
-function block(sections: ReadonlyArray<SnippetSection>, id: string): SnippetBlock | undefined {
+function block(sections: ReadonlyArray<SnippetSection>, id: string) {
   return blocks(sections).find((candidate) => candidate.id === id)
 }
 
-function requiredBlock(sections: ReadonlyArray<SnippetSection>, id: string): SnippetBlock {
+function requiredBlock(sections: ReadonlyArray<SnippetSection>, id: string) {
   const found = block(sections, id)
   if (found === undefined) throw new Error(`missing snippet block: ${id}`)
   return found

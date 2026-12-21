@@ -51,7 +51,7 @@ const isIdbFactory = (value: unknown): value is IdbFactory =>
   typeof Reflect.get(value, "open") === "function" &&
   typeof Reflect.get(value, "deleteDatabase") === "function"
 
-const indexedDb = (): IdbFactory => {
+const indexedDb = () => {
   const value: unknown = Reflect.get(globalThis, "indexedDB")
   if (!isIdbFactory(value)) {
     throw new Error("indexedDB is unavailable; the PGlite store cannot be checked.")
@@ -59,13 +59,13 @@ const indexedDb = (): IdbFactory => {
   return value
 }
 
-const factory = (): Effect.Effect<IdbFactory, PgliteIdbError> =>
+const factory = () =>
   Effect.try({
     try: () => indexedDb(),
     catch: (cause) => new PgliteIdbError({ operation: "open", cause })
   })
 
-const openExisting = (name: string): Effect.Effect<IdbDatabase | undefined, PgliteIdbError> =>
+const openExisting = (name: string) =>
   Effect.gen(function* () {
     const idb = yield* factory()
     const request = yield* Effect.try({
@@ -140,7 +140,7 @@ const openExisting = (name: string): Effect.Effect<IdbDatabase | undefined, Pgli
 const countStoreKeys = (
   database: IdbDatabase,
   storeName: string
-): Effect.Effect<number, PgliteIdbError> =>
+) =>
   Effect.gen(function* () {
     const request = yield* Effect.try({
       try: () => database.transaction(storeName, "readonly").objectStore(storeName).count(),
@@ -160,7 +160,7 @@ const countStoreKeys = (
     })
   })
 
-const countKeys = (databaseName: string, storeName: string): Effect.Effect<number, PgliteIdbError> =>
+const countKeys = (databaseName: string, storeName: string) =>
   Effect.gen(function* () {
     const database = yield* openExisting(databaseName)
     if (database === undefined) return 0
@@ -171,7 +171,7 @@ const countKeys = (databaseName: string, storeName: string): Effect.Effect<numbe
     return yield* counted.pipe(Effect.ensuring(Effect.sync(() => database.close())))
   })
 
-const deleteDatabase = (name: string): Effect.Effect<void, PgliteIdbError> =>
+const deleteDatabase = (name: string) =>
   Effect.gen(function* () {
     const idb = yield* factory()
     const request = yield* Effect.try({
@@ -203,7 +203,7 @@ const deleteDatabase = (name: string): Effect.Effect<void, PgliteIdbError> =>
     })
   })
 
-const listDatabases = (): Effect.Effect<ReadonlyArray<string>, PgliteIdbError> =>
+const listDatabases = () =>
   Effect.gen(function* () {
     const idb = yield* factory()
     const databases: unknown = Reflect.get(idb, "databases")

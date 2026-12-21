@@ -2,7 +2,6 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 
-import type { TranslatePlanContext } from "@/dialect/dialect.js"
 import { postgresDdlSql } from "@/dialect/dialect-postgres.js"
 import type { ColumnDef, MigrationStep } from "@/migrator/types.js"
 
@@ -10,7 +9,7 @@ const column = (
   name: string,
   type: ColumnDef["type"],
   overrides: Partial<ColumnDef> = {}
-): ColumnDef => ({
+) => ({
   name,
   type,
   nullable: false,
@@ -25,7 +24,7 @@ const seqId = column("seqId", "integer", {
 const id = column("id", "text", { unique: true, xSystem: true })
 const title = column("title", "text")
 
-const context = (): TranslatePlanContext => ({
+const context = () => ({
   tables: new Map(),
   views: new Map(),
   readonlyQuery: () => Effect.succeed([])

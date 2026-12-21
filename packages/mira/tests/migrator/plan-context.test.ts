@@ -11,6 +11,7 @@ import { Migrator, MigratorLive, buildPlanContext } from "@/migrator/migrator.js
 
 const sqliteLayer = SqliteClient.layer({ filename: ":memory:" })
 
+// @explicit-return -- contextually types translatePlan parameters
 const capturingDialect = (
   captured: Array<TranslatePlanContext>,
   notes?: ReadonlyArray<string>

@@ -152,7 +152,7 @@ const batchedConfig: ResolvedBatchMutationConfig = {
 const withQueue = (
   config: ResolvedBatchMutationConfig,
   overrides: Partial<NonNullable<ResolvedBatchMutationConfig["queue"]>>
-): ResolvedBatchMutationConfig => ({
+) => ({
   ...config,
   queue: config.queue === null ? null : { ...config.queue, ...overrides }
 })
@@ -165,7 +165,7 @@ const mutationConfig: ResolvedBatchMutationConfig = {
 
 type ServiceRequirements = Repository | SqlClient.SqlClient | FileStorageService | DialectService | AuthService
 
-function serviceDeps<A, E>(layer: Layer.Layer<A, E, ServiceRequirements>): Layer.Layer<A, E, never> {
+function serviceDeps<A, E>(layer: Layer.Layer<A, E, ServiceRequirements>) {
   return layer.pipe(
     Layer.provide(RepositoryLive),
     Layer.provide(sqliteLayer),
@@ -370,7 +370,7 @@ const collectBatchedReal = <A>(
     yield* stats.flushNow
     return yield* Fiber.join(fiber)
   })
-function failureTag(exit: Exit.Exit<unknown, CollectionError>): string | undefined {
+function failureTag(exit: Exit.Exit<unknown, CollectionError>) {
   if (Exit.isSuccess(exit)) return undefined
   return Cause.findFail(exit.cause).pipe(
     Result.match({
@@ -420,7 +420,7 @@ function makeInstrumentedStatsLayer(
     readonly failFlushTimes?: number
     readonly commitSignal?: Deferred.Deferred<void>
   } = {}
-): Layer.Layer<BatchMutationStats> {
+) {
   return Layer.effect(
     BatchMutationStats,
     Effect.gen(function* () {
@@ -1082,6 +1082,7 @@ interface RecordedCall {
 }
 
 /** Collects every string leaf of a recorded interpolation (fragments are objects). */
+// @explicit-return -- recursive traversal requires an explicit array return type
 const stringsIn = (value: unknown): ReadonlyArray<string> => {
   if (typeof value === "string") return [value]
   if (Array.isArray(value)) return value.flatMap(stringsIn)
@@ -1094,7 +1095,7 @@ const stringsIn = (value: unknown): ReadonlyArray<string> => {
  * fragments: `sql.literal("BEGIN")` arrives as a value with an empty leading
  * template string, so recording the strings alone would miss it.
  */
-const recordingSqlLayer = (recorded: Array<RecordedCall>): Layer.Layer<SqlClient.SqlClient> =>
+const recordingSqlLayer = (recorded: Array<RecordedCall>) =>
   Layer.effect(
     SqlClient.SqlClient,
     Effect.gen(function* () {

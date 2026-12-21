@@ -13,7 +13,7 @@ const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const UI_SRC = join(PACKAGE_ROOT, "ui", "src")
 const SOURCE_EXTENSIONS = [".svelte", ".ts", ".tsx", ".js"]
 
-function sourceFiles(dir: string): Array<string> {
+function sourceFiles(dir: string) {
   const files: Array<string> = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
@@ -26,7 +26,7 @@ function sourceFiles(dir: string): Array<string> {
   return files
 }
 
-function filesMatching(pattern: RegExp): Array<string> {
+function filesMatching(pattern: RegExp) {
   return sourceFiles(UI_SRC)
     .filter((file) => pattern.test(readFileSync(file, "utf8")))
     .map((file) => relative(UI_SRC, file))

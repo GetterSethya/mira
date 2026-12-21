@@ -72,7 +72,7 @@ export function databaseBrand(name: string): { readonly brand: BrandName; readon
   return { brand: "postgres" }
 }
 
-function brandForPath(path: string): BrandName | undefined {
+function brandForPath(path: string) {
   if (path === "runtime" || path === "runtime/node") return "node"
   if (path === "database") return "sqlite"
   if (path.startsWith("runtime/bun")) return "bun"

@@ -18,9 +18,7 @@ import {
   FileTreeIOError,
   FileTreeMissingError,
   type DirectoryNode,
-  type FileNode,
   type FileTree,
-  type FileTreeFailure,
   type FileWriter
 } from "@/storage/file-store.js"
 
@@ -66,7 +64,7 @@ const isOpfsDirectory = (value: unknown): value is OpfsDirectoryHandle =>
 const isStorageManager = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null
 
-const storageManager = (): Readonly<Record<string, unknown>> => {
+const storageManager = () => {
   const navigatorValue: unknown = Reflect.get(globalThis, "navigator")
   if (!isStorageManager(navigatorValue)) {
     throw new Error("The browser navigator is unavailable; OPFS needs a worker navigator.")
@@ -84,7 +82,7 @@ const errorName = (cause: unknown) => {
   return typeof name === "string" ? name : undefined
 }
 
-const normalize = (operation: string, path: string, cause: unknown): FileTreeFailure => {
+const normalize = (operation: string, path: string, cause: unknown) => {
   const name = errorName(cause)
   if (name === "NotFoundError" || name === "TypeMismatchError") {
     return new FileTreeMissingError({ path })
@@ -96,13 +94,13 @@ const attempt = <A>(
   operation: string,
   path: string,
   run: () => Promise<A>
-): Effect.Effect<A, FileTreeFailure> =>
+) =>
   Effect.tryPromise({
     try: run,
     catch: (cause) => normalize(operation, path, cause)
   })
 
-const storage = (): Effect.Effect<Readonly<Record<string, unknown>>, FileTreeIOError> =>
+const storage = () =>
   Effect.try({
     try: () => storageManager(),
     catch: (cause) => new FileTreeIOError({ operation: "read navigator storage", cause })
@@ -113,7 +111,7 @@ const joinPath = (base: string, name: string) => (base === "" ? name : `${base}/
 const readEntry = (
   source: AsyncIterator<[string, OpfsEntry]>,
   path: string
-): Effect.Effect<IteratorResult<[string, OpfsEntry]>, FileTreeIOError> =>
+) =>
   Effect.tryPromise({
     try: () => source.next(),
     catch: (cause) => new FileTreeIOError({ operation: `entries ${path || "/"}`, cause })
@@ -122,7 +120,7 @@ const readEntry = (
 const collectEntries = (
   handle: OpfsDirectoryHandle,
   path: string
-): Effect.Effect<ReadonlyArray<TreeEntry>, FileTreeFailure> =>
+) =>
   Effect.gen(function* () {
     const source = handle.entries()
     const collected: Array<TreeEntry> = []
@@ -135,7 +133,7 @@ const collectEntries = (
     return collected
   })
 
-const fileNode = (directory: OpfsDirectoryHandle, name: string, path: string): FileNode => ({
+const fileNode = (directory: OpfsDirectoryHandle, name: string, path: string) => ({
   size: () =>
     Effect.gen(function* () {
       const handle = yield* attempt(`open file ${path}`, path, () => directory.getFileHandle(name))
@@ -167,6 +165,7 @@ const fileNode = (directory: OpfsDirectoryHandle, name: string, path: string): F
   delete: () => attempt(`delete ${path}`, path, () => directory.removeEntry(name))
 })
 
+// @explicit-return -- contextual parameter types for DirectoryNode methods
 const directoryNode = (handle: OpfsDirectoryHandle, path: string): DirectoryNode => ({
   directory: (name, create) =>
     Effect.gen(function* () {
@@ -189,7 +188,7 @@ const directoryNode = (handle: OpfsDirectoryHandle, path: string): DirectoryNode
   entries: () => Effect.suspend(() => collectEntries(handle, path))
 })
 
-const openRoot = (): Effect.Effect<OpfsDirectoryHandle, FileTreeIOError> =>
+const openRoot = () =>
   Effect.gen(function* () {
     const manager = yield* storage()
     const getDirectory: unknown = Reflect.get(manager, "getDirectory")
@@ -212,7 +211,7 @@ const openRoot = (): Effect.Effect<OpfsDirectoryHandle, FileTreeIOError> =>
     return root
   })
 
-const readQuota = (): Effect.Effect<number | undefined, FileTreeIOError> =>
+const readQuota = () =>
   Effect.gen(function* () {
     const manager = yield* storage()
     const estimate: unknown = Reflect.get(manager, "estimate")
@@ -229,7 +228,7 @@ const readQuota = (): Effect.Effect<number | undefined, FileTreeIOError> =>
 export const makeOpfsFileTree = (): FileTree => {
   let rootHandle: OpfsDirectoryHandle | undefined
 
-  const root = (): Effect.Effect<OpfsDirectoryHandle, FileTreeIOError> =>
+  const root = () =>
     Effect.gen(function* () {
       if (rootHandle !== undefined) return rootHandle
       const handle = yield* openRoot()
