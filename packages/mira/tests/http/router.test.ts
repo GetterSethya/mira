@@ -69,11 +69,10 @@ const userRules = defineRule(UserCollection, (R) => ({
 
 const SuperAdminCollection = AuthCollection.define("_superadmin", {})
 const superAdminRules = defineRule(SuperAdminCollection, (R) => ({
-  list: R.public(),
-  view: R.public(),
-  create: R.public(),
-  update: R.public(),
-  delete: R.public()
+  list: R.authCollection().eq(R.literal("_superadmin")),
+  view: R.authCollection().eq(R.literal("_superadmin")),
+  update: R.authCollection().eq(R.literal("_superadmin")),
+  delete: R.authCollection().eq(R.literal("_superadmin"))
 }))
 
 const [Posts, Users, SuperAdmin] = applyRulesToCollections(

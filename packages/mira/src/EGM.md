@@ -92,8 +92,10 @@ to `crypto/node.ts`, `http/auth-node.ts`, `http/server-factory-node.ts`, `databa
 - Boolean storage representation is a dialect concern (`storesBooleanAsInteger`), not a
   hardcoded SQLite assumption — `[dialect/dialect.ts:DialectType]`.
 - Plugin-declared `adminCollections` are merged into the served collection set and their
-  tokens receive `ctx.admin = true`, bypassing rules on generic collection/file routes —
-  `[app/app.ts:MiraApp]`.
+  tokens receive `ctx.admin = true`, bypassing rules on generic collection/file routes. Mira
+  warns at startup for each effective auth admin collection whose create rule is structurally
+  public, while keeping compatibility, and the warning names plugin-author admin-context route
+  and operator shadow via app config collections/disable remediations - `[app/app.ts:MiraApp]`.
 - Secrets are `Redacted`; `jwt_secret` is generated and persisted on first boot —
   `[config/config.ts:AppConfigLive]`.
 

@@ -16,15 +16,18 @@ const adminCtx = { headers: {}, query: {}, admin: true as const }
 export const registerRoute = Effect.gen(function* () {
   const req = yield* HttpServerRequest.HttpServerRequest
   const body = yield* req.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(RegisterBodySchema)))
-  const svc = yield* CollectionService
+  const expectedToken = getRegisterToken()
 
-  if (body.token !== getRegisterToken()) {
+  if (
+    expectedToken.length === 0 ||
+    body.token.length === 0 ||
+    body.token !== expectedToken
+  ) {
     return HttpServerResponse.jsonUnsafe({ error: "invalid_token" }, { status: 403 })
   }
 
-  const bootstrapped = yield* svc
-    .list(SuperAdminCollection, null, 1, adminCtx)
-    .pipe(Effect.orElseSucceed(() => ({ items: [], nextCursor: null })))
+  const svc = yield* CollectionService
+  const bootstrapped = yield* svc.list(SuperAdminCollection, null, 1, adminCtx)
 
   if (bootstrapped.items.length > 0) {
     return HttpServerResponse.jsonUnsafe({ error: "already_bootstrapped" }, { status: 403 })

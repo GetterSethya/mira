@@ -48,6 +48,7 @@ Turns collection definitions plus platform/database/storage presets into a runna
 - `applyRulesToCollections` throws if a binding names a collection that is not in the provided list: `[app.ts:applyRulesToCollections]`
 - Collection set = config collections (with rules applied) → plugin `collections` → `adminCollections`, deduped by name with the first occurrence winning (app config precedence): `[app.ts:#getAllCollections]`
 - `adminCollections` are auto-merged into the served set and their names are passed to the router as the admin allowlist: `[app.ts:#getAdminCollections]`
+- `buildServiceLayer` computes `adminCollectionCreateWarnings` from the effective served collection set and raw admin names, and logs one startup warning per unique effective auth admin collection whose `create` rule is structurally `{ op: "public" }` without failing boot: `[app.ts:MiraApp.buildServiceLayer]`, `[startup.ts:adminCollectionCreateWarnings]`
 - Cron names must be globally unique across config and plugin crons; boot dies on duplicates: `[app.ts:assertUniqueCronNames]`
 - Auto-migration runs during layer initialization (before requests) and dies on failure: `[app.ts:MiraApp.buildServiceLayer]`
 - Plugin layers are provided after the mid layer, so they may depend on `AppConfig`, `Repository`, and platform services: `[app.ts:MiraApp.buildServiceLayer]`
@@ -71,6 +72,7 @@ Turns collection definitions plus platform/database/storage presets into a runna
 - Timers/background fibers: cron service starts every configured cron as a scoped fiber: `[app.ts:MiraApp.buildServiceLayer]`
 - Configuration/environment: port and bound-port callback come from `AppConfig`: `[app.ts:MiraApp.buildLayer]`
 - Logging: warning when the permissive default CORS config is active: `[app.ts:MiraApp.serve]`
+- Logging: one warning per effective auth admin collection whose create rule is structurally public, emitted once during service-layer construction with collection name, routes, consequence, plugin-author admin-context route remediation, and operator shadow/disable remediation: `[app.ts:MiraApp.buildServiceLayer]`, `[startup.ts:adminCollectionCreateWarnings]`
 - Lifecycle callbacks: plugin `onBootstrap` effects execute on start; `onServe`/`onTerminate` are declared but not invoked: `[app.ts:MiraApp.serve]`
 - Plugin side effects: plugin `layer` and `routes` are merged into the app graph/router: `[plugin.ts:MiraPlugin]`
 

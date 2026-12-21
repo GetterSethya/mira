@@ -35,13 +35,13 @@ const app = Mira.builder()
 app.extend(MiraDashboard).serve()
 ```
 
-On first boot the dashboard prints a one-time registration URL to stdout:
+On first boot under `serve()`, the dashboard prints a first-boot registration URL to stdout:
 
 ```
 [dashboard] Register at: http://localhost:8080/_dashboard/register?token=<token>
 ```
 
-Open that URL to create the first superadmin account. Once registered, subsequent boots print the login URL.
+Open that URL to create the first superadmin account. Once registered, subsequent boots print the login URL. `onBootstrap` runs only under `serve()`; an embedder using `buildWebHandler()` must call `setRegisterToken(generateRegisterToken())` from `@gettersethya/mira-dashboard` before first-boot registration. Treat bootstrap logs as sensitive because they contain the raw token, and finish registration before exposing the server.
 
 ## Features
 
@@ -85,9 +85,9 @@ View collections get read-only snippets; file fields get a multipart example.
 
 ## Superadmin collection
 
-The dashboard registers a `SuperAdminCollection` under the name `_superadmin` — an `AuthCollection` with deny-all rules. This collection is separate from your app's own user collection and is only accessible via the dashboard UI. A `_superadmin` token receives `ctx.admin = true` on generic collection and protected-file routes, so treat it as a root credential.
+The dashboard registers a `SuperAdminCollection` under the name `_superadmin`, an `AuthCollection` whose rules grant list, view, update, and delete only to `_superadmin` actors. `create` is denied by default, so anonymous generic single and bulk create on `_superadmin` return `403`. This collection is separate from your app's own user collection. A `_superadmin` token receives `ctx.admin = true` on generic collection and protected-file routes, so treat it as a root credential.
 
-The registration token gates `POST /_dashboard/api/register`, but it does not close the generic `POST /api/collections/_superadmin` route. Because the create rule is public, that route can create a superadmin directly unless you override the rule or keep the route unreachable during first boot. Treat first boot as a trusted window.
+The registration token gates `POST /_dashboard/api/register`, keeps an empty string as the unarmed state, rejects an empty stored token, an empty supplied token, or a mismatch with `403 invalid_token`, returns `400 bad_request` for a missing or non-string token field, and only permits creation while the collection is empty. A bootstrap lookup failure fails closed without creating a record. Dashboard routes create superadmins through an admin context. Across Mira core, an effective auth admin collection that explicitly keeps a public `create` rule still boots for compatibility, but startup logs one warning per offending collection containing the collection name, both generic create routes, the consequence, plugin-author remediation (remove the public create rule, for example `create: R.public()`, and create records through a plugin route calling `CollectionService` with an admin context), and operator remediation (shadow the collection through app config collections with a safe definition or disable the plugin). Non-auth entries in `adminCollections` do not receive this warning. Audit existing `_superadmin` rows before upgrading and remove any unrecognized accounts; removing a row invalidates its sessions, and rolling back to a pre-fix dashboard build restores the public create rule.
 
 ## Audit hooks
 

@@ -4,7 +4,6 @@ import { SuperAdminDef } from "./collection.js"
 export const SuperAdminRules = defineRule(SuperAdminDef, (R) => ({
   list: R.authCollection().eq(R.literal("_superadmin")),
   view: R.authCollection().eq(R.literal("_superadmin")),
-  create: R.public(),
   update: R.authCollection().eq(R.literal("_superadmin")),
   delete: R.authCollection().eq(R.literal("_superadmin"))
 }))

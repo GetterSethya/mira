@@ -74,7 +74,7 @@ Routes are registered in the parent router; paths and methods below are the cont
 - `requireDashboardAuth` annotates `auth.result` = `anonymous` when no token is present, `invalid_token` when a valid JWT is scoped to a collection other than `_superadmin`, and `authenticated` on success; a `verifyJwt` failure returns `DashboardUnauthorizedError` without setting `auth.result`. On success it also annotates `auth.collection`. [auth.ts:requireDashboardAuth]
 - Wire-level failures from `verifyJwt` are converted to `DashboardUnauthorizedError`, never surfaced as a defect. [auth.ts:requireDashboardAuth]
 - `bootstrapStatusRoute` treats "zero superadmin rows" as not bootstrapped and includes the registration hint only in that case. [bootstrap-status.ts:bootstrapStatusRoute]
-- Registration succeeds only when the supplied token equals the in-memory token from `getRegisterToken`, and only while the `_superadmin` list is empty. [register.ts:registerRoute]
+- Registration succeeds only when the stored token is non-empty, the supplied token is non-empty, they are equal, and the `_superadmin` list is empty. A missing or non-string body token fails schema decode and returns `400 bad_request`. A lookup failure propagates without attempting create. [register.ts:registerRoute]
 - Registration and superadmin mutations call `CollectionService` with a hardcoded `admin: true` context. [register.ts:adminCtx], [superadmin.ts:adminCtx]
 - Registration returns `201` with `{ id, email }`, `403 invalid_token`, and `403 already_bootstrapped`. [register.ts:registerRoute]
 - `createSuperadminRoute` performs an email lookup through `Filter.field("email").eq(...)` before creating, returning `409 email_taken` on a match. [superadmin.ts:createSuperadminRoute]

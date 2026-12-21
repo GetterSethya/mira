@@ -49,7 +49,12 @@ import { enableSchemaJit } from "@/schema-compiler/index.js"
 import { ThumbnailServiceNoopLive } from "@/thumbnail/types.js"
 
 import type { MiraAppConfig } from "./builder.js"
-import { cronNameError, emailTemplateCollectionError, unknownRuleCollectionError } from "./startup.js"
+import {
+  adminCollectionCreateWarnings,
+  cronNameError,
+  emailTemplateCollectionError,
+  unknownRuleCollectionError
+} from "./startup.js"
 import type { BrowserAppDescriptor, CorePlatformServices, PlatformServices } from "./types.js"
 import type { RuleBinding } from "./define-rule.js"
 import type {
@@ -470,7 +475,17 @@ export class MiraApp<
       Layer.provide(Layer.mergeAll(topLayer, hookServiceLayer))
     )
 
-    return Layer.merge(topLayer, cronServiceLayer)
+    const adminCollectionWarnings = adminCollectionCreateWarnings(
+      allCollections,
+      this.#getAdminCollections().map((collection) => collection.name)
+    )
+    const adminCollectionWarningLayer = Layer.effectDiscard(
+      Effect.forEach(adminCollectionWarnings, (warning) =>
+        Effect.logWarning(warning.message).pipe(Effect.asVoid)
+      ).pipe(Effect.asVoid)
+    )
+
+    return Layer.mergeAll(topLayer, cronServiceLayer, adminCollectionWarningLayer)
   }
 
   /**

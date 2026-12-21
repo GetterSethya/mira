@@ -1398,7 +1398,6 @@ const superAdminDef = AuthCollection.define("_superadmin", {})
 const superAdminRules = defineRule(superAdminDef, (R) => ({
   list: R.field("email").eq(R.literal("")),
   view: R.field("email").eq(R.literal("")),
-  create: R.public(),
   update: R.field("email").eq(R.literal("")),
   delete: R.field("email").eq(R.literal(""))
 }))

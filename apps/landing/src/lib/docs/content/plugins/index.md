@@ -34,7 +34,7 @@ A plugin can declare any of these contributions:
 | `crons` | Cron definitions registered beside the app. See [Cron](/docs/cron/). |
 | hook properties | Record, list, view, cron, email, and lifecycle handlers. See [Hooks](/docs/hooks/). |
 
-`adminCollections` takes only auth collection definitions. Their names become the router's admin allowlist, so a token for one gets `admin: true` across collection and protected-file routes, skipping rules and hidden-field stripping. An app with no admin plugin has an empty allowlist and no bypass. Only declare a collection you intend to be all-powerful. See [Dashboard](/docs/plugins/dashboard/) for the canonical example.
+`adminCollections` is intended for auth collection definitions. Their names become the router's admin allowlist, so a token for one gets `admin: true` across collection and protected-file routes, skipping rules and hidden-field stripping. An app with no admin plugin has an empty allowlist and no bypass. Only declare a collection you intend to be all-powerful. Do not grant an auth admin collection a public `create` rule; Mira core still boots explicit public create rules for compatibility but logs one startup warning per effective auth admin collection with that rule. Non-auth entries do not issue account tokens and are ignored by this warning. The warning names both remediations: plugin authors remove the public rule and create records from a dedicated plugin route that calls `CollectionService` with an admin context; operators shadow the collection through app config collections with a safe definition or disable the plugin. See [Dashboard](/docs/plugins/dashboard/) for the canonical example.
 
 ## Extend and compose
 

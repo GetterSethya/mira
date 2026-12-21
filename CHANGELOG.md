@@ -19,7 +19,39 @@ published by CI.
 
 ### Changed
 
+- **Admin collection startup warnings.** Mira core now logs one startup warning
+  per effective auth-kind plugin-declared admin collection whose create rule is
+  structurally `{ op: "public" }`. The warning names the collection, generic
+  create and bulk create routes, the account-creation and admin-bypass risk,
+  plugin-author remediation (remove the public create rule, for example
+  `create: R.public()`, and create through a plugin route that calls
+  `CollectionService` with an admin context), and operator remediation (shadow
+  the collection through app config collections with a safe definition or
+  disable the plugin). Non-auth entries in `adminCollections`
+  are ignored. Public create on auth admin collections remains allowed for
+  compatibility.
+
 ### Fixed
+
+- **Dashboard superadmin generic create and registration token hardening.**
+  `SuperAdminRules` no longer grants a public `create` rule, so anonymous and
+  non-admin `POST /api/collections/_superadmin` and bulk create return `403`
+  before and after bootstrap while `/_dashboard/api/register`,
+  `auth-with-password`, and authenticated dashboard add-superadmin routes keep
+  working. The registration token keeps its string API with `""` as the unarmed
+  state and now rejects an empty stored token, an empty supplied token, or a
+  mismatch with `403 invalid_token` before checking bootstrap state; a missing
+  or non-string token field remains `400 bad_request`, and a bootstrap lookup
+  failure propagates without creating a record. `serve()` arms the token
+  through `onBootstrap`; embedders using `buildWebHandler()` must arm it with
+  the exported helpers. The token stays stored after success so retries return
+  `already_bootstrapped` while rows exist, and raw boot logs containing the
+  token must be treated as sensitive. Upgrade note: audit existing `_superadmin`
+  rows and remove any unrecognized accounts (removing a row invalidates its
+  sessions); rolling back to a pre-fix dashboard build restores the vulnerable
+  rule. Public update/delete/read/manage rules, per-app token isolation,
+  automatic cleanup, and atomic concurrent or cross-process registration remain
+  out of scope and are documented limits.
 
 ## [0.1.0-alpha.39] - 2026-12-21
 

@@ -35,11 +35,11 @@ would break the browser build. Rules are therefore attached to the collection se
 
 ### Collection rules and registration token
 
-- `SuperAdminRules` — `defineRule` result granting list/view/update/delete only to actors whose `authCollection` is `_superadmin`, with `create: R.public()`. [superadmin.ts:SuperAdminRules]
-- `SuperAdminCollection` — `SuperAdminDef` with `SuperAdminRules` applied via `applyRulesToCollections`. [superadmin.ts:SuperAdminCollection]
-- `getRegisterToken` — returns the current module-level registration token. [superadmin.ts:getRegisterToken]
-- `setRegisterToken` — replaces the module-level registration token. [superadmin.ts:setRegisterToken]
-- `generateRegisterToken` — 32 random bytes encoded as a hex string. [superadmin.ts:generateRegisterToken]
+- `SuperAdminRules` defines list/view/update/delete only for actors whose `authCollection` is `_superadmin`; `create` is omitted so it denies by default. [superadmin.ts:SuperAdminRules]
+- `SuperAdminCollection` - `SuperAdminDef` with `SuperAdminRules` applied via `applyRulesToCollections`. [superadmin.ts:SuperAdminCollection]
+- `getRegisterToken` - returns the current module-level registration token as `string`; `""` is the unarmed state. [superadmin.ts:getRegisterToken]
+- `setRegisterToken` - replaces the module-level registration token; `""` clears it. [superadmin.ts:setRegisterToken]
+- `generateRegisterToken` - 32 random bytes encoded as a hex string. [superadmin.ts:generateRegisterToken]
 
 ### Routing
 
@@ -95,8 +95,10 @@ Auth-wrapped routes are guarded by `requireDashboardAuth`, see [./api/EGM.md](./
 - `collection.ts` must import only from `@gettersethya/mira-client`; importing `@gettersethya/mira` there re-introduces Node-only APIs into the browser bundle. [collection.ts:SuperAdminDef]
 - Rules are never part of the browser-safe definition; they are attached server-side by `defineRule` + `applyRulesToCollections`. [superadmin.ts:SuperAdminRules], [superadmin.ts:SuperAdminCollection]
 - `MiraDashboard` declares `adminCollections: [SuperAdminCollection]`, which is what grants `_superadmin` tokens a rule bypass on the generic collection routes. [index.ts:MiraDashboard]
-- `onBootstrap` generates a fresh registration token on every boot, but only calls `setRegisterToken` and logs a registration URL when the `_superadmin` list is empty; otherwise it logs the dashboard URL. [index.ts:MiraDashboard]
-- The registration token lives in a module-level `let` and is lost on restart; it is not persisted. [superadmin.ts:setRegisterToken]
+- `onBootstrap` generates a fresh registration token on every `serve()` boot, but only calls `setRegisterToken` and logs a registration URL when the `_superadmin` list is empty; otherwise it logs the dashboard URL. `buildWebHandler()` does not run `onBootstrap`; embedders arm registration explicitly with `setRegisterToken(generateRegisterToken())`. [index.ts:MiraDashboard]
+- The registration token starts unarmed (`""`) and is lost on restart; it is not persisted. `registerRoute` rejects an empty stored token, an empty supplied token, or a mismatch with `403 invalid_token` before checking bootstrap state; a missing or non-string body token fails schema decode with `400 bad_request`. A successful registration leaves the token stored so a retry returns `403 already_bootstrapped` while rows exist. A bootstrap lookup failure propagates without attempting create. [superadmin.ts:setRegisterToken], [register.ts:registerRoute]
+- `SuperAdminRules` does not grant anonymous create; `create` is absent and denies by default. Dashboard creation uses an explicit `admin: true` context. [superadmin.ts:SuperAdminRules], [register.ts:registerRoute], [superadmin.ts:createSuperadminRoute]
+- Mira core logs one startup warning per effective auth admin collection whose `create` rule is structurally public, while keeping that rule working for compatibility. The message includes collection name, both generic routes, consequence, plugin-author admin-context route remediation, and operator shadow/disable remediation. Non-auth admin entries are ignored by the detector. [app/startup.ts:adminCollectionCreateWarnings]
 - `generateRegisterToken` requires `globalThis.crypto.getRandomValues` and Node's `Buffer`. [superadmin.ts:generateRegisterToken]
 - `makeDashboardRouter` takes the final served collection list (app + plugin + admin) and uses it only to recognise auth collection names for the email-template preview; every other route is static. [router.ts:makeDashboardRouter]
 - The SPA route strips the `/_dashboard` prefix, serves the matching file from `ui/dist`, and falls back to `index.html` when the file does not exist (client-side routing). [router.ts:makeDashboardSpaRoute]

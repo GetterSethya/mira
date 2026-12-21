@@ -181,6 +181,15 @@ export interface MiraPlugin<
    * also automatically added to the app's collection set, so a plugin only needs
    * to list its admin collection once. An app with no such plugin has no admin
    * bypass and enforces rules for everyone.
+   *
+   * Admin tokens bypass all rules, so an auth admin collection should not grant
+   * `create: R.public()` (or other public write rules). Mira core still allows an
+   * explicit public create rule for compatibility, but logs one startup warning
+   * for each effective auth admin collection that has one. Plugin authors should
+   * remove the public rule and create records through a plugin route that calls
+   * `CollectionService` with an explicit admin context. Operators can shadow the
+   * collection through app config collections with a safe definition or disable
+   * the plugin. Non-auth definitions in this list do not receive this warning.
    */
   readonly adminCollections?: ReadonlyArray<AnyCollectionDef>
 }

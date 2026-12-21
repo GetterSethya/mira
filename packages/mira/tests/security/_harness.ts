@@ -51,11 +51,10 @@ const usersRules = defineRule(usersDef, (R) => ({
 
 const superAdminDef = AuthCollection.define("_superadmin", {})
 const superAdminRules = defineRule(superAdminDef, (R) => ({
-  list: R.public(),
-  view: R.public(),
-  create: R.public(),
-  update: R.public(),
-  delete: R.public(),
+  list: R.authCollection().eq(R.literal("_superadmin")),
+  view: R.authCollection().eq(R.literal("_superadmin")),
+  update: R.authCollection().eq(R.literal("_superadmin")),
+  delete: R.authCollection().eq(R.literal("_superadmin")),
 }))
 
 // Target of the relation. Owner-only read rules.

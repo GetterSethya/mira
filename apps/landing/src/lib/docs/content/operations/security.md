@@ -3,7 +3,7 @@ Secure CORS, admin access, and proxy deployment before you expose a Mira server.
 ## At a glance
 
 - A superadmin token bypasses rules, hidden fields, and protected-file checks, so it can read and change every record. [Admin bypass](#admin-bypass)
-- The public `_superadmin` create route lets anyone create a superadmin, so block it before you expose the server.
+- The generic `_superadmin` create routes are denied for anonymous and non-admin callers, and the boot token rejects an empty stored token, an empty supplied token, or a mismatch.
 
 ## CORS
 
@@ -42,7 +42,7 @@ That default is for development. Any website can issue credentialed requests wit
 
 Admin bypass is the dashboard's `_superadmin` collection. A valid token for it gets `admin: true` on collection routes and protected file downloads, skipping rules and hidden fields. It can read and change every record.
 
-The collection's `create` rule is public, so the generic `POST /api/collections/_superadmin` route can create a superadmin. Keep it unreachable during first boot or override the rule. [Dashboard](/docs/plugins/dashboard/) owns the collection and registration; [Dashboard API](/docs/plugins/dashboard-api/) owns the routes.
+The collection's `create` rule is denied by default, so anonymous and non-admin generic single and bulk create on `_superadmin` return `403`. Dashboard registration and add-superadmin routes create records with an explicit admin context. Plugin-declared auth admin collections that explicitly keep a public `create` rule still boot for compatibility, but Mira logs one startup warning per effective auth admin collection with that rule. The warning names plugin-author remediation (remove the public create rule and use a plugin route calling `CollectionService` with an admin context) and operator remediation (shadow through app config collections with a safe definition or disable the plugin). Non-auth definitions in `adminCollections` do not receive this warning, and public update, delete, list, view, and manage rules are not covered. [Dashboard](/docs/plugins/dashboard/) owns the collection and registration; [Dashboard API](/docs/plugins/dashboard-api/) owns the routes.
 
 ## Proxy
 
@@ -76,7 +76,8 @@ Multi-instance deployments need a shared database or a shared `RateLimitStore`. 
 
 - Use explicit `allowedOrigins`. Never combine `credentials: true` with `"*"`, an omitted list, or an empty list.
 - List `Retry-After` in `exposedHeaders` for custom CORS configs.
-- Block the generic superadmin create route before first boot.
+- Audit existing `_superadmin` rows after upgrading and remove any unrecognized accounts.
+- Treat dashboard bootstrap logs as sensitive because the registration URL contains the raw boot token; finish registration before exposing the server and restart if the token may have leaked.
 - Limit superadmin tokens to people who should have full data access.
 - Protect `_config` and `jwt_secret`.
 - Grant runtime plus migration privileges, or run `Migrator` separately.

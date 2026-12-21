@@ -21,6 +21,8 @@ Auth routes take the token from `Authorization: Bearer` then the `mira_token` co
 
 ## Superadmins
 
+`POST /_dashboard/api/register` takes `{ email, password, name, token }`. A missing or non-string `token` field returns `400 bad_request`; an empty stored token, empty supplied token, or mismatch returns `403 invalid_token` before the bootstrap query; an existing superadmin returns `403 already_bootstrapped`; a bootstrap lookup failure propagates without creating a record; success returns `201` with `{ id, email }`. `serve()` arms the token through `onBootstrap`; an embedder using `buildWebHandler()` calls `setRegisterToken(generateRegisterToken())` from `@gettersethya/mira-dashboard` before registration. The token stays stored after success until process restart.
+
 `POST /_dashboard/api/superadmin/create` takes `{ email, password }`, rejects duplicates with `409 email_taken`, and returns `201` with `{ id, email }`.
 
 `DELETE /_dashboard/api/superadmin/:id` returns `204` when more than one superadmin remains. With one or zero remaining it returns `409 last_superadmin` for any id. Downstream delete failures are swallowed.

@@ -100,7 +100,7 @@ WHERE (t.author = ?) AND (t.id = ?)
 
 Admin bypass is a plugin concern. `ctx.admin` skips rule compilation, though validation still applies. It is granted only to a token from a plugin-declared admin collection; the dashboard's `_superadmin` is the built-in example, and an app with no such plugin has no bypass.
 
-Adding ordinary collections to that list disables their rules, so do not. [Security and deployment](/docs/operations/security/) owns the risk.
+Adding ordinary collections to that list disables their rules, so do not. Do not grant an auth admin collection a public `create` rule: the generic create routes would let anonymous or non-admin callers create admin records. Mira core keeps explicit public create rules working for compatibility but logs one startup warning per effective auth admin collection with that rule. The warning covers plugin-author remediation (remove the rule and create records from a plugin route calling `CollectionService` with an admin context) and operator remediation (shadow the collection through app config collections with a safe definition or disable the plugin). Non-auth entries in `adminCollections` do not receive this warning, and public update, delete, list, view, and manage rules are not covered. [Security and deployment](/docs/operations/security/) owns the risk.
 
 ## Common mistakes
 
