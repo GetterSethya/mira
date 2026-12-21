@@ -69,7 +69,8 @@ function blockAt(id: string) {
   return block
 }
 
-function aggregateStatus(rows: ReadonlyArray<DatabaseRow>) {
+// @explicit-return -- Preserves the SupportLevel literal union.
+function aggregateStatus(rows: ReadonlyArray<DatabaseRow>): SupportLevel {
   if (rows.some((row) => row.status === "Limited")) return "Limited"
   if (rows.every((row) => row.status === "Supported")) return "Supported"
   return "Not supported"
