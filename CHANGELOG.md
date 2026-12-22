@@ -21,6 +21,10 @@ published by CI.
 
 ### Fixed
 
+## [0.1.0-alpha.41] - 2026-12-22
+
+### Fixed
+
 - **Dashboard package resolves `@/` path aliases in published dist.** The
   `@gettersethya/mira-dashboard` build now cleans `dist`, rewrites TypeScript
   path aliases with `tsc-alias`, and fails if emitted JavaScript or
