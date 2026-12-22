@@ -19,6 +19,12 @@ published by CI.
 
 ### Changed
 
+### Fixed
+
+## [0.1.0-alpha.40] - 2026-12-22
+
+### Changed
+
 - **Admin collection startup warnings.** Mira core now logs one startup warning
   per effective auth-kind plugin-declared admin collection whose create rule is
   structurally `{ op: "public" }`. The warning names the collection, generic
