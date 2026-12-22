@@ -21,6 +21,13 @@ published by CI.
 
 ### Fixed
 
+- **Dashboard package resolves `@/` path aliases in published dist.** The
+  `@gettersethya/mira-dashboard` build now cleans `dist`, rewrites TypeScript
+  path aliases with `tsc-alias`, and fails if emitted JavaScript or
+  declarations still contain `@/` imports. The packed-tarball smoke test now
+  installs the dashboard tarball and boots a Mira app with `MiraDashboard` on
+  Node and Bun, verifying anonymous `_superadmin` create returns `403`.
+
 ## [0.1.0-alpha.40] - 2026-12-22
 
 ### Changed

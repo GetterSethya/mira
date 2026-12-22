@@ -126,4 +126,6 @@ Auth-wrapped routes are guarded by `requireDashboardAuth`, see [./api/EGM.md](./
 
 ## Verification
 
+- Build: `pnpm --filter @gettersethya/mira-dashboard build` (cleans `dist`, rewrites `@/` aliases with `tsc-alias`, and runs `scripts/check-dist-imports.ts`)
+- Pack smoke: `pnpm pack:smoke` (packs the dashboard tarball and boots a Mira app with `MiraDashboard` on Node and Bun)
 - Run: `pnpm --filter @gettersethya/mira-dashboard test`

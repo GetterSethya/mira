@@ -142,6 +142,22 @@ const findTarball = (input: TarballLookupInput) =>
     return found ?? ""
   })
 
+const findMiraTarball = (tarballs: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const found = tarballs.find((file) => {
+      const base = path.basename(file)
+      return (
+        base.startsWith("gettersethya-mira-") &&
+        !base.startsWith("gettersethya-mira-collection-") &&
+        !base.startsWith("gettersethya-mira-client-") &&
+        !base.startsWith("gettersethya-mira-dashboard-")
+      )
+    })
+    yield* check(found !== undefined, "missing gettersethya-mira- tarball")
+    return found ?? ""
+  })
+
 const fileSpec = (input: FileSpecInput) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -155,6 +171,28 @@ const copyHelper = (input: CopyHelperInput) =>
     const name = path.basename(input.source)
     yield* fs.copy(path.join(input.repo, "scripts", input.source), path.join(input.targetDir, name))
     return name
+  })
+
+const listFiles = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const files: Array<string> = []
+    const pending = [directory]
+    while (pending.length > 0) {
+      const target = pending.pop()
+      if (target === undefined) break
+      for (const entry of yield* fs.readDirectory(target)) {
+        const full = path.join(target, entry)
+        const stat = yield* fs.stat(full)
+        if (stat.type === "Directory") {
+          pending.push(full)
+        } else if (stat.type === "File") {
+          files.push(full)
+        }
+      }
+    }
+    return files
   })
 
 const byteSize = (directory: string) =>
@@ -191,20 +229,21 @@ const program = Effect.gen(function* () {
   const packs = path.join(temp, "packs")
   yield* fs.makeDirectory(packs, { recursive: true })
 
-  for (const dir of ["packages/collection", "packages/client", "packages/mira"]) {
+  for (const dir of ["packages/collection", "packages/client", "packages/mira", "packages/dashboard"]) {
     yield* run({ command: "pnpm", args: ["pack", "--pack-destination", packs], cwd: path.join(repo, dir) })
   }
 
   const tarballRank = (file: string) => {
     if (file.startsWith("gettersethya-mira-collection-")) return 0
     if (file.startsWith("gettersethya-mira-client-")) return 1
+    if (file.startsWith("gettersethya-mira-dashboard-")) return 3
     return 2
   }
   const tarballs = (yield* fs.readDirectory(packs))
     .filter((file) => file.endsWith(".tgz"))
     .sort((a, b) => tarballRank(a) - tarballRank(b))
     .map((file) => path.join(packs, file))
-  yield* check(tarballs.length === 3, `expected 3 tarballs, found ${tarballs.length}`)
+  yield* check(tarballs.length === 4, `expected 4 tarballs, found ${tarballs.length}`)
 
   const clientTarball = yield* findTarball({
     tarballs,
@@ -214,8 +253,10 @@ const program = Effect.gen(function* () {
     tarballs,
     prefix: "gettersethya-mira-collection-"
   })
+  const miraTarball = yield* findMiraTarball(tarballs)
   const clientOverride = yield* fileSpec({ from: temp, file: clientTarball })
   const collectionOverride = yield* fileSpec({ from: temp, file: collectionTarball })
+  const miraOverride = yield* fileSpec({ from: temp, file: miraTarball })
 
   // Bundled Node install: PGlite and libSQL are regular dependencies of the
   // packed package, so the tarballs alone must bring every driver.
@@ -227,6 +268,7 @@ const program = Effect.gen(function* () {
       type: "module",
       pnpm: {
         overrides: {
+          "@gettersethya/mira": miraOverride,
           "@gettersethya/mira-client": clientOverride,
           "@gettersethya/mira-collection": collectionOverride
         }
@@ -247,6 +289,25 @@ const program = Effect.gen(function* () {
     cwd: temp,
     shell: false
   })
+
+  const dashboardPackageJson = yield* fs.realPath(
+    path.join(temp, "node_modules", "@gettersethya", "mira-dashboard", "package.json")
+  )
+  const dashboardRoot = path.dirname(dashboardPackageJson)
+  const dashboardFiles = (yield* listFiles(path.join(dashboardRoot, "dist"))).filter(
+    (file) => file.endsWith(".js") || file.endsWith(".d.ts")
+  )
+  for (const file of dashboardFiles) {
+    const source = yield* fs.readFileString(file)
+    const hasUnresolvedAlias = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']@\//.test(source)
+    yield* check(!hasUnresolvedAlias, `published dashboard dist contains unresolved @/ alias: ${file}`)
+  }
+  const dashboardNodeHelper = yield* copyHelper({
+    repo,
+    source: "pack-smoke-dashboard.ts",
+    targetDir: temp
+  })
+  yield* run({ command: process.execPath, args: [dashboardNodeHelper], cwd: temp, shell: false })
 
   // Both drivers are static imports of the root entry, so the packed tarball
   // must resolve them from its own dependencies.
@@ -344,6 +405,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(bunTemp, { recursive: true })
   const bunClientOverride = yield* fileSpec({ from: bunTemp, file: clientTarball })
   const bunCollectionOverride = yield* fileSpec({ from: bunTemp, file: collectionTarball })
+  const bunMiraOverride = yield* fileSpec({ from: bunTemp, file: miraTarball })
   yield* writeJson({
     path: path.join(bunTemp, "package.json"),
     value: {
@@ -351,6 +413,7 @@ const program = Effect.gen(function* () {
       private: true,
       type: "module",
       overrides: {
+        "@gettersethya/mira": bunMiraOverride,
         "@gettersethya/mira-client": bunClientOverride,
         "@gettersethya/mira-collection": bunCollectionOverride
       }
@@ -377,6 +440,13 @@ const program = Effect.gen(function* () {
     cwd: bunTemp,
     shell: false
   })
+
+  const bunDashboard = yield* copyHelper({
+    repo,
+    source: "pack-smoke-bun-dashboard.ts",
+    targetDir: bunTemp
+  })
+  yield* run({ command: bunCommand, args: ["run", bunDashboard], cwd: bunTemp, shell: false })
 
   const bunTelemetry = yield* copyHelper({
     repo,
@@ -479,7 +549,7 @@ const program = Effect.gen(function* () {
       value: { installBytes }
     })
   }
-  yield* logLine("pack smoke ok - Node and Bun entries resolve from packed tarballs")
+  yield* logLine("pack smoke ok - Node and Bun entries and dashboard plugin resolve from packed tarballs")
 }).pipe(
   Effect.ensuring(
     Effect.sync(() => {

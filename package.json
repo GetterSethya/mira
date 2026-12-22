@@ -27,6 +27,7 @@
     "@effect/tsgo": "0.74.1",
     "@electric-sql/pglite": "~0.5.17",
     "@gettersethya/mira": "workspace:*",
+    "@gettersethya/mira-dashboard": "workspace:*",
     "@tanstack/eslint-plugin-oracles": "^0.0.1",
     "@tanstack/oracles": "^0.0.1",
     "@types/node": "^25.9.1",

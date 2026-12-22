@@ -21,7 +21,7 @@
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/clean-dist.ts && tsc && tsc-alias -p tsconfig.json && node scripts/check-dist-imports.ts",
     "typecheck": "tsc --noEmit",
     "test": "pnpm --dir ui exec svelte-kit sync && vitest run --passWithNoTests",
     "build:ui": "cd ui && pnpm build",
@@ -42,6 +42,7 @@
     "@effect/vitest": "^4.0.0",
     "@types/node": "^25.7.0",
     "effect": "^4.0.0",
+    "tsc-alias": "^1.8.17",
     "typescript": "^6.0.3",
     "vitest": "^5.0.0"
   },
